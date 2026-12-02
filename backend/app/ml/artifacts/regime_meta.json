@@ -1,8 +1,8 @@
 {
   "model_version": "regime-v1.1.0",
-  "trained_at": "2026-11-09T14:54:07.776003+00:00",
+  "trained_at": "2026-11-30T18:00:56.513726+00:00",
   "sklearn_version": "1.8.0",
-  "git_sha": "965f3a7e2472faa1019fdd386bbb0625754f8cce",
+  "git_sha": "cc08c2f716b36e0aba2f09148ed733a728f79044",
   "estimator": "HistGradientBoostingClassifier",
   "config": {
     "model_version": "regime-v1.1.0",
@@ -58,69 +58,69 @@
     ]
   },
   "training_window": {
-    "start": "2012-10-15",
-    "end": "2026-10-26",
-    "rows": 3527
+    "start": "2012-11-07",
+    "end": "2026-11-13",
+    "rows": 3526
   },
   "class_distribution": {
-    "risk_on": 1882,
-    "neutral": 913,
+    "risk_on": 1881,
+    "neutral": 901,
     "volatile": 550,
-    "stress": 182
+    "stress": 194
   },
   "metrics": {
-    "cv_macro_f1_mean": 0.2818,
-    "cv_accuracy_mean": 0.4491,
-    "holdout_accuracy": 0.5368,
-    "holdout_macro_f1": 0.3656,
-    "elevated_risk_auc": 0.732,
+    "cv_macro_f1_mean": 0.2773,
+    "cv_accuracy_mean": 0.4487,
+    "holdout_accuracy": 0.5142,
+    "holdout_macro_f1": 0.3468,
+    "elevated_risk_auc": 0.736,
     "baseline_majority_class": "risk_on",
-    "baseline_accuracy": 0.5198,
+    "baseline_accuracy": 0.5071,
     "per_class": {
       "risk_on": {
-        "precision": 0.618,
-        "recall": 0.839,
-        "f1-score": 0.712
+        "precision": 0.613,
+        "recall": 0.818,
+        "f1-score": 0.701
       },
       "neutral": {
-        "precision": 0.436,
-        "recall": 0.198,
-        "f1-score": 0.272
+        "precision": 0.443,
+        "recall": 0.164,
+        "f1-score": 0.239
       },
       "volatile": {
-        "precision": 0.235,
-        "recall": 0.237,
-        "f1-score": 0.236
+        "precision": 0.216,
+        "recall": 0.329,
+        "f1-score": 0.261
       },
       "stress": {
-        "precision": 0.235,
-        "recall": 0.25,
-        "f1-score": 0.242
+        "precision": 0.267,
+        "recall": 0.143,
+        "f1-score": 0.186
       }
     },
     "confusion_matrix": [
       [
-        308,
-        40,
+        293,
+        23,
+        42,
+        0
+      ],
+      [
+        152,
+        39,
+        43,
+        4
+      ],
+      [
+        31,
         17,
-        2
+        27,
+        7
       ],
       [
-        157,
-        48,
-        35,
-        3
-      ],
-      [
-        33,
-        20,
-        19,
-        8
-      ],
-      [
-        0,
         2,
-        10,
+        9,
+        13,
         4
       ]
     ],
@@ -133,38 +133,38 @@
     "holdout_size": 706
   },
   "feature_importances": {
-    "vix_level": 0.19528,
-    "vol_63d": 0.16236,
-    "golden_cross": 0.08507,
-    "vol_ratio": 0.07926,
-    "yield_slope": 0.07913,
-    "vol_21d": 0.07141,
-    "mom_60d": 0.06696,
-    "drawdown": 0.04735,
-    "trend_sma50": 0.0395,
-    "vix_change_5d": 0.03709,
-    "qqq_trend": 0.03689,
-    "qqq_spy_spread": 0.03506,
-    "mom_20d": 0.03158,
-    "vix_term": 0.02819,
-    "trend_sma200": 0.02002
+    "vix_level": 0.17086,
+    "vol_63d": 0.1533,
+    "golden_cross": 0.09277,
+    "mom_60d": 0.08958,
+    "yield_slope": 0.08016,
+    "vol_ratio": 0.07881,
+    "vol_21d": 0.05716,
+    "qqq_spy_spread": 0.05018,
+    "qqq_trend": 0.03943,
+    "drawdown": 0.02982,
+    "vix_change_5d": 0.0296,
+    "mom_20d": 0.02531,
+    "vix_term": 0.02297,
+    "trend_sma50": 0.02183,
+    "trend_sma200": 0.00725
   },
   "feature_medians": {
-    "trend_sma200": 0.067338,
-    "trend_sma50": 0.018983,
-    "golden_cross": 0.049258,
-    "mom_20d": 0.016201,
-    "mom_60d": 0.040907,
-    "vol_21d": 0.11888,
-    "vol_63d": 0.124416,
-    "vol_ratio": 0.826826,
-    "drawdown": -0.014094,
+    "trend_sma200": 0.067266,
+    "trend_sma50": 0.018977,
+    "golden_cross": 0.049374,
+    "mom_20d": 0.016239,
+    "mom_60d": 0.040748,
+    "vol_21d": 0.119005,
+    "vol_63d": 0.124643,
+    "vol_ratio": 0.828342,
+    "drawdown": -0.014083,
     "vix_level": 16.049999,
     "vix_change_5d": -0.17,
-    "vix_term": 0.88175,
-    "qqq_trend": 0.086558,
-    "qqq_spy_spread": 0.004247,
-    "yield_slope": 1.091
+    "vix_term": 0.881727,
+    "qqq_trend": 0.086559,
+    "qqq_spy_spread": 0.004248,
+    "yield_slope": 1.074
   },
   "data_coverage": {
     "sources_present": [
@@ -176,12 +176,12 @@
       "vix3m"
     ],
     "sources_missing": [],
-    "spy_start": "2011-10-14",
-    "spy_end": "2026-11-09",
-    "observations": 3789
+    "spy_start": "2011-11-04",
+    "spy_end": "2026-11-30",
+    "observations": 3788
   },
   "artifact_sha256": {
-    "model": "fae70350e3a6f7e622f7c4ad8e77061a4c7b9ac28226ddec4357db712acbe6d0",
-    "reference": "59aa0435ae614f9f5b570eab1ce9ef4653f53629b0622fe81268b5deccb7c518"
+    "model": "f95b5ec718834e5cd7222ce1d218885baf3d83c1d18513c833d5b052bc5dd38d",
+    "reference": "8e7ba877ab6a2c2d21e2ffd4cebe70e47db38727f9848ce16fcba2f8cf6e7284"
   }
 }
