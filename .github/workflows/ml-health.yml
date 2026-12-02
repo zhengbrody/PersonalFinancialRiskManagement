@@ -6,6 +6,14 @@
 #   freshness       served model older than MINDMARKET_ML_STALE_DAYS (default 21)
 #   artifact        serving model bytes != the approved hash in its provenance
 #   train_pipeline  latest completed train-regime run did not succeed
+#   retrain_delivery a gated retrain PR was discarded unmerged, or the open one
+#                   cannot report its required checks (see below)
+#
+# train_pipeline alone is not enough: a train run "succeeds" as soon as it opens
+# its PR. From 2026-11-16 three weekly retrains in a row opened PRs whose
+# required checks never reported — the bot-opened PR's `pull_request` runs sat
+# at "awaiting approval" — and each was closed as superseded by the next run.
+# This workflow stayed green for 22 days, until `freshness` tripped.
 #
 # Firing → open the kind's issue or comment on it (never a second issue).
 # Recovered → comment + close it. Unknown (cannot judge today) → leave it.
@@ -28,7 +36,8 @@ on:
 
 permissions:
   contents: read
-  actions: read # latest train-regime run conclusion
+  actions: read # latest train-regime run conclusion + runs on the retrain PR
+  pull-requests: read # is the retrain PR mergeable, or being thrown away?
   issues: write # a red daily cron must page, not sit in an Actions digest
 
 concurrency:
@@ -67,6 +76,37 @@ jobs:
             > "$RUNNER_TEMP/train.json" || : > "$RUNNER_TEMP/train.json"
           echo "train-regime: $(cat "$RUNNER_TEMP/train.json")"
 
+      - name: Retrain pull requests (did the last gated retrain land?)
+        # Every read is best-effort: an unreadable input becomes `unknown` in the
+        # classifier, which neither pages nor auto-resolves. Never fail the job
+        # here — that would mask the other kinds.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          prs="$RUNNER_TEMP/retrain-prs.json"
+          open="$RUNNER_TEMP/retrain-open.json"
+          runs="$RUNNER_TEMP/retrain-runs.json"
+          : > "$open"; : > "$runs"
+          gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 100 \
+            --json number,state,headRefName,createdAt,url > "$prs" || : > "$prs"
+          # Newest OPEN ml/retrain-* PR, if any (ISO timestamps sort lexically).
+          read -r num branch < <(jq -r '
+            [.[] | select(.state == "OPEN")
+                 | select(.headRefName | startswith("ml/retrain-"))]
+            | sort_by(.createdAt) | last // empty
+            | "\(.number) \(.headRefName)"' "$prs" 2>/dev/null) || true
+          if [ -n "${num:-}" ]; then
+            gh pr view "$num" --repo "$GITHUB_REPOSITORY" \
+              --json number,url,createdAt,mergeStateStatus,statusCheckRollup \
+              > "$open" || : > "$open"
+            gh run list --repo "$GITHUB_REPOSITORY" --branch "$branch" --limit 30 \
+              --json event,conclusion,name,url > "$runs" || : > "$runs"
+            echo "open retrain PR: #$num ($branch)"
+          else
+            echo "no open retrain PR"
+          fi
+
       - name: Classify, then open / comment / close one issue per kind
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,7 +114,10 @@ jobs:
           set -euo pipefail
           python3 scripts/ml_health_alerts.py \
             --health "$RUNNER_TEMP/health.json" \
-            --train-run "$RUNNER_TEMP/train.json" > "$RUNNER_TEMP/kinds.json"
+            --train-run "$RUNNER_TEMP/train.json" \
+            --retrain-prs "$RUNNER_TEMP/retrain-prs.json" \
+            --retrain-open "$RUNNER_TEMP/retrain-open.json" \
+            --retrain-runs "$RUNNER_TEMP/retrain-runs.json" > "$RUNNER_TEMP/kinds.json"
           cat "$RUNNER_TEMP/kinds.json"
           run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           open_issues=$(gh issue list --state open --limit 200 --json number,title)

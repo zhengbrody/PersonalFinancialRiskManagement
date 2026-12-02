@@ -52,6 +52,39 @@ retraining mechanically clears it:
    training set that contains it — escalate to reading the validation report
    instead of retraining again.
 
+## Landing the weekly retrain PR
+
+The scheduled run ends by opening a pull request. **Opening it is not landing
+it**: the model only changes in production after that PR is merged and the
+merge is deployed.
+
+Only the PR's own `pull_request` CI runs satisfy the required checks. The
+`ci.yml` / `contract.yml` runs the workflow also dispatches on the branch are
+an early signal on the commit; they have never counted towards the merge gate
+(every merged retrain PR's nine checks came from `pull_request` runs, and the
+PRs that had only green dispatched runs stayed `BLOCKED` with no checks).
+
+| Mode | What you do each week |
+|---|---|
+| `RETRAIN_PR_TOKEN` secret **not set** (default) | Open the PR, choose **Approve and run workflows**, wait for green, merge. The PR body says so. |
+| `RETRAIN_PR_TOKEN` secret **set** | CI runs unprompted. Review and merge. |
+
+`RETRAIN_PR_TOKEN` is a fine-grained personal access token restricted to this
+repository with **Pull requests: read and write** and nothing else. It is used
+for exactly one call (`gh pr create`); the branch push and everything else stay
+on `GITHUB_TOKEN`. Fine-grained tokens expire — when it does, the run fails and
+opens an issue saying so (the issue is filed with `GITHUB_TOKEN`, not the
+expired token).
+
+If a retrain PR is left alone, the next weekly run closes it as superseded and
+its trained, gated model is discarded. `ml-health` reports this as
+**"Regime retrain PRs are not landing"** (`retrain_delivery`): it fires when a
+retrain PR was closed unmerged since the last merge, when the open one has
+reported no checks six hours after opening, or when its CI is awaiting
+approval. It closes itself once a retrain PR merges. Before this check existed
+the only signal was `freshness`, 21 days later — which is how the 2026-11-16,
+-23 and -30 retrains were all lost before anyone was told.
+
 ## How to retrain (locally, reproducible)
 
 ```bash

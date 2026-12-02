@@ -21,11 +21,30 @@
 # this run, every gate result, and the sha256 of each artifact. /api/v1/ml/health
 # compares the SERVING model's bytes against that hash.
 #
-# A PR opened with GITHUB_TOKEN does not fire `pull_request` workflows
-# (GitHub's recursion guard). `workflow_dispatch` is the documented exception,
-# so this job dispatches ci.yml + contract.yml on the PR branch; their check
-# runs land on the PR head SHA, which is what the required status checks are
-# matched against.
+# HOW THE REQUIRED CHECKS GET ONTO THE PR — measured, not assumed.
+# This header used to say the dispatched ci.yml/contract.yml runs satisfy the
+# required status checks. They never did. Across every retrain PR to date:
+#
+#   #257 #262 #267  `pull_request` runs ran      → rollup = 9 checks, ALL from
+#                                                  `pull_request` runs → merged
+#   #271 #272 #273  `pull_request` runs sat at   → rollup EMPTY, merge BLOCKED,
+#                   "awaiting approval"            although the dispatched runs
+#                                                  were green on the same SHA
+#
+# So a dispatched run is an early signal on the commit and nothing more; only
+# the PR's own `pull_request` runs count. For a PR opened with GITHUB_TOKEN
+# those ran unprompted until 2026-11-09 and have required a maintainer to press
+# "Approve and run workflows" since 2026-11-16 (no workflow file changed in
+# between). Three retrains in a row were closed as superseded while waiting.
+#
+# Two ways to operate, both supported:
+#
+#   * Set the repository secret RETRAIN_PR_TOKEN (fine-grained PAT on this repo
+#     only: Pull requests read/write). The PR is then opened by a real identity,
+#     its `pull_request` CI runs unprompted, and nothing is dispatched.
+#   * Leave it unset. The PR is opened with GITHUB_TOKEN and waits for the
+#     approval click; ml-health's `retrain_delivery` kind pages within a day
+#     instead of letting it be discarded silently.
 #
 # NO AUTO-MERGE, NO AUTO-DEPLOY. A human merges; the merge push builds the
 # images (build-images.yml, `on: push`); deploying is the manual
@@ -50,7 +69,7 @@ on:
 permissions:
   contents: write # push the ml/retrain-* branch (main itself is protected)
   pull-requests: write # open the retrain PR, close superseded ones
-  actions: write # dispatch CI on the PR branch (a GITHUB_TOKEN PR can't trigger it)
+  actions: write # dispatch CI on the PR branch as an early signal (see header)
   issues: write # loud fallback when the PR cannot be opened
 
 concurrency:
@@ -60,6 +79,10 @@ concurrency:
 jobs:
   train:
     runs-on: ubuntu-latest
+    env:
+      # 'true' when the owner has provided a token that can open the PR as a
+      # real identity. Only the boolean is exposed here, never the value.
+      HAS_PR_TOKEN: ${{ secrets.RETRAIN_PR_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -173,7 +196,12 @@ jobs:
         if: steps.diff.outputs.changed == 'true'
         id: pr
         env:
-          GH_TOKEN: ${{ github.token }}
+          # Falls back to GITHUB_TOKEN; see the header for what that costs.
+          GH_TOKEN: ${{ secrets.RETRAIN_PR_TOKEN || github.token }}
+          # The loud-failure path below must not depend on the token that just
+          # failed: a PAT's realistic failure is expiry, and an expired token
+          # cannot open the issue that reports its own expiry.
+          ISSUE_TOKEN: ${{ github.token }}
           BRANCH: ${{ steps.branch.outputs.name }}
           DAY: ${{ steps.branch.outputs.day }}
           HEAD_SHA: ${{ steps.branch.outputs.sha }}
@@ -210,10 +238,19 @@ jobs:
               "",
           ]
           lines += [f"- `{name}` `{digest}`" for name, digest in p["artifacts"].items()]
+          lines += [""]
+          if os.environ.get("HAS_PR_TOKEN") == "true":
+              lines += ["Opened with `RETRAIN_PR_TOKEN`: the normal `pull_request` CI runs on this PR."]
+          else:
+              lines += [
+                  "**Action needed before this can merge:** this PR was opened by GitHub Actions, so its",
+                  "`pull_request` CI waits for a maintainer to choose **Approve and run workflows** on this",
+                  "page. The required checks cannot report until then.",
+                  "",
+                  f"The same workflows were also dispatched on this branch at `{os.environ['HEAD_SHA']}` as an",
+                  "early signal. Dispatched runs do not count towards this PR's required checks.",
+              ]
           lines += [
-              "",
-              "Opened by GitHub Actions, so `pull_request` workflows do not fire for it.",
-              f"CI and the contract check were dispatched on this branch at `{os.environ['HEAD_SHA']}`.",
               "",
               "**Not auto-merged, not auto-deployed.** After merge, `build-images` runs on the",
               "push to main; deploy via Actions -> Deploy to EC2 (manual, pinned SHA).",
@@ -236,23 +273,29 @@ jobs:
             {
               echo "Run ${run_url} trained and gated a new artifact and pushed branch \`${BRANCH}\`, but \`gh pr create\` was refused."
               echo
-              echo "Most likely cause: Settings -> Actions -> General -> Workflow permissions -> \"Allow GitHub Actions to create and approve pull requests\" is off."
+              if [ "${HAS_PR_TOKEN}" = "true" ]; then
+                echo "Most likely cause: the RETRAIN_PR_TOKEN secret has expired or lost access (fine-grained tokens expire). Renew it, or delete the secret to fall back to GITHUB_TOKEN."
+              else
+                echo "Most likely cause: Settings -> Actions -> General -> Workflow permissions -> \"Allow GitHub Actions to create and approve pull requests\" is off."
+              fi
               echo
               echo "Open the PR by hand (CI runs normally for a human-opened PR): ${compare}"
             } > "$msg_file"
-            num=$(gh issue list --state open --search "\"$title\" in:title" \
-                  --json number --jq '.[0].number' || true)
+            num=$(GH_TOKEN="$ISSUE_TOKEN" gh issue list --state open \
+                  --search "\"$title\" in:title" --json number --jq '.[0].number' || true)
             if [ -n "$num" ]; then
-              gh issue comment "$num" --body-file "$msg_file"
+              GH_TOKEN="$ISSUE_TOKEN" gh issue comment "$num" --body-file "$msg_file"
             else
-              gh issue create --title "$title" --body-file "$msg_file"
+              GH_TOKEN="$ISSUE_TOKEN" gh issue create --title "$title" --body-file "$msg_file"
             fi
             echo "::error::could not open the retrain PR — see the tracking issue"
             exit 1
           fi
 
-      - name: Dispatch required checks on the PR branch
-        if: steps.pr.outputs.number != ''
+      - name: Dispatch CI on the PR branch (early signal only)
+        # NOT the merge gate — see the header. Skipped when the PR was opened
+        # with RETRAIN_PR_TOKEN, where it would only run the same CI twice.
+        if: steps.pr.outputs.number != '' && env.HAS_PR_TOKEN != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ steps.branch.outputs.name }}
@@ -261,6 +304,7 @@ jobs:
           gh workflow run ci.yml --ref "$BRANCH"
           gh workflow run contract.yml --ref "$BRANCH"
           echo "Dispatched ci.yml + contract.yml on $BRANCH"
+          echo "::notice::This PR's own pull_request CI needs 'Approve and run workflows' before it can merge."
 
       - name: Supersede older open retrain PRs
         if: steps.pr.outputs.number != ''
