@@ -39,6 +39,11 @@ import {
 } from "@/components/risk-report";
 import { HistoricalScenarios } from "@/components/historical-scenarios";
 import { OptionsAnalysis } from "@/components/options-analysis";
+import { FactorStressLab } from "@/components/factor-stress-lab";
+import { CrisisReplayPanel } from "@/components/crisis-replay";
+import { StressValidationPanel } from "@/components/stress-validation";
+import { BacktestPanel } from "@/components/backtest-panel";
+import { QuantAttribution } from "@/components/quant-attribution";
 import {
   EfficientFrontierChart,
   MarketMoveSweep,
@@ -563,7 +568,88 @@ function StressStage({ onFirstRun }: { onFirstRun: () => void }) {
           )}
         </CardContent>
       </Card>
+
+      <DeeperStressTools />
     </div>
+  );
+}
+
+const STRESS_TOOLS = [
+  {
+    value: "factors",
+    label: "Factor stress lab",
+    hint: "Shock seven market factors, or write your own scenario.",
+  },
+  {
+    value: "replay",
+    label: "Crisis replay by holding",
+    hint: "Each holding's path through past crises, and where its data came from.",
+  },
+  {
+    value: "accuracy",
+    label: "How accurate the stress model has been",
+    hint: "Past stress estimates checked against what actually happened.",
+  },
+] as const;
+type StressTool = (typeof STRESS_TOOLS)[number]["value"];
+
+/**
+ * The heavier stress tools. Nothing here runs until the user picks a tool, so
+ * opening the stage stays cheap; a tool stays mounted once opened so switching
+ * back does not recompute.
+ */
+function DeeperStressTools() {
+  const [tool, setTool] = useState<StressTool | null>(null);
+  const [opened, setOpened] = useState<Set<StressTool>>(() => new Set());
+  function choose(next: StressTool) {
+    setTool(next);
+    setOpened((prev) => (prev.has(next) ? prev : new Set(prev).add(next)));
+    track("analyze_stress_tool_opened", { tool: next });
+  }
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">Deeper stress tools</CardTitle>
+        <CardDescription>
+          For a closer look. Each runs only when you open it.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label="Stress tools">
+          {STRESS_TOOLS.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              aria-pressed={tool === t.value}
+              onClick={() => choose(t.value)}
+              className={`min-h-11 rounded-xl border px-3 py-2 text-left text-sm transition-colors ${
+                tool === t.value
+                  ? "border-primary bg-primary/5"
+                  : "border-border hover:bg-muted"
+              }`}
+            >
+              <span className="block font-medium text-foreground">{t.label}</span>
+              <span className="block text-xs text-muted-foreground">{t.hint}</span>
+            </button>
+          ))}
+        </div>
+        {opened.has("factors") && (
+          <div hidden={tool !== "factors"}>
+            <FactorStressLab />
+          </div>
+        )}
+        {opened.has("replay") && (
+          <div hidden={tool !== "replay"}>
+            <CrisisReplayPanel />
+          </div>
+        )}
+        {opened.has("accuracy") && (
+          <div hidden={tool !== "accuracy"}>
+            <StressValidationPanel />
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -614,6 +700,28 @@ function HistoryStage() {
         kind="pct"
       />
       {score.data && <ScoreChangeReport score={score.data} />}
+
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Backtest</CardTitle>
+          <CardDescription>
+            How today&apos;s holdings would have behaved over a past period.
+            This replays prices; it is not your account&apos;s record.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <BacktestPanel />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Return attribution</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <QuantAttribution />
+        </CardContent>
+      </Card>
     </div>
   );
 }

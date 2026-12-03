@@ -13,6 +13,7 @@ import { useAuth } from "@/lib/auth-context";
 import Link from "next/link";
 import { MarketRegime } from "@/components/market-regime";
 import { RegimeContext } from "@/components/regime-context";
+import { QuantRegime } from "@/components/quant-regime";
 import { MarketSeason } from "@/components/market-season";
 import { MarketMovers } from "@/components/market-movers";
 import { MarketNews } from "@/components/market-news";
@@ -60,6 +61,10 @@ function MarketsView() {
 
       <MarketRegime />
       <RegimeContext />
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold tracking-tight">Regime history</h2>
+        <QuantRegime />
+      </section>
       <MarketSeason />
       <MarketMovers />
       <PortfolioSentiment />
