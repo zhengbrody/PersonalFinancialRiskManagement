@@ -966,3 +966,63 @@ def test_default_budget_does_not_bite_the_widest_branch(monkeypatch):
     )
     assert budget.skipped == [], budget.skipped
     assert budget.used <= cr.TOOL_BUDGET
+
+
+# ── page-context ticker: weaker than a typed one ─────────────────────
+
+
+@pytest.mark.parametrize(
+    "question,expected",
+    [
+        ("How risky is my portfolio?", "portfolio_diagnosis"),
+        ("Am I too concentrated?", "portfolio_diagnosis"),
+        ("What changed since last week?", "portfolio_diagnosis"),
+        ("What do you think?", "portfolio_diagnosis"),
+        # Points at the screen, but is about the user's own book.
+        ("how much of my risk is this name", "portfolio_diagnosis"),
+        ("is this too large for my account", "portfolio_diagnosis"),
+        ("它适合我的账户吗", "portfolio_diagnosis"),
+        ("我的组合风险高吗？", "portfolio_diagnosis"),
+        ("Review my plan", "action_plan"),
+        ("How are rates affecting markets?", "macro_rates"),
+        ("should I worry about options", "options_risk"),
+    ],
+)
+def test_page_ticker_does_not_hijack_a_question_about_something_else(question, expected):
+    """A stock merely being on screen must not turn a portfolio, plan, macro or
+    options question into research on that stock."""
+    typed = cr.extract_tickers(question)
+    assert typed == []
+    without = cr.classify(question, typed, route="/copilot")
+    with_page = cr.classify(question, typed, route="/research", context_ticker="NVDA")
+    assert without == expected
+    assert with_page == expected
+
+
+@pytest.mark.parametrize("question", ["Is this expensive?", "is it overvalued", "这只股票贵吗？"])
+def test_page_ticker_claims_a_question_that_points_at_the_screen(question):
+    assert cr.classify(question, [], route="/research", context_ticker="NVDA") == "ticker_research"
+    # Same words away from the research screen stay with the portfolio.
+    assert (
+        cr.classify(question, [], route="/analyze", context_ticker="NVDA") == "portfolio_diagnosis"
+    )
+
+
+def test_page_ticker_completes_a_comparison_the_user_asked_for():
+    q = "How does AAPL compare?"
+    assert cr.classify(q, ["AAPL"], route="/research", context_ticker="NVDA") == "compare_tickers"
+    # Naming the on-screen stock itself is not a comparison.
+    assert cr.classify(q, ["AAPL"], route="/research", context_ticker="AAPL") == "ticker_research"
+
+
+def test_answer_keeps_a_portfolio_question_on_the_portfolio_with_a_stock_on_screen(monkeypatch):
+    positions = [SimpleNamespace(ticker="NVDA", market_value=60000.0)]
+    monkeypatch.setattr(cr, "_load_score_positions", lambda user: (positions, _ScoreFull()))
+    ans = cr.answer(
+        "How risky is my portfolio?",
+        user=object(),
+        llm_callable=None,
+        route="/research",
+        ticker="NVDA",
+    )
+    assert ans.intent == "portfolio_diagnosis"

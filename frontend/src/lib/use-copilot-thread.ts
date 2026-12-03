@@ -2,6 +2,7 @@
 
 /** User/book timeline with optional saved-run recovery; chat stays session-local. */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { copilotPageContext } from "@/lib/copilot-page-context";
 import { z } from "zod";
 import { apiFetch, ApiError } from "./api";
 import { copilotAnswerSchema, type CopilotAnswer } from "./queries";
@@ -207,7 +208,11 @@ export function useCopilotThread(
           signal: ac.signal,
           body: {
             message: text,
-            route: "/copilot",
+            // Which screen the question was asked from (and, on research,
+            // the loaded symbol) so an ambiguous question is read in context.
+            ...copilotPageContext(
+              typeof window === "undefined" ? null : window.location.pathname,
+            ),
             expected_portfolio_id: portfolioId,
             // Echo the open task (if any). The server alone decides whether
             // this message answers its pending question.

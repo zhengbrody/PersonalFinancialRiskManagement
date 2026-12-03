@@ -339,16 +339,54 @@ _PROFIT_MARGIN = re.compile(
 )
 
 
-def classify(message: str, tickers: list[str], *, route: Optional[str] = None) -> str:
+# Words that point at "the thing on screen". Only these let a page-context
+# ticker (one the user did NOT type) steer a question toward that stock.
+_DEICTIC = (
+    " this ",
+    " it ",
+    " its ",
+    " it's ",
+    "the stock",
+    "the company",
+    "the ticker",
+    "这只",
+    "这支",
+    "这个股",
+    "这家公司",
+    "该股",
+    "它",
+)
+
+
+def classify(
+    message: str,
+    tickers: list[str],
+    *,
+    route: Optional[str] = None,
+    context_ticker: Optional[str] = None,
+) -> str:
+    """``tickers`` are the symbols the user TYPED. ``context_ticker`` is the one
+    the page happens to show: it is weaker evidence of intent, so it never
+    counts toward the typed-ticker gates below. It can only (a) complete a
+    comparison the user asked for, or (b) claim a question that points at the
+    screen and carries no portfolio cue."""
     text = f" {(message or '').lower()} "
     n_tk = len(tickers)
     r = (route or "").lower()
+    on_screen = (
+        context_ticker
+        if context_ticker and context_ticker not in tickers and r.startswith("/research")
+        else None
+    )
 
     def has(intent: str) -> bool:
         return any(k in text for k in _KW[intent])
 
     # Compare needs ≥2 tickers AND a comparison cue.
     if n_tk >= 2 and (has("compare_tickers") or " vs" in text or "/" in text):
+        return "compare_tickers"
+    # "How does AAPL compare?" asked while another stock is on screen.
+    if on_screen and n_tk == 1 and (has("compare_tickers") or " vs" in text):
         return "compare_tickers"
     if has("explain_metric"):
         return "explain_metric"
@@ -375,6 +413,17 @@ def classify(message: str, tickers: list[str], *, route: Optional[str] = None) -
     # on the research page with a ticker in view, an ambiguous question is about
     # that stock; on the risk/score/scenarios pages it's about the portfolio.
     if n_tk >= 1 and r.startswith("/research"):
+        return "ticker_research"
+    # A stock is on screen but the user did not name it: read the question as
+    # being about that stock only when it points at the screen ("is this
+    # expensive?") and says nothing about the user's own book.
+    if (
+        on_screen
+        and not has("portfolio_diagnosis")
+        and " my " not in text
+        and "我的" not in text
+        and (has("ticker_research") or any(k in text for k in _DEICTIC))
+    ):
         return "ticker_research"
     return "portfolio_diagnosis"
 
@@ -1822,12 +1871,14 @@ def answer(
     route = _safe_route(route)
     ticker = _safe_ticker(ticker)
     tickers = extract_tickers(message)
+    # Classify on what the user TYPED; the page's ticker is passed separately so
+    # it cannot turn a portfolio or macro question into stock research.
+    intent = classify(message, tickers, route=route, context_ticker=ticker)
     # The page's currently-viewed ticker is CONTEXT — fold it into the ticker set
     # so exposure/factpack tools see it, but it never becomes citable evidence
     # unless a deterministic tool computes a number for it.
     if ticker and ticker not in tickers:
         tickers = [ticker, *tickers][:5]
-    intent = classify(message, tickers, route=route)
     research_context = []
     if get_settings().decision_support_enabled and intent in ("ticker_research", "compare_tickers"):
         evidence, quality_floor = _gather(

@@ -4,6 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { ApiError } from "@/lib/api";
 
 const ctx = {
   hasPortfolios: true,
@@ -113,6 +114,29 @@ describe("Today", () => {
     render(<Today />);
     expect(screen.getByRole("alert")).toHaveTextContent(/could not load your current score/i);
     expect(screen.queryByText("Review what changed")).not.toBeInTheDocument();
+  });
+
+  it("links an unpriceable book to Holdings and always keeps retry available", () => {
+    const refetch = vi.fn();
+    state.score = {
+      data: null, isLoading: false, isError: true, refetch,
+      error: new ApiError(422, "no_priced_holdings", "Could not price any holding (shares=0 or no quote)."),
+    } as never;
+    render(<Today />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/none of the holdings could be priced/i);
+    expect(screen.getByRole("link", { name: "Open Holdings" })).toHaveAttribute("href", "/portfolios");
+    screen.getByRole("button", { name: "Retry score" }).click();
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers only retry on a market-data outage", () => {
+    state.score = {
+      data: null, isLoading: false, isError: true, refetch: vi.fn(),
+      error: new ApiError(422, "no_market_data", "Could not fetch prices for any holding."),
+    } as never;
+    render(<Today />);
+    expect(screen.getByRole("button", { name: "Retry score" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open Holdings" })).not.toBeInTheDocument();
   });
 
   it("blocks query failures instead of treating unknown state as empty", () => {

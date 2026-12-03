@@ -381,7 +381,9 @@ describe("PortfolioRiskPage", () => {
 
     renderWithQuery(<PortfolioRiskPage />); // active book → report auto-runs, then errors
 
-    expect(await screen.findByText(/no active portfolio/i)).toBeInTheDocument();
+    expect(await screen.findByText(/no holdings found to analyze/i)).toBeInTheDocument();
+    // The fix lives on another screen, so the panel links to it.
+    expect(screen.getByRole("link", { name: "Open Holdings" })).toHaveAttribute("href", "/portfolios");
     // The structured code shows in the small caption too.
     expect(screen.getByText(/no_active_portfolio/i)).toBeInTheDocument();
   });
