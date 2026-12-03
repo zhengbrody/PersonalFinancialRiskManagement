@@ -18,6 +18,7 @@ import { ScoreGauge } from "@/components/score-gauge";
 import { WorkspaceIcon } from "@/components/ui/workspace-icon";
 import { MarketRegime } from "@/components/market-regime";
 import { track } from "@/lib/analytics";
+import { analysisErrorGuidance } from "@/lib/analysis-error-guidance";
 import { useAuth } from "@/lib/auth-context";
 import { usePortfolioContext } from "@/lib/portfolio-context";
 import { currentUsername } from "@/lib/user-display";
@@ -168,6 +169,7 @@ export function Today() {
   // truthfully prioritize data quality, changes or the next analysis step.
   // Do not reinterpret it as an empty portfolio or manufacture a CTA.
   if (hasPortfolios && score.isError) {
+    const guidance = analysisErrorGuidance(score.error);
     return (
       <div className="space-y-6">
         <TodayHeader greeting={greeting} />
@@ -178,17 +180,27 @@ export function Today() {
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">
-              Nothing was changed in your portfolio, but we can&apos;t assess
-              today&apos;s risk until the score loads.
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => void score.refetch()}
-            >
-              Retry score
-            </Button>
+            <div className="space-y-1">
+              <p className="text-sm font-medium">{guidance.headline}</p>
+              <p className="text-sm text-muted-foreground">{guidance.body}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {guidance.action && (
+                <Link
+                  href={guidance.action.href}
+                  className="inline-flex min-h-10 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                >
+                  {guidance.action.label}
+                </Link>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void score.refetch()}
+              >
+                Retry score
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>

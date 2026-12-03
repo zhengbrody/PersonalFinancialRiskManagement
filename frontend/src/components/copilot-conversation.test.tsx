@@ -189,6 +189,36 @@ describe("single-window Copilot", () => {
     await screen.findByText("Expected shortfall describes the tail.");
     expect(String(fetch.mock.calls[0][0])).toContain("/copilot/ask");
   });
+  it("sends the screen and the loaded research symbol with the question", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(envelope(answer));
+    window.history.pushState({}, "", "/research");
+    sessionStorage.setItem("mm:research:loaded", JSON.stringify("NVDA"));
+    try {
+      renderWithQuery(<CopilotConversation variant="floating" initialQuestion="Is this expensive?" />);
+      fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+      await screen.findByText("Expected shortfall describes the tail.");
+      const body = JSON.parse(String((fetch.mock.calls[0][1] as RequestInit).body));
+      expect(body.route).toBe("/research");
+      expect(body.ticker).toBe("NVDA");
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+  it("sends no symbol when the question is asked away from research", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(envelope(answer));
+    window.history.pushState({}, "", "/analyze");
+    sessionStorage.setItem("mm:research:loaded", JSON.stringify("NVDA"));
+    try {
+      renderWithQuery(<CopilotConversation variant="floating" initialQuestion="Explain risk" />);
+      fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+      await screen.findByText("Expected shortfall describes the tail.");
+      const body = JSON.parse(String((fetch.mock.calls[0][1] as RequestInit).body));
+      expect(body.route).toBe("/analyze");
+      expect("ticker" in body).toBe(false);
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
   it("restores completed history across page and floating views", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(envelope(answer));
     const view = renderWithQuery(

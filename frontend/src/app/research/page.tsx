@@ -51,7 +51,8 @@ import { ApiError } from "@/lib/api";
 import { BETA_LIMIT_MESSAGE, isBillingEnabled } from "@/lib/billing-flag";
 import { useAuth } from "@/lib/auth-context";
 import { authHref } from "@/lib/auth-redirect";
-import { useSessionState } from "@/lib/use-session-state";
+import { useSessionState, writeSession } from "@/lib/use-session-state";
+import { RESEARCH_LOADED_KEY } from "@/lib/copilot-page-context";
 import { track } from "@/lib/analytics";
 import {
   useBillingMe,
@@ -120,6 +121,13 @@ function ResearchWorkbench() {
 
   const b = bundle.data?.bundle;
   const fp = b?.fact_pack ?? undefined;
+
+  // Tell Copilot which symbol is actually on screen. Recorded only once data
+  // for it has arrived, so a symbol that failed to load is never sent as context.
+  const loadedTicker = fp ? activeTicker : null;
+  useEffect(() => {
+    writeSession<string | null>(RESEARCH_LOADED_KEY, loadedTicker);
+  }, [loadedTicker]);
 
   // Auto-fire the AI verdict once per ticker, as soon as the bundle's FactPack
   // lands — the prominent AI summary fills in a moment after the data.

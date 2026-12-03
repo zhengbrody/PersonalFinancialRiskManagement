@@ -10,6 +10,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Card,
   CardContent,
@@ -41,6 +42,7 @@ import { RollingVol } from "@/components/rolling-vol";
 import { RiskFingerprint, fingerprintAxes } from "@/components/risk-fingerprint";
 import { track } from "@/lib/analytics";
 import { ApiError } from "@/lib/api";
+import { analysisErrorGuidance } from "@/lib/analysis-error-guidance";
 import {
   useRiskExplain,
   useScenarios,
@@ -708,17 +710,9 @@ export function ResultSkeleton() {
 export function RiskErrorPanel({ error }: { error: Error }) {
   const isApi = error instanceof ApiError;
   const code = isApi ? error.code : "unknown";
-  let headline = "Could not run report";
-  let body = error.message;
-  if (code === "no_active_portfolio") {
-    headline = "No active portfolio";
-    body = "Mark a portfolio as default to score it here.";
-  } else if (code === "no_market_data") {
-    headline = "Market data unavailable";
-    body = "Try again in a minute — yfinance may be rate-limited.";
-  }
+  const { headline, body, action } = analysisErrorGuidance(error);
   return (
-    <Card className="border-destructive/50">
+    <Card className="border-destructive/50" role="alert">
       <CardHeader>
         <CardTitle className="text-destructive">{headline}</CardTitle>
         {isApi && (
@@ -727,8 +721,16 @@ export function RiskErrorPanel({ error }: { error: Error }) {
           </CardDescription>
         )}
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-3">
         <p className="text-sm">{body}</p>
+        {action && (
+          <Link
+            href={action.href}
+            className="inline-block text-sm font-medium text-primary underline underline-offset-4"
+          >
+            {action.label}
+          </Link>
+        )}
       </CardContent>
     </Card>
   );
