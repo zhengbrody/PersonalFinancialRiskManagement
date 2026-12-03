@@ -10,12 +10,12 @@
  * never reports `NaN` during typing.
  */
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { track } from "@/lib/analytics";
 import { holdingsBand } from "@/lib/analytics-events";
-import { parseHoldingsCsv } from "@/lib/parse-holdings-csv";
+import { BrokerImport, type BrokerImportApply } from "@/components/broker-import/broker-import";
 import { useMarketPrices } from "@/lib/queries";
 import type {
   PortfolioCreateInput,
@@ -214,13 +214,10 @@ export function PortfolioForm({
   errorMessage?: string | null;
   onSubmit: (values: PortfolioFormValues) => void;
   onCancel?: () => void;
-  /** New-user creation: lead with a prominent broker-CSV import card. */
+  /** New-user creation: lead with a prominent broker-import card. */
   emphasizeCsv?: boolean;
 }) {
   const [values, setValues] = useState<PortfolioFormValues>(initial);
-  const [csvNote, setCsvNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-
   // Live prices for the entered tickers → show implied market value / P&L per
   // row, so a wrong avg cost (e.g. a current price imported as cost) is obvious
   // at entry time. Public endpoint, keyed only on the ticker set.
@@ -233,22 +230,16 @@ export function PortfolioForm({
   const priceOf = (ticker: string): number | undefined =>
     priceMap[ticker.trim().toUpperCase()];
 
-  async function onCsvFile(file: File | undefined) {
-    if (!file) return;
-    try {
-      const { rows, warning } = parseHoldingsCsv(await file.text());
-      if (rows.length === 0) {
-        setCsvNote({ ok: false, text: warning ?? "No holdings found in that file." });
-        return;
-      }
-      setValues((prev) => ({ ...prev, rows }));
-      setCsvNote({ ok: true, text: `Imported ${rows.length} holdings — review, then save.` });
-      track("csv_imported", { holdings_band: holdingsBand(rows.length) });
-    } catch {
-      setCsvNote({ ok: false, text: "Could not read that file. Is it a .csv?" });
-    } finally {
-      if (fileRef.current) fileRef.current.value = ""; // allow re-importing the same file
-    }
+  // The import wizard hands back the FULL new row list (its merge/replace
+  // choice already applied). Cash and margin loan are deliberately untouched —
+  // a broker file cannot state either. Nothing is saved here.
+  function onImportApplied(applied: BrokerImportApply) {
+    setValues((prev) => ({
+      ...prev,
+      rows: applied.rows,
+      contributed_capital: applied.contributedCapital ?? prev.contributed_capital,
+    }));
+    track("csv_imported", { holdings_band: holdingsBand(applied.added) });
   }
 
   function updateRow(i: number, patch: Partial<Row>) {
@@ -319,44 +310,15 @@ export function PortfolioForm({
 
       {/* ── holdings ───────────────────────────────────────── */}
       <div className="space-y-2">
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".csv,text/csv"
-          className="hidden"
-          aria-label="Import holdings CSV"
-          onChange={(e) => onCsvFile(e.target.files?.[0])}
+        <BrokerImport
+          emphasize={emphasizeCsv}
+          existingRows={values.rows}
+          submitLabel={submitLabel}
+          onApply={onImportApplied}
         />
-        {emphasizeCsv && (
-          <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
-            <p className="text-sm font-medium">Fastest way to start</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Import a broker CSV — export Holdings from your broker (Robinhood,
-              Schwab, Fidelity…) and we&apos;ll map Symbol / Quantity / Avg Cost for
-              you. Or add tickers by hand below.
-            </p>
-            <Button
-              type="button"
-              className="mt-3 w-full sm:w-auto"
-              onClick={() => fileRef.current?.click()}
-            >
-              Import a broker CSV
-            </Button>
-          </div>
-        )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="text-sm text-muted-foreground">Holdings</label>
           <div className="flex flex-wrap items-center gap-2">
-            {!emphasizeCsv && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => fileRef.current?.click()}
-              >
-                Import CSV
-              </Button>
-            )}
             <Button type="button" variant="outline" size="sm" onClick={addRow}>
               + add ticker
             </Button>
@@ -365,23 +327,6 @@ export function PortfolioForm({
             </Button>
           </div>
         </div>
-        {csvNote && (
-          <p
-            role="status"
-            aria-live="polite"
-            className={`text-xs ${
-              csvNote.ok ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
-            }`}
-          >
-            {csvNote.text}
-          </p>
-        )}
-        {!emphasizeCsv && (
-          <p className="text-xs text-muted-foreground">
-            Tip: export from your broker (Robinhood, Schwab, Fidelity…) and import
-            the CSV — we&apos;ll map Symbol / Quantity / Avg Cost automatically.
-          </p>
-        )}
         <div className="space-y-2">
           {values.rows.map((row, i) => (
             <HoldingRow
