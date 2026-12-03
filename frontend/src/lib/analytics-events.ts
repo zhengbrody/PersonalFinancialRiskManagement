@@ -57,6 +57,7 @@ export const ANALYTICS_EVENTS = {
   // ── portfolio operating system (value-free: no id/name/ticker/$) ─────────
   portfolio_switched: "portfolio_switched",
   analyze_view_changed: "analyze_view_changed",
+  analyze_stress_tool_opened: "analyze_stress_tool_opened",
   stress_test_started: "stress_test_started",
   stress_test_completed: "stress_test_completed",
   risk_plan_saved: "risk_plan_saved",

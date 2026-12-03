@@ -90,4 +90,30 @@ test.describe("analyze workspace", () => {
     );
     expect(overflow).toBeLessThanOrEqual(1);
   });
+
+  test("stress tools open on request; backtest and attribution live in History", async ({ page }) => {
+    let factorCalls = 0;
+    await page.route("**/api/v1/risk/factor_stress", (route) => {
+      factorCalls += 1;
+      return route.fulfill({ status: 503, contentType: "application/json",
+        body: JSON.stringify({ data: null, error: { code: "service_unavailable", message: "x" }, meta: { request_id: "e2e" } }) });
+    });
+    await page.goto("/analyze?view=stress");
+    await expect(page.getByText("Deeper stress tools")).toBeVisible();
+    const lab = page.getByRole("button", { name: /Factor stress lab/ });
+    await expect(lab).toHaveAttribute("aria-pressed", "false");
+    expect(factorCalls).toBe(0);
+    await lab.click();
+    await expect(lab).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => factorCalls).toBeGreaterThan(0);
+
+    await page.getByRole("tab", { name: "History" }).click();
+    await expect(page).toHaveURL(/view=history/);
+    await expect(page.getByRole("button", { name: "Run backtest" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Run attribution" })).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
 });

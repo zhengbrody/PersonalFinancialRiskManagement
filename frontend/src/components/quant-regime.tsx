@@ -40,6 +40,7 @@ export function QuantRegime() {
       </p>
 
       {q.isLoading && <Skeleton className="h-40" />}
+      {q.isError && <RegimeUnavailable />}
       {d && (
         <>
           <Card>
@@ -67,6 +68,28 @@ export function QuantRegime() {
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Only the transition matrix, for pages that already show the current regime
+ * (Markets shows it through MarketSeason, which reads the same query).
+ */
+export function RegimeTransitions() {
+  const q = useRegimeDetail();
+  if (q.isLoading) return <Skeleton className="h-40" />;
+  if (q.isError || !q.data) return <RegimeUnavailable />;
+  return <TransitionMatrix history={q.data.history} />;
+}
+
+function RegimeUnavailable() {
+  return (
+    <Card>
+      <CardContent className="py-6 text-sm text-muted-foreground">
+        Regime history could not be loaded right now. Nothing is shown rather
+        than an estimate.
+      </CardContent>
+    </Card>
   );
 }
 

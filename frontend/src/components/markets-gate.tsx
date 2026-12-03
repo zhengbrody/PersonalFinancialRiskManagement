@@ -13,6 +13,7 @@ import { useAuth } from "@/lib/auth-context";
 import Link from "next/link";
 import { MarketRegime } from "@/components/market-regime";
 import { RegimeContext } from "@/components/regime-context";
+import { RegimeTransitions } from "@/components/quant-regime";
 import { MarketSeason } from "@/components/market-season";
 import { MarketMovers } from "@/components/market-movers";
 import { MarketNews } from "@/components/market-news";
@@ -61,6 +62,7 @@ function MarketsView() {
       <MarketRegime />
       <RegimeContext />
       <MarketSeason />
+      <RegimeTransitions />
       <MarketMovers />
       <PortfolioSentiment />
       <MarketNews />

@@ -60,6 +60,7 @@ const OPTION_HOLDINGS = {
 };
 let runOnceCallback: (() => void) | null = null;
 let runOnceKey: string | undefined;
+const toolMounts = { factors: 0, replay: 0 };
 const sweepState: { data: unknown; isError: boolean } = { data: undefined, isError: false };
 const reportError = { on: false };
 let whatIfSuccess: (() => void) | undefined;
@@ -128,6 +129,34 @@ vi.mock("@/components/options-analysis", () => ({
     return <div>options-analysis</div>;
   },
 }));
+// Count MOUNTS (effects with no deps), not renders.
+vi.mock("@/components/factor-stress-lab", async () => {
+  const { useEffect } = await import("react");
+  return {
+    FactorStressLab: () => {
+      useEffect(() => {
+        toolMounts.factors += 1;
+      }, []);
+      return <div>factor-stress-lab</div>;
+    },
+  };
+});
+vi.mock("@/components/crisis-replay", async () => {
+  const { useEffect } = await import("react");
+  return {
+    CrisisReplayPanel: () => {
+      useEffect(() => {
+        toolMounts.replay += 1;
+      }, []);
+      return <div>crisis-replay</div>;
+    },
+  };
+});
+vi.mock("@/components/stress-validation", () => ({
+  StressValidationPanel: () => <div>stress-validation</div>,
+}));
+vi.mock("@/components/backtest-panel", () => ({ BacktestPanel: () => <div>backtest-panel</div> }));
+vi.mock("@/components/quant-attribution", () => ({ QuantAttribution: () => <div>quant-attribution</div> }));
 vi.mock("@/components/scenario-charts", () => ({
   MarketMoveSweep: () => <div>market-move-sweep</div>,
   EfficientFrontierChart: () => <div>frontier-chart</div>,
@@ -160,6 +189,8 @@ beforeEach(() => {
   bookState.id = "pf1";
   bookState.isLoading = false;
   runOnceKey = undefined;
+  toolMounts.factors = 0;
+  toolMounts.replay = 0;
   runOnceCallback = null;
   whatIfSuccess = undefined;
 });
@@ -289,6 +320,74 @@ describe("AnalyzeWorkspace", () => {
     );
     expect(sweepReset).toHaveBeenCalledTimes(1);
     expect(sweepMutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("mounts a deeper stress tool only when it is picked, and keeps it", async () => {
+    searchState.view = "stress";
+    render(<AnalyzeWorkspace />);
+    for (const name of ["factor-stress-lab", "crisis-replay", "stress-validation"]) {
+      expect(screen.queryByText(name)).not.toBeInTheDocument();
+    }
+    const factors = screen.getByRole("button", { name: /Factor stress lab/ });
+    const replay = screen.getByRole("button", { name: /Crisis replay by holding/ });
+    expect(factors).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(factors);
+    expect(factors).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("factor-stress-lab")).toBeVisible();
+    expect(screen.queryByText("crisis-replay")).not.toBeInTheDocument();
+
+    await userEvent.click(replay);
+    expect(screen.getByText("crisis-replay")).toBeVisible();
+    // The first tool stays mounted (hidden) so going back does not recompute.
+    expect(screen.getByText("factor-stress-lab")).not.toBeVisible();
+    await userEvent.click(factors);
+    expect(screen.getByText("factor-stress-lab")).toBeVisible();
+    expect(screen.getByText("crisis-replay")).not.toBeVisible();
+    // Each tool mounted exactly once across all that switching.
+    expect(toolMounts).toEqual({ factors: 1, replay: 1 });
+    expect(screen.queryByText("stress-validation")).not.toBeInTheDocument();
+  });
+
+  it("puts the backtest and attribution in History", () => {
+    searchState.view = "history";
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("backtest-panel")).toBeInTheDocument();
+    expect(screen.getByText("quant-attribution")).toBeInTheDocument();
+  });
+
+  it("drops opened stress tools when the active book changes, so nothing runs for the new book unasked", async () => {
+    searchState.view = "stress";
+    const { rerender } = render(<AnalyzeWorkspace />);
+    const factors = screen.getByRole("button", { name: /Factor stress lab/ });
+    await userEvent.click(factors);
+    expect(screen.getByText("factor-stress-lab")).toBeVisible();
+    expect(toolMounts.factors).toBe(1);
+
+    bookState.id = "pf2";
+    rerender(<AnalyzeWorkspace />);
+    expect(screen.queryByText("factor-stress-lab")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Factor stress lab/ }),
+    ).toHaveAttribute("aria-pressed", "false");
+    // Never mounted for the new book.
+    expect(toolMounts.factors).toBe(1);
+
+    await userEvent.click(screen.getByRole("button", { name: /Factor stress lab/ }));
+    expect(toolMounts.factors).toBe(2);
+  });
+
+  it("counts a tool as opened once, not on every click", async () => {
+    const { track } = await import("@/lib/analytics");
+    searchState.view = "stress";
+    render(<AnalyzeWorkspace />);
+    const factors = screen.getByRole("button", { name: /Factor stress lab/ });
+    await userEvent.click(factors);
+    await userEvent.click(factors);
+    const opens = vi
+      .mocked(track)
+      .mock.calls.filter(([name]) => name === "analyze_stress_tool_opened");
+    expect(opens).toEqual([["analyze_stress_tool_opened", { tool: "factors" }]]);
   });
 
   it("does not show the options section before the report has loaded", () => {

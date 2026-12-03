@@ -18,6 +18,7 @@ vi.mock("@/components/portfolio-sentiment", () => ({
   PortfolioSentiment: () => <div data-testid="sentiment" />,
 }));
 vi.mock("@/components/macro-snapshot", () => ({ MacroSnapshot: () => <div data-testid="macro" /> }));
+vi.mock("@/components/quant-regime", () => ({ RegimeTransitions: () => <div data-testid="regime-history" /> }));
 
 import { MarketsGate } from "./markets-gate";
 
@@ -41,6 +42,7 @@ describe("MarketsGate", () => {
     expect(screen.getByTestId("macro")).toBeInTheDocument();
     // The auth-only desk bits are NOT in the intro:
     expect(screen.queryByTestId("sentiment")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("regime-history")).not.toBeInTheDocument();
   });
 
   it("signed-in → the full live desk (sentiment), not the intro", () => {
@@ -48,6 +50,7 @@ describe("MarketsGate", () => {
     render(<MarketsGate />);
     expect(screen.getByRole("heading", { name: "Markets", level: 1 })).toBeInTheDocument();
     expect(screen.getByTestId("sentiment")).toBeInTheDocument();
+    expect(screen.getByTestId("regime-history")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /near-term model signal/i })).toHaveAttribute(
       "href",
       "/risk-today",
