@@ -34,4 +34,60 @@ test.describe("analyze workspace", () => {
     await expect(page.getByText("What-if lab")).toBeVisible();
     await expect(page.getByText(/Simulation only · holdings unchanged/)).toBeVisible();
   });
+
+  test("stress stage shows the market-move sweep and computes the frontier only on request", async ({ page }) => {
+    const envelope = (data: unknown) =>
+      JSON.stringify({ data, error: null, meta: { request_id: "e2e" } });
+    let frontierCalls = 0;
+    await page.route("**/api/v1/risk/scenarios", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: envelope({
+          total_value: 100000,
+          scenarios: [
+            { shock_pct: -0.3, pnl_pct: -0.27, portfolio_value: 73000 },
+            { shock_pct: 0, pnl_pct: 0, portfolio_value: 100000 },
+            { shock_pct: 0.3, pnl_pct: 0.27, portfolio_value: 127000 },
+          ],
+        }),
+      }),
+    );
+    await page.route("**/api/v1/risk/efficient_frontier", (route) => {
+      frontierCalls += 1;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: envelope({
+          frontier: [
+            { vol: 0.08, ret: 0.04 },
+            { vol: 0.12, ret: 0.07 },
+            { vol: 0.18, ret: 0.1 },
+          ],
+          current: { vol: 0.14, ret: 0.06 },
+          risk_free_rate: 0.045,
+        }),
+      });
+    });
+
+    await page.goto("/analyze?view=stress");
+    await expect(page.getByText("If the market moves…")).toBeVisible();
+    await expect(page.getByTestId("scenario-chart")).toBeVisible();
+    await expect(page.getByText(/−30% market crash/)).toBeVisible();
+
+    const show = page.getByRole("button", { name: "Show the efficient frontier" });
+    await expect(show).toBeVisible();
+    expect(frontierCalls).toBe(0);
+
+    await show.click();
+    await expect(page.getByTestId("frontier-chart")).toBeVisible();
+    expect(frontierCalls).toBe(1);
+    await expect(show).toHaveCount(0);
+
+    // Nothing on the stage is wider than the screen.
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
 });

@@ -351,3 +351,15 @@ def test_data_quality_id_keys_to_the_state_not_the_day(wired):
     dq = [i for i in out.insights if i.kind == "data_quality"]
     assert len(dq) == 1
     assert dq[0].id == "data_quality:low:low_data_confidence+missing_price_data"
+
+
+def test_next_analysis_links_open_the_analyze_views(wired):
+    """Follow-up links land on the workspace view that holds the analysis."""
+    score = _score(leverage=2.3)
+    score.concentration = SimpleNamespace(
+        top_holding_weight=0.42, top_holding_ticker="NVDA", top5_weight=0.8
+    )
+    wired(score=score, prev=_prev_snapshot(extra_metrics={"leverage": 1.1}))
+    by_kind = {i.kind: i for i in ci.build_insights(USER).insights}
+    assert by_kind["concentration"].suggested_next_analysis.href == "/analyze?view=drivers"
+    assert by_kind["leverage"].suggested_next_analysis.href == "/analyze?view=stress"

@@ -322,7 +322,7 @@ def _concentration_insight(score, positions, prev, confidence, now) -> Optional[
         as_of=now,
         missing_data=missing,
         suggested_next_analysis=InsightNextAnalysis(
-            label="Review concentration in the Risk Report", href="/risk"
+            label="Review concentration in Analyze", href="/analyze?view=drivers"
         ),
     )
 
@@ -356,7 +356,7 @@ def _leverage_insight(m, prev, confidence, now) -> Optional[InsightOut]:
         as_of=now,
         missing_data=missing,
         suggested_next_analysis=InsightNextAnalysis(
-            label="Stress the levered book in Scenarios", href="/scenarios"
+            label="Stress the levered book in Analyze", href="/analyze?view=stress"
         ),
     )
 

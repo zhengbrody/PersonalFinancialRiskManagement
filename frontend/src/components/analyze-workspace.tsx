@@ -8,9 +8,10 @@
  * doesn't refetch); the tab lives in ?view= so browser back/forward works.
  *
  * Everything reuses existing components (ScoreGauge, RiskDiagnosis, the risk
- * ReportSections, HistoricalScenarios, MetricTrend, ScoreChangeReport,
- * ActionSimulate) plus the shared What-if lab + risk-plans panel. No risk math
- * lives here; simulations are clearly marked and never change holdings.
+ * ReportSections, OptionsAnalysis, the scenario charts, HistoricalScenarios,
+ * MetricTrend, ScoreChangeReport, ActionSimulate) plus the shared What-if lab
+ * + risk-plans panel. No risk math lives here; simulations are clearly marked
+ * and never change holdings.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -20,7 +21,13 @@ import { Button } from "@/components/ui/button";
 import { WorkspaceIcon } from "@/components/ui/workspace-icon";
 import { RiskSnapshot } from "@/components/risk-snapshot";
 import { Tabs, tabId, tabPanelId } from "@/components/ui/tabs";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScoreGauge, scoreBand } from "@/components/score-gauge";
 import { RiskDiagnosis } from "@/components/risk-diagnosis";
@@ -31,6 +38,11 @@ import {
   RiskErrorPanel,
 } from "@/components/risk-report";
 import { HistoricalScenarios } from "@/components/historical-scenarios";
+import { OptionsAnalysis } from "@/components/options-analysis";
+import {
+  EfficientFrontierChart,
+  MarketMoveSweep,
+} from "@/components/scenario-charts";
 import { MetricTrend } from "@/components/metric-trend";
 import { ScoreChangeReport } from "@/components/score-change-report";
 import { ActionSimulate } from "@/components/action-simulate";
@@ -47,12 +59,16 @@ import {
 } from "@/lib/use-run-once-per-user";
 import type { ScoreResponse } from "@/lib/schemas";
 import {
+  activePortfolioOptionContracts,
   useActiveScore,
+  useEfficientFrontier,
   useHistoricalScenarios,
   useLastSnapshot,
+  useMyPortfolios,
   useRecordMilestone,
   useRiskExplain,
   useRiskReport,
+  useScenarios,
 } from "@/lib/queries";
 
 const VIEWS = [
@@ -374,10 +390,17 @@ function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
 function DriversStage({ onFirstLoad }: { onFirstLoad: () => void }) {
   const report = useRiskReport();
   const { user } = useAuth();
-  const { activePortfolioId } = usePortfolioContext();
+  const { activePortfolioId, isLoading: bookLoading } = usePortfolioContext();
   const firedRef = useRef(false);
+  // The report skips option contracts by design, so they get their own
+  // section here. Contracts come from the same active book the report uses.
+  const portfolios = useMyPortfolios();
+  const optionContracts = useMemo(
+    () => activePortfolioOptionContracts(portfolios.data),
+    [portfolios.data],
+  );
   useRunOncePerUser(
-    runKeyForActivePortfolio(user?.id, activePortfolioId),
+    stageRunKey(user?.id, activePortfolioId, bookLoading),
     () => {
       report.reset();
       report.mutate(undefined, {
@@ -391,18 +414,33 @@ function DriversStage({ onFirstLoad }: { onFirstLoad: () => void }) {
     },
   );
   if (report.isPending) return <ResultSkeleton />;
-  if (report.isError) return <RiskErrorPanel error={report.error as Error} />;
-  if (!report.data) return <ResultSkeleton />;
-  return <ReportSections report={report.data} />;
+  if (!report.isError && !report.data) return <ResultSkeleton />;
+  return (
+    <div className="space-y-6">
+      {report.isError ? (
+        <RiskErrorPanel error={report.error as Error} />
+      ) : (
+        report.data && <ReportSections report={report.data} />
+      )}
+      {/* Options are analyzed on their own, so they still show when the
+          report could not run (for example a book with no priced stock).
+          Renders nothing for a book with no option contracts. */}
+      <OptionsAnalysis contracts={optionContracts} />
+    </div>
+  );
 }
 
 // ── Stress Test (what-if + historical + save-as-plan) ────────────────
 
 function StressStage({ onFirstRun }: { onFirstRun: () => void }) {
   const score = useActiveScore();
-  const { activePortfolioId } = usePortfolioContext();
+  const { activePortfolioId, isLoading: bookLoading } = usePortfolioContext();
   const { user } = useAuth();
   const historical = useHistoricalScenarios();
+  const sweep = useScenarios();
+  // Mean-variance optimization is the heaviest read on this stage and the
+  // least needed on a first visit, so it runs only when asked for.
+  const frontier = useEfficientFrontier();
   const firedRef = useRef(false);
   // The journey milestone represents an EXPLICIT user test. Merely opening
   // this stage auto-loads historical context but must not complete the step.
@@ -414,10 +452,14 @@ function StressStage({ onFirstRun }: { onFirstRun: () => void }) {
   };
 
   useRunOncePerUser(
-    runKeyForActivePortfolio(user?.id, activePortfolioId),
+    stageRunKey(user?.id, activePortfolioId, bookLoading),
     () => {
       historical.reset();
+      sweep.reset();
+      // A frontier on screen belongs to the previous book.
+      frontier.reset();
       historical.mutate(undefined);
+      sweep.mutate();
     },
   );
 
@@ -442,6 +484,38 @@ function StressStage({ onFirstRun }: { onFirstRun: () => void }) {
 
       <Card>
         <CardHeader className="pb-2">
+          <CardTitle className="text-base">If the market moves…</CardTitle>
+          <CardDescription>
+            Projected portfolio P&amp;L across a −30% to +30% market move, from
+            each holding&apos;s market beta. A holding whose beta cannot be
+            estimated is assumed to move one-for-one with the market.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {sweep.isError ? (
+            <div className="space-y-3">
+              <RiskErrorPanel error={sweep.error as Error} />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  sweep.reset();
+                  sweep.mutate();
+                }}
+              >
+                Try the market-move sweep again
+              </Button>
+            </div>
+          ) : sweep.data ? (
+            <MarketMoveSweep data={sweep.data} />
+          ) : (
+            <Skeleton className="h-64 w-full" />
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2">
           <CardTitle className="text-base">
             Historical crises — replayed on your book
           </CardTitle>
@@ -454,6 +528,38 @@ function StressStage({ onFirstRun }: { onFirstRun: () => void }) {
               data={historical.data}
               loading={historical.isPending}
             />
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">
+            Current mix vs the efficient frontier
+          </CardTitle>
+          <CardDescription>
+            Your current stock and fund mix (◆) against the best historical
+            return these holdings offered at each level of risk. Cash and
+            margin are left out, so the point is not your account&apos;s
+            performance.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {frontier.isError && (
+            <RiskErrorPanel error={frontier.error as Error} />
+          )}
+          {frontier.isPending && <Skeleton className="h-64 w-full" />}
+          {frontier.data && !frontier.isPending && (
+            <EfficientFrontierChart data={frontier.data} />
+          )}
+          {!frontier.data && !frontier.isPending && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => frontier.mutate()}
+            >
+              {frontier.isError ? "Try again" : "Show the efficient frontier"}
+            </Button>
           )}
         </CardContent>
       </Card>
@@ -513,6 +619,21 @@ function HistoryStage() {
 }
 
 // ── helpers ──────────────────────────────────────────────────────────
+
+/**
+ * Auto-run key for a stage. Skips while the portfolio list is still loading:
+ * on a hard load the active id is unknown first and known a moment later, and
+ * running on both would send every analysis on the stage twice.
+ */
+export function stageRunKey(
+  userId: string | null | undefined,
+  activePortfolioId: string | null | undefined,
+  bookLoading: boolean,
+): string | undefined {
+  return bookLoading
+    ? undefined
+    : runKeyForActivePortfolio(userId, activePortfolioId);
+}
 
 export function weakestDimension(
   s: Pick<ScoreResponse, "dimensions">,

@@ -15,27 +15,94 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/auth-context", () => ({
   useAuth: () => ({ user: { id: "u1" }, loading: false, configured: true }),
 }));
+const bookState = { id: "pf1" as string | null, isLoading: false };
 vi.mock("@/lib/portfolio-context", () => ({
-  usePortfolioContext: () => ({ current: { id: "pf1", name: "Book A" }, activePortfolioId: "pf1" }),
+  usePortfolioContext: () => ({
+    current: bookState.id ? { id: bookState.id, name: "Book A" } : null,
+    activePortfolioId: bookState.id,
+    isLoading: bookState.isLoading,
+  }),
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/lib/risk-explain-input", () => ({ explainInputFromScore: () => ({}) }));
-vi.mock("@/lib/use-run-once-per-user", () => ({
-  useRunOncePerUser: (_key: string, run: () => void) => {
+// The key builder is real; only the effect is captured, so tests can see both
+// which key a stage runs under and what it runs.
+vi.mock("@/lib/use-run-once-per-user", async (importOriginal) => ({
+  runKeyForActivePortfolio: (
+    await importOriginal<typeof import("@/lib/use-run-once-per-user")>()
+  ).runKeyForActivePortfolio,
+  useRunOncePerUser: (key: string | undefined, run: () => void) => {
+    runOnceKey = key;
     runOnceCallback = run;
   },
-  runKeyForActivePortfolio: () => "u1:pf1",
 }));
 
 const recordMutate = vi.fn();
 const historicalMutate = vi.fn();
+const sweepMutate = vi.fn();
+const sweepReset = vi.fn();
+const frontierMutate = vi.fn();
+const frontierReset = vi.fn();
+const reportState: { data: unknown } = { data: undefined };
+const frontierState: { data: unknown; isError: boolean } = { data: undefined, isError: false };
+const optionsProps = vi.fn();
+const OPTION_HOLDINGS = {
+  AAPL: { shares: 10 },
+  AAPL270115C00200000: {
+    asset_type: "option",
+    option_type: "call",
+    underlying: "AAPL",
+    strike: 200,
+    expiry: "2027-01-15",
+    shares: 1,
+    option_side: "long",
+  },
+};
 let runOnceCallback: (() => void) | null = null;
+let runOnceKey: string | undefined;
+const sweepState: { data: unknown; isError: boolean } = { data: undefined, isError: false };
+const reportError = { on: false };
 let whatIfSuccess: (() => void) | undefined;
-vi.mock("@/lib/queries", () => ({
+vi.mock("@/lib/queries", async (importOriginal) => ({
+  // The real contract extraction runs, so the test covers which book it reads.
+  activePortfolioOptionContracts: (
+    await importOriginal<typeof import("@/lib/queries")>()
+  ).activePortfolioOptionContracts,
   useActiveScore: () => ({ data: { overall_score: 720, metrics: {}, data_confidence: null }, isLoading: false, isError: false }),
   useLastSnapshot: () => ({ data: undefined }),
   useRiskExplain: () => ({ data: undefined, isLoading: false }),
-  useRiskReport: () => ({ data: undefined, isPending: false, isError: false, reset: vi.fn(), mutate: vi.fn() }),
+  useRiskReport: () => ({
+    data: reportState.data,
+    isPending: false,
+    isError: reportError.on,
+    error: new Error("x"),
+    reset: vi.fn(),
+    mutate: vi.fn(),
+  }),
+  useScenarios: () => ({
+    data: sweepState.data,
+    isPending: false,
+    isError: sweepState.isError,
+    error: new Error("x"),
+    reset: sweepReset,
+    mutate: sweepMutate,
+  }),
+  useEfficientFrontier: () => ({
+    data: frontierState.data,
+    isPending: false,
+    isError: frontierState.isError,
+    error: new Error("x"),
+    reset: frontierReset,
+    mutate: frontierMutate,
+  }),
+  useMyPortfolios: () => ({
+    data: {
+      portfolios: [
+        { id: "other", is_default: false, holdings: {} },
+        { id: "pf1", is_default: true, holdings: OPTION_HOLDINGS },
+      ],
+    },
+  }),
   useHistoricalScenarios: () => ({ data: undefined, isPending: false, isError: false, reset: vi.fn(), mutate: historicalMutate }),
   useRecordMilestone: () => ({ mutate: recordMutate }),
 }));
@@ -55,6 +122,16 @@ vi.mock("@/components/risk-report", () => ({
   RiskErrorPanel: () => <div>error</div>,
 }));
 vi.mock("@/components/historical-scenarios", () => ({ HistoricalScenarios: () => <div>historical</div> }));
+vi.mock("@/components/options-analysis", () => ({
+  OptionsAnalysis: (props: { contracts: unknown[] }) => {
+    optionsProps(props.contracts);
+    return <div>options-analysis</div>;
+  },
+}));
+vi.mock("@/components/scenario-charts", () => ({
+  MarketMoveSweep: () => <div>market-move-sweep</div>,
+  EfficientFrontierChart: () => <div>frontier-chart</div>,
+}));
 vi.mock("@/components/metric-trend", () => ({ MetricTrend: () => <div>metric-trend</div> }));
 vi.mock("@/components/score-change-report", () => ({ ScoreChangeReport: () => <div>score-change</div> }));
 vi.mock("@/components/action-simulate", () => ({ ActionSimulate: () => <div>action-simulate</div> }));
@@ -74,6 +151,15 @@ beforeEach(() => {
   pushMock.mockClear();
   recordMutate.mockClear();
   historicalMutate.mockClear();
+  reportState.data = undefined;
+  frontierState.data = undefined;
+  frontierState.isError = false;
+  sweepState.data = undefined;
+  sweepState.isError = false;
+  reportError.on = false;
+  bookState.id = "pf1";
+  bookState.isLoading = false;
+  runOnceKey = undefined;
   runOnceCallback = null;
   whatIfSuccess = undefined;
 });
@@ -139,5 +225,115 @@ describe("AnalyzeWorkspace", () => {
 
     act(() => whatIfSuccess?.());
     expect(recordMutate).toHaveBeenCalledWith("first_stress_test_at");
+  });
+
+  it("puts the options section under the report, fed by the active book", () => {
+    searchState.view = "drivers";
+    reportState.data = { any: "report" };
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("report-sections")).toBeInTheDocument();
+    expect(screen.getByText("options-analysis")).toBeInTheDocument();
+    const contracts = optionsProps.mock.calls.at(-1)?.[0] as Array<{
+      underlying: string;
+      strike: number;
+    }>;
+    // One contract from the default-flagged book; the stock row is not one.
+    expect(contracts).toHaveLength(1);
+    expect(contracts[0]).toMatchObject({ underlying: "AAPL", strike: 200 });
+  });
+
+  it("still shows the options section when the report could not run", () => {
+    searchState.view = "drivers";
+    reportError.on = true;
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("error")).toBeInTheDocument();
+    expect(screen.queryByText("report-sections")).not.toBeInTheDocument();
+    expect(screen.getByText("options-analysis")).toBeInTheDocument();
+  });
+
+  it.each(["drivers", "stress"])(
+    "keys the %s auto-run to the active book and waits for the book list",
+    (view) => {
+      searchState.view = view;
+      const first = render(<AnalyzeWorkspace />);
+      expect(runOnceKey).toBe("u1:pf1");
+      first.unmount();
+
+      bookState.id = "pf2";
+      const second = render(<AnalyzeWorkspace />);
+      expect(runOnceKey).toBe("u1:pf2");
+      second.unmount();
+
+      // Unknown book while the list loads: do not run yet.
+      bookState.id = null;
+      bookState.isLoading = true;
+      render(<AnalyzeWorkspace />);
+      expect(runOnceKey).toBeUndefined();
+    },
+  );
+
+  it("shows the sweep when it arrives, and a working retry when it fails", async () => {
+    searchState.view = "stress";
+    sweepState.data = { total_value: 1, scenarios: [] };
+    const ok = render(<AnalyzeWorkspace />);
+    expect(screen.getByText("market-move-sweep")).toBeInTheDocument();
+    ok.unmount();
+
+    sweepState.data = undefined;
+    sweepState.isError = true;
+    render(<AnalyzeWorkspace />);
+    expect(screen.queryByText("market-move-sweep")).not.toBeInTheDocument();
+    expect(screen.getByText("error")).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Try the market-move sweep again" }),
+    );
+    expect(sweepReset).toHaveBeenCalledTimes(1);
+    expect(sweepMutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not show the options section before the report has loaded", () => {
+    searchState.view = "drivers";
+    render(<AnalyzeWorkspace />);
+    expect(screen.queryByText("options-analysis")).not.toBeInTheDocument();
+  });
+
+  it("runs the market-move sweep with the stage but the frontier only on request", async () => {
+    searchState.view = "stress";
+    render(<AnalyzeWorkspace />);
+    act(() => runOnceCallback?.());
+    expect(sweepMutate).toHaveBeenCalledTimes(1);
+    expect(historicalMutate).toHaveBeenCalledTimes(1);
+    expect(frontierMutate).not.toHaveBeenCalled();
+    // Opening the stage must not count as running a stress test.
+    expect(recordMutate).not.toHaveBeenCalledWith("first_stress_test_at");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show the efficient frontier" }),
+    );
+    expect(frontierMutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears a frontier computed for the previous book when the book changes", () => {
+    searchState.view = "stress";
+    render(<AnalyzeWorkspace />);
+    act(() => runOnceCallback?.());
+    expect(frontierReset).toHaveBeenCalledTimes(1);
+    expect(sweepReset).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the frontier once computed and offers a retry after a failure", () => {
+    searchState.view = "stress";
+    frontierState.data = { frontier: [], current: { vol: 0, ret: 0 } };
+    const { unmount } = render(<AnalyzeWorkspace />);
+    expect(screen.getByText("frontier-chart")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Show the efficient frontier" }),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    frontierState.data = undefined;
+    frontierState.isError = true;
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });

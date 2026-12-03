@@ -101,7 +101,7 @@ export function ScoreMiniScenario({ metrics }: { metrics: PortfolioMetrics }) {
 
         <p className="text-xs text-muted-foreground">
           Beta-based approximation.{" "}
-          <Link href="/scenarios" className="text-primary hover:underline">
+          <Link href="/analyze?view=stress" className="text-primary hover:underline">
             See the full per-holding scenario explorer →
           </Link>
         </p>

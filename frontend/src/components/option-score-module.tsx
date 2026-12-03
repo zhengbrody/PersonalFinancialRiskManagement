@@ -60,7 +60,7 @@ export function OptionScoreModule({ impact }: { impact: OptionScoreImpact | null
           ))}
         </ul>
         <p className="text-xs">
-          <Link href="/risk" className="text-primary hover:underline">
+          <Link href="/analyze?view=drivers" className="text-primary hover:underline">
             Inspect option risk →
           </Link>{" "}
           <span className="text-muted-foreground">· Educational, not financial advice.</span>
