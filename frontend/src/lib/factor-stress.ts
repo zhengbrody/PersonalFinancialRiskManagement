@@ -175,6 +175,9 @@ export function useFactorStress(
           confidence: params.confidence,
           fill_unspecified: params.fill_unspecified,
           custom_shocks: params.custom_shocks ?? undefined,
+          // The server answers 409 if the active book changed underneath us,
+          // so a result can never be stored under the wrong portfolio's key.
+          expected_portfolio_id: portfolioId ?? undefined,
         },
         authToken: accessToken ?? undefined,
         schema: factorStressSchema,

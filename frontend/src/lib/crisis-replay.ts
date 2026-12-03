@@ -84,7 +84,8 @@ export function useCrisisReplay(portfolioId: string | null | undefined) {
     queryFn: () =>
       apiFetch<CrisisReplay>("/api/v1/risk/crisis_replay", {
         method: "POST",
-        body: {},
+        // 409 if the active book changed underneath us (see factor stress).
+        body: { expected_portfolio_id: portfolioId ?? undefined },
         authToken: accessToken ?? undefined,
         schema: crisisReplaySchema,
       }),

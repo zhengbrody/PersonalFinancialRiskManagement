@@ -18,7 +18,7 @@ vi.mock("@/components/portfolio-sentiment", () => ({
   PortfolioSentiment: () => <div data-testid="sentiment" />,
 }));
 vi.mock("@/components/macro-snapshot", () => ({ MacroSnapshot: () => <div data-testid="macro" /> }));
-vi.mock("@/components/quant-regime", () => ({ QuantRegime: () => <div data-testid="regime-history" /> }));
+vi.mock("@/components/quant-regime", () => ({ RegimeTransitions: () => <div data-testid="regime-history" /> }));
 
 import { MarketsGate } from "./markets-gate";
 
@@ -50,7 +50,6 @@ describe("MarketsGate", () => {
     render(<MarketsGate />);
     expect(screen.getByRole("heading", { name: "Markets", level: 1 })).toBeInTheDocument();
     expect(screen.getByTestId("sentiment")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Regime history" })).toBeInTheDocument();
     expect(screen.getByTestId("regime-history")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /near-term model signal/i })).toHaveAttribute(
       "href",

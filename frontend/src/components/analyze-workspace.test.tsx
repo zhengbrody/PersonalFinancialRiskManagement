@@ -349,12 +349,45 @@ describe("AnalyzeWorkspace", () => {
     expect(screen.queryByText("stress-validation")).not.toBeInTheDocument();
   });
 
-  it("puts the backtest and attribution in History, saying a backtest is not the account record", () => {
+  it("puts the backtest and attribution in History", () => {
     searchState.view = "history";
     render(<AnalyzeWorkspace />);
     expect(screen.getByText("backtest-panel")).toBeInTheDocument();
     expect(screen.getByText("quant-attribution")).toBeInTheDocument();
-    expect(screen.getByText(/it is not your account.s record/)).toBeInTheDocument();
+  });
+
+  it("drops opened stress tools when the active book changes, so nothing runs for the new book unasked", async () => {
+    searchState.view = "stress";
+    const { rerender } = render(<AnalyzeWorkspace />);
+    const factors = screen.getByRole("button", { name: /Factor stress lab/ });
+    await userEvent.click(factors);
+    expect(screen.getByText("factor-stress-lab")).toBeVisible();
+    expect(toolMounts.factors).toBe(1);
+
+    bookState.id = "pf2";
+    rerender(<AnalyzeWorkspace />);
+    expect(screen.queryByText("factor-stress-lab")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Factor stress lab/ }),
+    ).toHaveAttribute("aria-pressed", "false");
+    // Never mounted for the new book.
+    expect(toolMounts.factors).toBe(1);
+
+    await userEvent.click(screen.getByRole("button", { name: /Factor stress lab/ }));
+    expect(toolMounts.factors).toBe(2);
+  });
+
+  it("counts a tool as opened once, not on every click", async () => {
+    const { track } = await import("@/lib/analytics");
+    searchState.view = "stress";
+    render(<AnalyzeWorkspace />);
+    const factors = screen.getByRole("button", { name: /Factor stress lab/ });
+    await userEvent.click(factors);
+    await userEvent.click(factors);
+    const opens = vi
+      .mocked(track)
+      .mock.calls.filter(([name]) => name === "analyze_stress_tool_opened");
+    expect(opens).toEqual([["analyze_stress_tool_opened", { tool: "factors" }]]);
   });
 
   it("does not show the options section before the report has loaded", () => {

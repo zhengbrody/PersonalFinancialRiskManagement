@@ -47,7 +47,12 @@ describe("FactorStressLab", () => {
   it("runs on mount with the default settings and shows the account", async () => {
     renderWithQuery(<FactorStressLab />);
     expect(await screen.findByTestId("stress-lab")).toBeInTheDocument();
-    expect(bodies[0]).toEqual({ horizon_weeks: 2, confidence: 0.95, fill_unspecified: true });
+    expect(bodies[0]).toEqual({
+      horizon_weeks: 2,
+      confidence: 0.95,
+      fill_unspecified: true,
+      expected_portfolio_id: "p-1",
+    });
     expect(screen.getByText("Net equity")).toBeInTheDocument();
     expect(screen.getByText(/Prices as of/)).toBeInTheDocument();
     // Defaults to the equity crash.

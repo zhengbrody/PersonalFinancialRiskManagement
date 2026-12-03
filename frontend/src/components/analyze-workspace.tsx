@@ -599,11 +599,29 @@ type StressTool = (typeof STRESS_TOOLS)[number]["value"];
  * back does not recompute.
  */
 function DeeperStressTools() {
-  const [tool, setTool] = useState<StressTool | null>(null);
-  const [opened, setOpened] = useState<Set<StressTool>>(() => new Set());
+  const { activePortfolioId } = usePortfolioContext();
+  // Opened tools belong to the book they were opened for. Deriving this at
+  // render time (rather than clearing it in an effect) means that after a
+  // portfolio switch no tool is ever mounted for the new book until the user
+  // picks one: no background recompute, and no custom scenario or holding
+  // filter typed for one book carried into another.
+  const [picked, setPicked] = useState<{
+    book: string | null;
+    tool: StressTool | null;
+    opened: Set<StressTool>;
+  }>(() => ({ book: activePortfolioId, tool: null, opened: new Set() }));
+  const current =
+    picked.book === activePortfolioId
+      ? picked
+      : { book: activePortfolioId, tool: null, opened: new Set<StressTool>() };
+  const { tool, opened } = current;
   function choose(next: StressTool) {
-    setTool(next);
-    setOpened((prev) => (prev.has(next) ? prev : new Set(prev).add(next)));
+    if (next === tool) return;
+    setPicked({
+      book: activePortfolioId,
+      tool: next,
+      opened: opened.has(next) ? opened : new Set(opened).add(next),
+    });
     track("analyze_stress_tool_opened", { tool: next });
   }
   return (
@@ -704,10 +722,6 @@ function HistoryStage() {
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Backtest</CardTitle>
-          <CardDescription>
-            How today&apos;s holdings would have behaved over a past period.
-            This replays prices; it is not your account&apos;s record.
-          </CardDescription>
         </CardHeader>
         <CardContent>
           <BacktestPanel />

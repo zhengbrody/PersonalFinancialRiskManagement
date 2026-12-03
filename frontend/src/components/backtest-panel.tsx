@@ -96,6 +96,10 @@ export function BacktestPanel() {
   const result = backtest.data;
   return (
     <div className="space-y-6">
+      <p className="text-sm text-muted-foreground">
+        How today&apos;s holdings would have behaved over a past period. This
+        replays prices; it is not your account&apos;s record.
+      </p>
       <Controls
         strategy={strategy}
         years={years}
@@ -278,7 +282,7 @@ function Results({ result }: { result: BacktestResponse }) {
         <CardHeader className="space-y-1">
           <CardTitle>The bumps along the way</CardTitle>
           <CardDescription>
-            How far your portfolio dropped below its previous high at each point
+            How far these holdings would have dropped below their previous high
             — smaller dips are calmer.
           </CardDescription>
         </CardHeader>
