@@ -15,16 +15,26 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/auth-context", () => ({
   useAuth: () => ({ user: { id: "u1" }, loading: false, configured: true }),
 }));
+const bookState = { id: "pf1" as string | null, isLoading: false };
 vi.mock("@/lib/portfolio-context", () => ({
-  usePortfolioContext: () => ({ current: { id: "pf1", name: "Book A" }, activePortfolioId: "pf1" }),
+  usePortfolioContext: () => ({
+    current: bookState.id ? { id: bookState.id, name: "Book A" } : null,
+    activePortfolioId: bookState.id,
+    isLoading: bookState.isLoading,
+  }),
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/lib/risk-explain-input", () => ({ explainInputFromScore: () => ({}) }));
-vi.mock("@/lib/use-run-once-per-user", () => ({
-  useRunOncePerUser: (_key: string, run: () => void) => {
+// The key builder is real; only the effect is captured, so tests can see both
+// which key a stage runs under and what it runs.
+vi.mock("@/lib/use-run-once-per-user", async (importOriginal) => ({
+  runKeyForActivePortfolio: (
+    await importOriginal<typeof import("@/lib/use-run-once-per-user")>()
+  ).runKeyForActivePortfolio,
+  useRunOncePerUser: (key: string | undefined, run: () => void) => {
+    runOnceKey = key;
     runOnceCallback = run;
   },
-  runKeyForActivePortfolio: () => "u1:pf1",
 }));
 
 const recordMutate = vi.fn();
@@ -49,6 +59,9 @@ const OPTION_HOLDINGS = {
   },
 };
 let runOnceCallback: (() => void) | null = null;
+let runOnceKey: string | undefined;
+const sweepState: { data: unknown; isError: boolean } = { data: undefined, isError: false };
+const reportError = { on: false };
 let whatIfSuccess: (() => void) | undefined;
 vi.mock("@/lib/queries", async (importOriginal) => ({
   // The real contract extraction runs, so the test covers which book it reads.
@@ -58,8 +71,22 @@ vi.mock("@/lib/queries", async (importOriginal) => ({
   useActiveScore: () => ({ data: { overall_score: 720, metrics: {}, data_confidence: null }, isLoading: false, isError: false }),
   useLastSnapshot: () => ({ data: undefined }),
   useRiskExplain: () => ({ data: undefined, isLoading: false }),
-  useRiskReport: () => ({ data: reportState.data, isPending: false, isError: false, reset: vi.fn(), mutate: vi.fn() }),
-  useScenarios: () => ({ data: undefined, isPending: false, isError: false, reset: sweepReset, mutate: sweepMutate }),
+  useRiskReport: () => ({
+    data: reportState.data,
+    isPending: false,
+    isError: reportError.on,
+    error: new Error("x"),
+    reset: vi.fn(),
+    mutate: vi.fn(),
+  }),
+  useScenarios: () => ({
+    data: sweepState.data,
+    isPending: false,
+    isError: sweepState.isError,
+    error: new Error("x"),
+    reset: sweepReset,
+    mutate: sweepMutate,
+  }),
   useEfficientFrontier: () => ({
     data: frontierState.data,
     isPending: false,
@@ -127,6 +154,12 @@ beforeEach(() => {
   reportState.data = undefined;
   frontierState.data = undefined;
   frontierState.isError = false;
+  sweepState.data = undefined;
+  sweepState.isError = false;
+  reportError.on = false;
+  bookState.id = "pf1";
+  bookState.isLoading = false;
+  runOnceKey = undefined;
   runOnceCallback = null;
   whatIfSuccess = undefined;
 });
@@ -207,6 +240,55 @@ describe("AnalyzeWorkspace", () => {
     // One contract from the default-flagged book; the stock row is not one.
     expect(contracts).toHaveLength(1);
     expect(contracts[0]).toMatchObject({ underlying: "AAPL", strike: 200 });
+  });
+
+  it("still shows the options section when the report could not run", () => {
+    searchState.view = "drivers";
+    reportError.on = true;
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("error")).toBeInTheDocument();
+    expect(screen.queryByText("report-sections")).not.toBeInTheDocument();
+    expect(screen.getByText("options-analysis")).toBeInTheDocument();
+  });
+
+  it.each(["drivers", "stress"])(
+    "keys the %s auto-run to the active book and waits for the book list",
+    (view) => {
+      searchState.view = view;
+      const first = render(<AnalyzeWorkspace />);
+      expect(runOnceKey).toBe("u1:pf1");
+      first.unmount();
+
+      bookState.id = "pf2";
+      const second = render(<AnalyzeWorkspace />);
+      expect(runOnceKey).toBe("u1:pf2");
+      second.unmount();
+
+      // Unknown book while the list loads: do not run yet.
+      bookState.id = null;
+      bookState.isLoading = true;
+      render(<AnalyzeWorkspace />);
+      expect(runOnceKey).toBeUndefined();
+    },
+  );
+
+  it("shows the sweep when it arrives, and a working retry when it fails", async () => {
+    searchState.view = "stress";
+    sweepState.data = { total_value: 1, scenarios: [] };
+    const ok = render(<AnalyzeWorkspace />);
+    expect(screen.getByText("market-move-sweep")).toBeInTheDocument();
+    ok.unmount();
+
+    sweepState.data = undefined;
+    sweepState.isError = true;
+    render(<AnalyzeWorkspace />);
+    expect(screen.queryByText("market-move-sweep")).not.toBeInTheDocument();
+    expect(screen.getByText("error")).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Try the market-move sweep again" }),
+    );
+    expect(sweepReset).toHaveBeenCalledTimes(1);
+    expect(sweepMutate).toHaveBeenCalledTimes(1);
   });
 
   it("does not show the options section before the report has loaded", () => {

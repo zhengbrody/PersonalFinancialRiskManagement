@@ -52,8 +52,8 @@ export function MarketMoveSweep({ data }: { data: Scenarios }) {
             {(crash.pnl_pct * 100).toFixed(1)}%
           </span>{" "}
           (≈ {money(crash.portfolio_value)} from {money(data.total_value)}).
-          The estimate scales each holding by its market beta; it is not a
-          forecast.
+          The estimate scales each holding by its market beta, assuming a
+          beta of one where it cannot be estimated; it is not a forecast.
         </div>
       )}
       <div

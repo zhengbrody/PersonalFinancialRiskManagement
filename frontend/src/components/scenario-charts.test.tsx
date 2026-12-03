@@ -41,6 +41,7 @@ describe("MarketMoveSweep", () => {
     expect(text).toContain("$73,000");
     expect(text).toContain("$100,000");
     expect(text).toMatch(/not a\s+forecast/);
+    expect(text).toMatch(/beta of one where it cannot be estimated/);
   });
 
   it("names no security and suggests no trade", () => {
