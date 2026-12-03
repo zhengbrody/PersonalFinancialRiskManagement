@@ -26,7 +26,7 @@ describe("ScoreConcentration", () => {
     expect(screen.getByText(/NVDA is 42% of your book/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Full sector \+ liquidity breakdown/i })).toHaveAttribute(
       "href",
-      "/risk",
+      "/analyze?view=drivers",
     );
   });
 

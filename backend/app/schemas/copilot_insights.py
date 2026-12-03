@@ -25,7 +25,7 @@ class InsightNextAnalysis(BaseModel):
     """A non-transactional next step — always an ANALYSIS surface, never a trade."""
 
     label: str
-    href: str  # internal app route ("/score", "/risk", "/scenarios", "/markets")
+    href: str  # internal app route ("/score", "/analyze?view=drivers", "/analyze?view=stress", "/markets")
 
 
 class InsightOut(BaseModel):

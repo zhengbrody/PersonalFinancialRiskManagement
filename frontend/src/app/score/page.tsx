@@ -551,7 +551,7 @@ function ResultPanel({ result, canShare }: { result: ScoreResponse; canShare: bo
       )}
 
       <p className="pt-1 text-sm">
-        <Link href="/risk" className="text-primary hover:underline">
+        <Link href="/analyze?view=drivers" className="text-primary hover:underline">
           See the full Risk Report → factor exposures, per-holding VaR, stress &amp; liquidity
         </Link>
       </p>

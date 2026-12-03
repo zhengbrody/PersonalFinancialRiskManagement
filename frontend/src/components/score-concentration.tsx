@@ -72,7 +72,7 @@ export function ScoreConcentration({
           </p>
         )}
 
-        <Link href="/risk" className="inline-block text-sm text-primary hover:underline">
+        <Link href="/analyze?view=drivers" className="inline-block text-sm text-primary hover:underline">
           Full sector + liquidity breakdown →
         </Link>
       </CardContent>

@@ -184,7 +184,7 @@ export function ResearchTestDrawer({
                 .filter(Boolean)
                 .join(" and ")}{" "}
               stay unchanged — option Greeks and cash deployment are not modeled here. See the{" "}
-              <Link href="/risk" className="text-primary hover:underline">
+              <Link href="/analyze?view=drivers" className="text-primary hover:underline">
                 Risk Report
               </Link>{" "}
               for full option analytics.
