@@ -22,6 +22,7 @@ const PER_SHARE_COST_HEADERS = [
   "avg cost basis",
   "avg cost",
   "average cost",
+  "cost basis per share",
   "cost/share",
   "cost per share",
   "unit cost",
