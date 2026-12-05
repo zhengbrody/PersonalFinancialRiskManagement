@@ -79,6 +79,7 @@ describe("row mapping", () => {
       positions: [pos(), pos({ ticker: "QQXB" })],
       options: [opt()],
       summary: null,
+      events: [],
       warnings: [],
     };
     const rows = importToRows(result, new Set([positionKey(result.positions[1]), optionKey(result.options[0])]));

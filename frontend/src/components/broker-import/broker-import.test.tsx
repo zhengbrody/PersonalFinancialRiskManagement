@@ -72,6 +72,7 @@ const ACTIVITY: ImportResult = {
     rows_used: 812,
     rows_skipped: 28,
   },
+  events: [],
   warnings: [{ code: "transfer_in", message: "QQXB arrived by transfer, so its cost is not in this file." }],
 };
 
@@ -317,6 +318,7 @@ describe("broker import review", () => {
       positions: [],
       options: [],
       summary: null,
+      events: [],
       warnings: [{ code: "unknown_format", message: "This does not look like a broker export we can read." }],
     });
     expect(within(review).getByText("This does not look like a broker export we can read.")).toBeInTheDocument();
@@ -334,6 +336,7 @@ describe("broker import review", () => {
       positions: [{ ...ACTIVITY.positions[0], cost_method: "reported" }],
       options: [],
       summary: null,
+      events: [],
       warnings: [],
     });
     expect(within(review).getByTestId("broker-import-detected")).toHaveTextContent("holdings snapshot");

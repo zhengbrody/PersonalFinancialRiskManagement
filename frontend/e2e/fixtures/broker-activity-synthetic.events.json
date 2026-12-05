@@ -1,0 +1,93 @@
+[
+  {
+    "occurred_on": "2025-03-03",
+    "kind": "deposit",
+    "amount": 5000
+  },
+  {
+    "occurred_on": "2025-03-04",
+    "kind": "buy",
+    "ticker": "ZZTA",
+    "quantity": 10,
+    "price": 40,
+    "amount": -400
+  },
+  {
+    "occurred_on": "2025-03-05",
+    "kind": "buy",
+    "ticker": "QQXB",
+    "quantity": 2.5,
+    "price": 80,
+    "amount": -200
+  },
+  {
+    "occurred_on": "2025-03-06",
+    "kind": "buy",
+    "ticker": "MMVX",
+    "quantity": 4,
+    "price": 25,
+    "amount": -100
+  },
+  {
+    "occurred_on": "2025-03-10",
+    "kind": "buy",
+    "ticker": "ZZTA",
+    "quantity": 5,
+    "price": 46,
+    "amount": -230
+  },
+  {
+    "occurred_on": "2025-04-01",
+    "kind": "sell",
+    "ticker": "ZZTA",
+    "quantity": 3,
+    "price": 50,
+    "amount": 150
+  },
+  {
+    "occurred_on": "2025-05-02",
+    "kind": "sell",
+    "ticker": "MMVX",
+    "quantity": 4,
+    "price": 30,
+    "amount": 120
+  },
+  {
+    "occurred_on": "2025-06-02",
+    "kind": "option_sell_to_open",
+    "ticker": "ZZTA",
+    "quantity": 1,
+    "price": 2.1,
+    "amount": 210,
+    "option_type": "put",
+    "strike": 35,
+    "expiry": "2028-01-21"
+  },
+  {
+    "occurred_on": "2025-06-03",
+    "kind": "option_buy_to_open",
+    "ticker": "QQXB",
+    "quantity": 2,
+    "price": 1.5,
+    "amount": -300,
+    "option_type": "call",
+    "strike": 100,
+    "expiry": "2028-01-21"
+  },
+  {
+    "occurred_on": "2025-06-16",
+    "kind": "dividend",
+    "ticker": "ZZTA",
+    "amount": 6
+  },
+  {
+    "occurred_on": "2025-06-30",
+    "kind": "interest",
+    "amount": 1.25
+  },
+  {
+    "occurred_on": "2025-07-15",
+    "kind": "margin_interest",
+    "amount": -4.1
+  }
+]

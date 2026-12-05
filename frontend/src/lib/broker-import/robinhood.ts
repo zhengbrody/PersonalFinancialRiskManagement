@@ -31,6 +31,8 @@ import type {
   ImportResult,
   ImportSummary,
   ImportWarning,
+  LedgerEvent,
+  LedgerKind,
 } from "./types";
 
 const REQUIRED_HEADERS = ["activity date", "trans code", "amount"];
@@ -44,6 +46,57 @@ const MARGIN_INTEREST = new Set(["MINT", "MRGS"]);
 const FEES = new Set(["GOLD", "DTAX", "AFEE", "DFEE"]);
 /** Shares granted at zero cost. */
 const GRANTS = new Set(["REC", "GIFT"]);
+
+const OPTION_KIND: Record<string, LedgerKind> = {
+  BTO: "option_buy_to_open",
+  STC: "option_sell_to_close",
+  STO: "option_sell_to_open",
+  BTC: "option_buy_to_close",
+  OEXP: "option_expired",
+  OASGN: "option_assigned",
+  OEXCS: "option_exercised",
+};
+
+/** The row was used, but states nothing that can be recorded as an event. */
+const USED = Symbol("used");
+type Applied = LedgerEvent | typeof USED | null;
+
+function places(x: number, digits: number): number {
+  const f = 10 ** digits;
+  const r = Math.round(x * f) / f;
+  return r === 0 ? 0 : r;
+}
+
+/**
+ * The event a used row stands for. Values are rounded to what a ledger keeps
+ * (8 dp of quantity, 6 of price, cents of cash) so the same row always yields
+ * the same event.
+ */
+function ledgerEvent(
+  row: Row,
+  kind: LedgerKind,
+  f: {
+    ticker?: string | null;
+    quantity?: number | null;
+    amount?: number | null;
+    contract?: { option_type: "call" | "put"; strike: number; expiry: string };
+  },
+): LedgerEvent {
+  const price = parseMoney(row.price);
+  const security = f.ticker != null && f.quantity != null;
+  return {
+    occurred_on: row.date,
+    kind,
+    ticker: f.ticker ?? null,
+    quantity: f.quantity == null ? null : places(f.quantity, 8),
+    // A price belongs to a security event; a cash row's price cell is noise.
+    price: security && price !== null ? places(Math.abs(price), 6) : null,
+    amount: f.amount == null ? null : places(f.amount, 2),
+    option_type: f.contract?.option_type ?? null,
+    strike: f.contract ? places(f.contract.strike, 4) : null,
+    expiry: f.contract?.expiry ?? null,
+  };
+}
 
 type Cols = {
   date: number;
@@ -208,6 +261,8 @@ export function importRobinhoodActivity(
   const stocks = new Map<string, StockState>();
   const contracts = new Map<string, OptionState>();
   let used = 0;
+  /** One per used row, in chronological order. */
+  const events: LedgerEvent[] = [];
   let netDeposits: number | null = null;
   let dividends = 0;
   let interest = 0;
@@ -266,15 +321,15 @@ export function importRobinhoodActivity(
     return Math.abs(price) * qty * multiplier;
   };
 
-  const unparsed = (): false => {
+  const unparsed = (): null => {
     warn.add(
       "row_unparsed",
       "Some rows were missing a ticker, quantity or amount and were skipped.",
     );
-    return false;
+    return null;
   };
 
-  const applyRow = (row: Row, dayStocks: Set<string>, dayContracts: Set<string>): boolean => {
+  const applyRow = (row: Row, dayStocks: Set<string>, dayContracts: Set<string>): Applied => {
     const { code } = row;
     const amount = parseMoney(row.amount);
     const qty = parseQuantity(row.quantity);
@@ -300,7 +355,13 @@ export function importRobinhoodActivity(
       touch(s, row.date);
       closeIfFlat(s);
       dayStocks.add(ticker);
-      return true;
+      return ledgerEvent(row, code === "BUY" ? "buy" : "sell", {
+        ticker,
+        quantity: qty.value,
+        // Only what the file states: a cash figure derived from price ×
+        // quantity (flagged above) is an estimate and is not recorded.
+        amount: amount === null ? null : code === "BUY" ? -cash : cash,
+      });
     }
 
     if (OPTION_TRADE.has(code) || OPTION_EVENT.has(code)) {
@@ -311,8 +372,13 @@ export function importRobinhoodActivity(
           "Some option rows did not describe a contract (underlying, expiry, type, strike) and were skipped.",
           ticker,
         );
-        return false;
+        return null;
       }
+      const contract = {
+        option_type: spec.option_type,
+        strike: spec.strike,
+        expiry: spec.expiry,
+      };
       const key = `${spec.underlying}|${spec.expiry}|${spec.option_type}|${spec.strike}`;
       let o = contracts.get(key);
       if (!o) {
@@ -368,7 +434,12 @@ export function importRobinhoodActivity(
           o.opened = row.date;
         }
         closeContractIfFlat(o);
-        return true;
+        return ledgerEvent(row, OPTION_KIND[code], {
+          ticker: spec.underlying,
+          quantity: qty.value,
+          amount: amount === null ? null : code === "BTO" || code === "BTC" ? -cash : cash,
+          contract,
+        });
       }
 
       // Expiry / assignment / exercise remove contracts without a premium.
@@ -380,14 +451,19 @@ export function importRobinhoodActivity(
           "An option expiry, assignment or exercise had no matching open contract in this file (it was probably opened before the export starts).",
           spec.underlying,
         );
-        return false;
+        return null;
       }
       const open = Math.abs(o.net);
       const closing = qty && qty.value > 0 ? Math.min(qty.value, open) : open;
       o.net = tidy(o.net > 0 ? o.net - closing : o.net + closing);
       if (amount !== null) o.cash = tidy(o.cash + amount);
       closeContractIfFlat(o);
-      return true;
+      return ledgerEvent(row, OPTION_KIND[code], {
+        ticker: spec.underlying,
+        quantity: closing,
+        amount,
+        contract,
+      });
     }
 
     // Described as margin interest → margin interest, whatever the code.
@@ -396,23 +472,23 @@ export function importRobinhoodActivity(
         return unparsed();
       }
       marginInterest = tidy(marginInterest - amount);
-      return true;
+      return ledgerEvent(row, "margin_interest", { amount });
     }
 
     if (code === "CDIV") {
       if (amount === null) return unparsed();
       dividends = tidy(dividends + amount);
-      return true;
+      return ledgerEvent(row, "dividend", { ticker, amount });
     }
     if (code === "INT" || code === "SLIP") {
       if (amount === null) return unparsed();
       interest = tidy(interest + amount);
-      return true;
+      return ledgerEvent(row, "interest", { amount });
     }
     if (FEES.has(code)) {
       if (amount === null) return unparsed();
       fees = tidy(fees - amount);
-      return true;
+      return ledgerEvent(row, "fee", { amount });
     }
 
     if (CASH_FLOW.has(code)) {
@@ -429,13 +505,18 @@ export function importRobinhoodActivity(
           "Shares were transferred in or out; an activity file does not carry their cost basis, so average cost is left blank.",
           ticker,
         );
-        return true;
+        return ledgerEvent(row, out ? "shares_transferred_out" : "shares_transferred_in", {
+          ticker,
+          quantity: qty.value,
+        });
       }
       if (amount === null) {
         return unparsed();
       }
       netDeposits = tidy((netDeposits ?? 0) + amount);
-      return true;
+      // A zero-dollar transfer moves nothing: used, but not an event.
+      if (places(amount, 2) === 0) return USED;
+      return ledgerEvent(row, amount > 0 ? "deposit" : "withdrawal", { amount });
     }
 
     if (code === "SPL" || code === "SPR") {
@@ -456,7 +537,10 @@ export function importRobinhoodActivity(
           ticker,
         );
       }
-      return true;
+      return ledgerEvent(row, "split", {
+        ticker,
+        quantity: removes ? -qty.value : qty.value,
+      });
     }
 
     if (GRANTS.has(code)) {
@@ -467,7 +551,7 @@ export function importRobinhoodActivity(
       s.shares = tidy(s.shares + qty.value);
       touch(s, row.date);
       dayStocks.add(ticker);
-      return true;
+      return ledgerEvent(row, "share_grant", { ticker, quantity: qty.value });
     }
 
     if (code === "MISC") {
@@ -475,7 +559,7 @@ export function importRobinhoodActivity(
         "misc_cash_ignored",
         "Miscellaneous cash adjustments were not assigned to any total.",
       );
-      return false;
+      return null;
     }
     if (code === "CONV") {
       warn.add(
@@ -483,11 +567,11 @@ export function importRobinhoodActivity(
         "Security conversions were not applied; check the share count of the affected holdings.",
         ticker,
       );
-      return false;
+      return null;
     }
 
     unknownCodes.set(code || "(blank)", (unknownCodes.get(code || "(blank)") ?? 0) + 1);
-    return false;
+    return null;
   };
 
   // Process one calendar day at a time. Oversold checks run at the END of a
@@ -497,7 +581,10 @@ export function importRobinhoodActivity(
     const dayStocks = new Set<string>();
     const dayContracts = new Set<string>();
     for (; i < rows.length && rows[i].date === day; i++) {
-      if (applyRow(rows[i], dayStocks, dayContracts)) used += 1;
+      const applied = applyRow(rows[i], dayStocks, dayContracts);
+      if (applied === null) continue;
+      used += 1;
+      if (applied !== USED) events.push(applied);
     }
     for (const t of dayStocks) {
       const s = stocks.get(t)!;
@@ -662,6 +749,7 @@ export function importRobinhoodActivity(
     positions,
     options,
     summary,
+    events,
     warnings,
   };
 }

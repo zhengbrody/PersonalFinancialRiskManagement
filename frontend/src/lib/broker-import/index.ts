@@ -16,6 +16,8 @@ export type {
   ImportResult,
   ImportSummary,
   ImportWarning,
+  LedgerEvent,
+  LedgerKind,
 } from "./types";
 export { parseCsv } from "./csv";
 
@@ -26,6 +28,7 @@ function unknown(code: string, message: string): ImportResult {
     positions: [],
     options: [],
     summary: null,
+    events: [],
     warnings: [{ code, message }],
   };
 }

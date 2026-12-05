@@ -158,6 +158,11 @@ vi.mock("@/components/stress-validation", () => ({
   StressValidationPanel: () => <div>stress-validation</div>,
 }));
 vi.mock("@/components/backtest-panel", () => ({ BacktestPanel: () => <div>backtest-panel</div> }));
+vi.mock("@/components/saved-transaction-history", () => ({
+  SavedTransactionHistory: ({ portfolioId }: { portfolioId: string | null }) => (
+    <div>saved-history:{portfolioId}</div>
+  ),
+}));
 vi.mock("@/components/quant-attribution", () => ({ QuantAttribution: () => <div>quant-attribution</div> }));
 vi.mock("@/components/scenario-charts", () => ({
   MarketMoveSweep: () => <div>market-move-sweep</div>,
@@ -374,6 +379,8 @@ describe("AnalyzeWorkspace", () => {
     render(<AnalyzeWorkspace />);
     expect(screen.getByText("backtest-panel")).toBeInTheDocument();
     expect(screen.getByText("quant-attribution")).toBeInTheDocument();
+    // Saved history is read for the ACTIVE book.
+    expect(screen.getByText("saved-history:pf1")).toBeInTheDocument();
   });
 
   it("drops opened stress tools when the active book changes, so nothing runs for the new book unasked", async () => {

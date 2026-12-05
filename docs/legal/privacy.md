@@ -21,6 +21,10 @@ analytics filters described below are enforced in code.
 **Portfolio data** (only what you enter or import):
 - Tickers, share counts, optional cost basis, option-contract details
 - Cash balance, margin loan, contributed capital, portfolio names
+- Transaction history from a broker file (dates, tickers, quantities and
+  amounts) — only if you tick the option to save it when importing. The file
+  itself is never stored, and you can delete saved history import by import in
+  Analyze → History
 - Daily snapshots of your computed Health Score and risk metrics (drives the
   "what changed" view and, only if you opt in, the weekly digest)
 
