@@ -1371,6 +1371,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolios/{portfolio_id}/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved imports and per-year cash totals */
+        get: operations["ledger_overview_endpoint_api_v1_portfolios__portfolio_id__transactions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolios/{portfolio_id}/transactions/batches/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete one saved import and its transactions */
+        delete: operations["delete_batch_endpoint_api_v1_portfolios__portfolio_id__transactions_batches__batch_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolios/{portfolio_id}/transactions/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save an import's transactions (idempotent) */
+        post: operations["import_transactions_endpoint_api_v1_portfolios__portfolio_id__transactions_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/risk_check": {
         parameters: {
             query?: never;
@@ -4400,6 +4451,30 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** Envelope[LedgerBatchDeletedOut] */
+        Envelope_LedgerBatchDeletedOut_: {
+            data?: components["schemas"]["LedgerBatchDeletedOut"] | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** Envelope[LedgerImportOut] */
+        Envelope_LedgerImportOut_: {
+            data?: components["schemas"]["LedgerImportOut"] | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** Envelope[LedgerOverviewOut] */
+        Envelope_LedgerOverviewOut_: {
+            data?: components["schemas"]["LedgerOverviewOut"] | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
         /** Envelope[MLHealthOut] */
         Envelope_MLHealthOut_: {
             data?: components["schemas"]["MLHealthOut"] | null;
@@ -6135,6 +6210,129 @@ export interface components {
             pnl_pct: number;
             /** Pnl Usd */
             pnl_usd: number;
+        };
+        /** LedgerBatchDeletedOut */
+        LedgerBatchDeletedOut: {
+            /** Deleted */
+            deleted: boolean;
+        };
+        /** LedgerBatchOut */
+        LedgerBatchOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /**
+             * Date To
+             * Format: date
+             */
+            date_to: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Rows Received */
+            rows_received: number;
+            /** Rows Stored */
+            rows_stored: number;
+            /**
+             * Source
+             * @constant
+             */
+            source: "robinhood_activity";
+        };
+        /** LedgerEventIn */
+        LedgerEventIn: {
+            /** Amount */
+            amount?: number | string | null;
+            /** Expiry */
+            expiry?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "buy" | "sell" | "option_buy_to_open" | "option_sell_to_close" | "option_sell_to_open" | "option_buy_to_close" | "option_expired" | "option_assigned" | "option_exercised" | "dividend" | "interest" | "margin_interest" | "fee" | "deposit" | "withdrawal" | "shares_transferred_in" | "shares_transferred_out" | "split" | "share_grant";
+            /**
+             * Occurred On
+             * Format: date
+             */
+            occurred_on: string;
+            /** Option Type */
+            option_type?: ("call" | "put") | null;
+            /** Price */
+            price?: number | string | null;
+            /** Quantity */
+            quantity?: number | string | null;
+            /** Strike */
+            strike?: number | string | null;
+            /** Ticker */
+            ticker?: string | null;
+        };
+        /** LedgerImportIn */
+        LedgerImportIn: {
+            /** Events */
+            events: components["schemas"]["LedgerEventIn"][];
+            /**
+             * Source
+             * @constant
+             */
+            source: "robinhood_activity";
+        };
+        /** LedgerImportOut */
+        LedgerImportOut: {
+            /** Batch Id */
+            batch_id: string | null;
+            /** Rows Duplicate */
+            rows_duplicate: number;
+            /** Rows Received */
+            rows_received: number;
+            /** Rows Stored */
+            rows_stored: number;
+        };
+        /** LedgerOverviewOut */
+        LedgerOverviewOut: {
+            /** Batches */
+            batches: components["schemas"]["LedgerBatchOut"][];
+            /** Events */
+            events: number;
+            /** First On */
+            first_on: string | null;
+            /** Last On */
+            last_on: string | null;
+            /** Years */
+            years: components["schemas"]["LedgerYearOut"][];
+        };
+        /**
+         * LedgerYearOut
+         * @description One calendar year of recorded cash activity. Every figure is a plain sum
+         *     of saved events; none is an estimate. Outflows are negative.
+         */
+        LedgerYearOut: {
+            /** Deposits */
+            deposits: number;
+            /** Dividends */
+            dividends: number;
+            /** Events */
+            events: number;
+            /** Fees */
+            fees: number;
+            /** Interest */
+            interest: number;
+            /** Margin Interest */
+            margin_interest: number;
+            /** Net Contributions */
+            net_contributions: number;
+            /** Withdrawals */
+            withdrawals: number;
+            /** Year */
+            year: number;
         };
         /** LiquidityRow */
         LiquidityRow: {
@@ -12586,6 +12784,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_PortfolioOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ledger_overview_endpoint_api_v1_portfolios__portfolio_id__transactions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_LedgerOverviewOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_batch_endpoint_api_v1_portfolios__portfolio_id__transactions_batches__batch_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_LedgerBatchDeletedOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_transactions_endpoint_api_v1_portfolios__portfolio_id__transactions_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LedgerImportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_LedgerImportOut_"];
                 };
             };
             /** @description Validation Error */

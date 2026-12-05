@@ -162,6 +162,7 @@ export function importHoldingsSnapshot(table: string[][]): ImportResult | null {
     positions,
     options: [],
     summary: null,
+    events: [],
     warnings: warn.list(),
   };
 }
@@ -174,6 +175,7 @@ function emptySnapshot(broker: string | null, warn: Warnings): ImportResult {
     positions: [],
     options: [],
     summary: null,
+    events: [],
     warnings: warn.list(),
   };
 }

@@ -145,4 +145,85 @@ test.describe("broker import", () => {
     await expect(page.getByLabel("Margin loan")).toHaveValue("0");
     await expect(page.getByLabel("Settled cash (not buying power)")).toHaveValue("0");
   });
+
+  // ── saving the file's transactions (opt-in) ───────────────────────────
+  const NEW_ID = "99999999-9999-4999-8999-999999999999";
+  const envelope = (data: unknown) =>
+    JSON.stringify({ data, error: null, meta: { request_id: "e2e" } });
+
+  async function createWithImport(
+    page: import("@playwright/test").Page,
+    opts: { tick: boolean; importStatus?: number },
+  ) {
+    const imports: { url: string; body: { source: string; events: Record<string, unknown>[] } }[] = [];
+    await page.route("**/api/v1/portfolios", (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: envelope({
+              id: NEW_ID, user_id: "u", name: "Imported", holdings: {}, is_default: false,
+              margin_loan: 0, contributed_capital: 0, cash_balance: 0, created_at: null, updated_at: null,
+            }),
+          })
+        : route.fallback(),
+    );
+    await page.route("**/api/v1/portfolios/*/transactions/import", (route) => {
+      imports.push({ url: route.request().url(), body: route.request().postDataJSON() });
+      const status = opts.importStatus ?? 200;
+      return route.fulfill({
+        status,
+        contentType: "application/json",
+        body:
+          status === 200
+            ? envelope({ batch_id: "b1", rows_received: 12, rows_stored: 12, rows_duplicate: 0 })
+            : JSON.stringify({ data: null, error: { code: "server_error", message: "x" }, meta: { request_id: "e2e" } }),
+      });
+    });
+    await page.goto("/portfolios/new");
+    await page.getByLabel("Portfolio name").fill("Imported");
+    await page.getByLabel("Broker export file").setInputFiles(FIXTURE);
+    const review = page.getByTestId("broker-import-review");
+    const optIn = review.getByRole("checkbox", { name: /Also save this file's 12 transactions/ });
+    await expect(optIn).not.toBeChecked();
+    if (opts.tick) await optIn.check();
+    await review.getByRole("button", { name: /Add 4 positions/ }).click();
+    await page.getByRole("button", { name: "Create portfolio" }).click();
+    return imports;
+  }
+
+  test("unticked: the portfolio is created and no transaction is sent", async ({ page }) => {
+    const imports = await createWithImport(page, { tick: false });
+    await expect(page).toHaveURL(/\/portfolios$/);
+    expect(imports).toEqual([]);
+  });
+
+  test("ticked: the file's events are saved to the NEW portfolio, then the page moves on", async ({ page }) => {
+    const imports = await createWithImport(page, { tick: true });
+    await expect(page).toHaveURL(/\/portfolios$/);
+    expect(imports).toHaveLength(1);
+    expect(imports[0].url).toContain(`/api/v1/portfolios/${NEW_ID}/transactions/import`);
+    expect(imports[0].body.source).toBe("robinhood_activity");
+    expect(imports[0].body.events).toHaveLength(12);
+    // Oldest first, and only stated fields are sent.
+    const first = imports[0].body.events[0];
+    expect(first.occurred_on).toBe("2025-03-03");
+    expect(Object.values(first)).not.toContain(null);
+    // No free text from the file (descriptions, CUSIPs) is ever sent.
+    expect(JSON.stringify(imports[0].body)).not.toMatch(/CUSIP|Synthetic|description/i);
+  });
+
+  test("history save fails: stays on the page and says holdings saved, history not", async ({ page }) => {
+    const imports = await createWithImport(page, { tick: true, importStatus: 500 });
+    const notice = page.getByTestId("history-not-saved");
+    await expect(notice).toContainText("Your holdings were saved. The transaction history was not saved.");
+    await expect(page).toHaveURL(/\/portfolios\/new$/);
+    // The form cannot create a second portfolio while this is unresolved.
+    await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
+    expect(imports).toHaveLength(1);
+
+    await notice.getByRole("button", { name: "Continue without it" }).click();
+    await expect(page).toHaveURL(/\/portfolios$/);
+    expect(imports).toHaveLength(1);
+  });
 });

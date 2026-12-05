@@ -31,6 +31,7 @@ from .api.v1 import (
     feedback,
     health,
     institutions,
+    ledger,
     macro,
     market,
     ml,
@@ -204,6 +205,7 @@ def create_app() -> FastAPI:
     app.include_router(risk_plans.router)
     app.include_router(share_cards.router)
     app.include_router(portfolios.router)
+    app.include_router(ledger.router)
     app.include_router(market.router)
     app.include_router(macro.router)
     app.include_router(regime_summary.router)

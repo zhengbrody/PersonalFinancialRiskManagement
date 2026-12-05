@@ -6027,6 +6027,105 @@
         "title": "Envelope[JourneyOut]",
         "type": "object"
       },
+      "Envelope_LedgerBatchDeletedOut_": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerBatchDeletedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[LedgerBatchDeletedOut]",
+        "type": "object"
+      },
+      "Envelope_LedgerImportOut_": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerImportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[LedgerImportOut]",
+        "type": "object"
+      },
+      "Envelope_LedgerOverviewOut_": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerOverviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[LedgerOverviewOut]",
+        "type": "object"
+      },
       "Envelope_MLHealthOut_": {
         "additionalProperties": true,
         "properties": {
@@ -11504,6 +11603,379 @@
           "breach"
         ],
         "title": "LadderPoint",
+        "type": "object"
+      },
+      "LedgerBatchDeletedOut": {
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "title": "LedgerBatchDeletedOut",
+        "type": "object"
+      },
+      "LedgerBatchOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "date_from": {
+            "format": "date",
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "format": "date",
+            "title": "Date To",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "rows_received": {
+            "title": "Rows Received",
+            "type": "integer"
+          },
+          "rows_stored": {
+            "title": "Rows Stored",
+            "type": "integer"
+          },
+          "source": {
+            "const": "robinhood_activity",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "date_from",
+          "date_to",
+          "rows_received",
+          "rows_stored",
+          "created_at"
+        ],
+        "title": "LedgerBatchOut",
+        "type": "object"
+      },
+      "LedgerEventIn": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,13}|(?=[\\d.]{1,16}0*$)\\d{0,13}\\.\\d{0,2}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "expiry": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiry"
+          },
+          "kind": {
+            "enum": [
+              "buy",
+              "sell",
+              "option_buy_to_open",
+              "option_sell_to_close",
+              "option_sell_to_open",
+              "option_buy_to_close",
+              "option_expired",
+              "option_assigned",
+              "option_exercised",
+              "dividend",
+              "interest",
+              "margin_interest",
+              "fee",
+              "deposit",
+              "withdrawal",
+              "shares_transferred_in",
+              "shares_transferred_out",
+              "split",
+              "share_grant"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred_on": {
+            "format": "date",
+            "title": "Occurred On",
+            "type": "string"
+          },
+          "option_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "call",
+                  "put"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Type"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,11}|(?=[\\d.]{1,18}0*$)\\d{0,11}\\.\\d{0,6}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,11}|(?=[\\d.]{1,20}0*$)\\d{0,11}\\.\\d{0,8}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "strike": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,9}|(?=[\\d.]{1,14}0*$)\\d{0,9}\\.\\d{0,4}0*$)",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strike"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9]{0,9}([.\\-][A-Z0-9]{1,4})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          }
+        },
+        "required": [
+          "occurred_on",
+          "kind"
+        ],
+        "title": "LedgerEventIn",
+        "type": "object"
+      },
+      "LedgerImportIn": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerEventIn"
+            },
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          },
+          "source": {
+            "const": "robinhood_activity",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "events"
+        ],
+        "title": "LedgerImportIn",
+        "type": "object"
+      },
+      "LedgerImportOut": {
+        "properties": {
+          "batch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          },
+          "rows_duplicate": {
+            "title": "Rows Duplicate",
+            "type": "integer"
+          },
+          "rows_received": {
+            "title": "Rows Received",
+            "type": "integer"
+          },
+          "rows_stored": {
+            "title": "Rows Stored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batch_id",
+          "rows_received",
+          "rows_stored",
+          "rows_duplicate"
+        ],
+        "title": "LedgerImportOut",
+        "type": "object"
+      },
+      "LedgerOverviewOut": {
+        "properties": {
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerBatchOut"
+            },
+            "title": "Batches",
+            "type": "array"
+          },
+          "events": {
+            "title": "Events",
+            "type": "integer"
+          },
+          "first_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First On"
+          },
+          "last_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last On"
+          },
+          "years": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerYearOut"
+            },
+            "title": "Years",
+            "type": "array"
+          }
+        },
+        "required": [
+          "batches",
+          "years",
+          "events",
+          "first_on",
+          "last_on"
+        ],
+        "title": "LedgerOverviewOut",
+        "type": "object"
+      },
+      "LedgerYearOut": {
+        "description": "One calendar year of recorded cash activity. Every figure is a plain sum\nof saved events; none is an estimate. Outflows are negative.",
+        "properties": {
+          "deposits": {
+            "title": "Deposits",
+            "type": "number"
+          },
+          "dividends": {
+            "title": "Dividends",
+            "type": "number"
+          },
+          "events": {
+            "title": "Events",
+            "type": "integer"
+          },
+          "fees": {
+            "title": "Fees",
+            "type": "number"
+          },
+          "interest": {
+            "title": "Interest",
+            "type": "number"
+          },
+          "margin_interest": {
+            "title": "Margin Interest",
+            "type": "number"
+          },
+          "net_contributions": {
+            "title": "Net Contributions",
+            "type": "number"
+          },
+          "withdrawals": {
+            "title": "Withdrawals",
+            "type": "number"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "deposits",
+          "withdrawals",
+          "net_contributions",
+          "dividends",
+          "interest",
+          "margin_interest",
+          "fees",
+          "events"
+        ],
+        "title": "LedgerYearOut",
         "type": "object"
       },
       "LiquidityRow": {
@@ -26694,6 +27166,155 @@
         "summary": "Atomically make this the caller's active (default) portfolio",
         "tags": [
           "portfolios"
+        ]
+      }
+    },
+    "/api/v1/portfolios/{portfolio_id}/transactions": {
+      "get": {
+        "operationId": "ledger_overview_endpoint_api_v1_portfolios__portfolio_id__transactions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_LedgerOverviewOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Saved imports and per-year cash totals",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/v1/portfolios/{portfolio_id}/transactions/batches/{batch_id}": {
+      "delete": {
+        "operationId": "delete_batch_endpoint_api_v1_portfolios__portfolio_id__transactions_batches__batch_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_LedgerBatchDeletedOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete one saved import and its transactions",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/v1/portfolios/{portfolio_id}/transactions/import": {
+      "post": {
+        "operationId": "import_transactions_endpoint_api_v1_portfolios__portfolio_id__transactions_import_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LedgerImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_LedgerImportOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save an import's transactions (idempotent)",
+        "tags": [
+          "ledger"
         ]
       }
     },

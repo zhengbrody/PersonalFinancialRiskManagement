@@ -16,6 +16,10 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { track } from "@/lib/analytics";
+import {
+  HistoryNotSaved,
+  useImportedHistorySave,
+} from "@/components/imported-history-save";
 import { holdingsBand } from "@/lib/analytics-events";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -44,6 +48,7 @@ export default function NewPortfolioPage() {
   const router = useRouter();
   const { user, loading: authLoading, configured } = useAuth();
   const mutation = useCreatePortfolio();
+  const historySave = useImportedHistorySave();
   // Reliable portfolio state (not browser history) decides where Cancel goes:
   // an existing user returns to their list; a zero-portfolio onboarding user
   // has no list to return to (the empty list would just bounce them back here),
@@ -103,6 +108,7 @@ export default function NewPortfolioPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          <HistoryNotSaved state={historySave} />
           {anonPrefill && (
             <p className="mb-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
               Prefilled from your no-signup risk check — review and press Create to
@@ -114,12 +120,12 @@ export default function NewPortfolioPage() {
             initial={anonPrefill ?? BLANK}
             emphasizeCsv={!anonPrefill}
             submitLabel="Create portfolio"
-            busy={mutation.isPending}
+            busy={mutation.isPending || historySave.saving || historySave.unsaved !== null}
             errorMessage={serverError}
             onCancel={() =>
               router.push(hasExistingPortfolios ? "/portfolios" : "/")
             }
-            onSubmit={async (values) => {
+            onSubmit={async (values, history) => {
               setServerError(null);
               try {
                 const created = valuesToCreateInput(values);
@@ -141,11 +147,11 @@ export default function NewPortfolioPage() {
                 // additional NON-default book must NOT land on /score, which
                 // scores their *old* default; send them to the list where the
                 // new portfolio is visible. We never flip an existing default.
-                if (row.is_default) {
-                  router.replace("/");
-                } else {
-                  router.replace("/portfolios");
-                }
+                // The portfolio exists now. Save the opted-in transactions
+                // before leaving; if that fails we stay and say so.
+                await historySave.saveThen(row.id, history, () =>
+                  router.replace(row.is_default ? "/" : "/portfolios"),
+                );
               } catch (err) {
                 setServerError(
                   err instanceof ApiError

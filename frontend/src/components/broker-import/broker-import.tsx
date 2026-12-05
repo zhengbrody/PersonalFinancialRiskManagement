@@ -5,9 +5,12 @@
  * before anything reaches the portfolio form.
  *
  * The file is read with `file.text()` in the browser and parsed locally
- * (`@/lib/broker-import`); it is never uploaded. Confirming only fills the
- * form's rows — nothing is saved until the user presses the form's own
- * Create/Save button.
+ * (`@/lib/broker-import`); the file itself is never uploaded. Confirming only
+ * fills the form's rows — nothing is saved until the user presses the form's
+ * own Create/Save button.
+ *
+ * Saving the file's transactions to the account is a separate, explicit
+ * choice (unticked by default, and offered only when the feature is on).
  *
  * Deliberate limits:
  *   • cash balance and margin loan are NEVER taken from a file — an activity
@@ -21,6 +24,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { importBrokerFile } from "@/lib/broker-import";
 import type { ImportedPosition, ImportResult } from "@/lib/broker-import";
+import {
+  MAX_LEDGER_EVENTS,
+  isTransactionHistoryEnabled,
+  type PendingHistory,
+} from "@/lib/ledger";
 import {
   costText,
   importToRows,
@@ -39,6 +47,8 @@ export type BrokerImportApply = {
   added: number;
   /** Set only when the user opted in to the file's net deposits. */
   contributedCapital: string | null;
+  /** Set only when the user ticked "save this file's transactions". */
+  history: PendingHistory | null;
 };
 
 const money = (v: number): string =>
@@ -96,6 +106,7 @@ export function BrokerImport({
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [mode, setMode] = useState<MergeMode>("replace");
   const [useDeposits, setUseDeposits] = useState(false);
+  const [saveHistory, setSaveHistory] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -121,6 +132,7 @@ export function BrokerImport({
       // count. It is shown, marked, and left for the user to opt in.
       setExcluded(new Set(parsed.positions.filter((x) => incompleteTickers(parsed).has(x.ticker)).map(positionKey)));
       setUseDeposits(false);
+      setSaveHistory(false); // a choice made for one file never carries to the next
       // Merge is the non-destructive default once the form already has rows.
       setMode(formHasRows ? "merge" : "replace");
     } catch {
@@ -145,6 +157,9 @@ export function BrokerImport({
   const hasAnything = recognised && result.positions.length + result.options.length > 0;
   const netDeposits = result?.summary?.net_deposits ?? null;
   const depositsUsable = netDeposits != null && Number.isFinite(netDeposits) && netDeposits > 0;
+  const eventCount = result?.events.length ?? 0;
+  const historyOffered = isTransactionHistoryEnabled() && eventCount > 0;
+  const historyFits = eventCount <= MAX_LEDGER_EVENTS;
 
   function apply() {
     if (!result || incoming.length === 0) return;
@@ -153,6 +168,10 @@ export function BrokerImport({
       added: incoming.length,
       contributedCapital:
         useDeposits && depositsUsable ? String(Number(netDeposits!.toFixed(2))) : null,
+      history:
+        saveHistory && historyOffered && historyFits
+          ? { source: "robinhood_activity", events: result.events }
+          : null,
     });
     setNote({
       ok: true,
@@ -511,6 +530,45 @@ export function BrokerImport({
                     </p>
                   )}
                 </div>
+              )}
+            </div>
+          )}
+
+          {hasAnything && historyOffered && (
+            <div
+              className="rounded-md border border-border px-3 py-2 text-xs"
+              data-testid="broker-import-history"
+            >
+              {historyFits ? (
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4 shrink-0"
+                    checked={saveHistory}
+                    onChange={(e) => setSaveHistory(e.target.checked)}
+                  />
+                  <span>
+                    <span className="font-medium">
+                      Also save this file&apos;s {eventCount.toLocaleString("en-US")} transactions
+                      to my account
+                    </span>
+                    <span className="mt-1 block text-muted-foreground">
+                      Optional. If you tick this, each transaction in the file (its date, type,
+                      ticker, quantity, price and amount, plus the contract for an option) is sent
+                      to and stored in your account when you press “{submitLabel}”, so deposits,
+                      dividends, interest and fees can be shown by year. The file itself is not
+                      stored, and you can delete saved history at any time. Left unticked, no
+                      transactions are sent.
+                    </span>
+                  </span>
+                </label>
+              ) : (
+                <p>
+                  This file has {eventCount.toLocaleString("en-US")} transactions, more than the{" "}
+                  {MAX_LEDGER_EVENTS.toLocaleString("en-US")} that can be saved from one file, so
+                  its history cannot be saved. Your positions can still be added. To save history,
+                  export a shorter date range.
+                </p>
               )}
             </div>
           )}

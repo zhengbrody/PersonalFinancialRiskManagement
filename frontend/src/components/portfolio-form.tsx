@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { track } from "@/lib/analytics";
 import { holdingsBand } from "@/lib/analytics-events";
 import { BrokerImport, type BrokerImportApply } from "@/components/broker-import/broker-import";
+import type { PendingHistory } from "@/lib/ledger";
 import { useMarketPrices } from "@/lib/queries";
 import type {
   PortfolioCreateInput,
@@ -212,12 +213,16 @@ export function PortfolioForm({
   submitLabel: string;
   busy: boolean;
   errorMessage?: string | null;
-  onSubmit: (values: PortfolioFormValues) => void;
+  /** `history` is the import's transactions, present only when the user opted in. */
+  onSubmit: (values: PortfolioFormValues, history: PendingHistory | null) => void;
   onCancel?: () => void;
   /** New-user creation: lead with a prominent broker-import card. */
   emphasizeCsv?: boolean;
 }) {
   const [values, setValues] = useState<PortfolioFormValues>(initial);
+  // Transactions the user chose to save with the last import. Held here, sent
+  // by the page only after the portfolio itself has saved.
+  const [history, setHistory] = useState<PendingHistory | null>(null);
   // Live prices for the entered tickers → show implied market value / P&L per
   // row, so a wrong avg cost (e.g. a current price imported as cost) is obvious
   // at entry time. Public endpoint, keyed only on the ticker set.
@@ -239,6 +244,8 @@ export function PortfolioForm({
       rows: applied.rows,
       contributed_capital: applied.contributedCapital ?? prev.contributed_capital,
     }));
+    // The latest import decides: importing again without the tick clears it.
+    setHistory(applied.history);
     track("csv_imported", { holdings_band: holdingsBand(applied.added) });
   }
 
@@ -287,7 +294,7 @@ export function PortfolioForm({
       onSubmit={(e) => {
         e.preventDefault();
         if (!canSubmit) return;
-        onSubmit(values);
+        onSubmit(values, history);
       }}
       className="space-y-6"
     >
@@ -316,6 +323,20 @@ export function PortfolioForm({
           submitLabel={submitLabel}
           onApply={onImportApplied}
         />
+        {history && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs"
+            data-testid="pending-history"
+          >
+            <p>
+              {history.events.length.toLocaleString("en-US")} transactions from your import will be
+              saved to your account when you press “{submitLabel}”.
+            </p>
+            <Button type="button" variant="outline" size="sm" onClick={() => setHistory(null)}>
+              Don&apos;t save them
+            </Button>
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label className="text-sm text-muted-foreground">Holdings</label>
           <div className="flex flex-wrap items-center gap-2">

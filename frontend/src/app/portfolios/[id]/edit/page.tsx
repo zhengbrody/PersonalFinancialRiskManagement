@@ -18,6 +18,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  HistoryNotSaved,
+  useImportedHistorySave,
+} from "@/components/imported-history-save";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { authHref } from "@/lib/auth-redirect";
@@ -40,6 +44,7 @@ export default function EditPortfolioPage() {
   const { user, loading: authLoading, configured } = useAuth();
   const portfoliosQuery = useMyPortfolios();
   const mutation = useUpdatePortfolio(portfolioId);
+  const historySave = useImportedHistorySave();
   const [serverError, setServerError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -103,17 +108,20 @@ export default function EditPortfolioPage() {
           <CardTitle>{portfolio.name}</CardTitle>
         </CardHeader>
         <CardContent>
+          <HistoryNotSaved state={historySave} />
           <PortfolioForm
             initial={initial}
             submitLabel="Save changes"
-            busy={mutation.isPending}
+            busy={mutation.isPending || historySave.saving || historySave.unsaved !== null}
             errorMessage={serverError}
             onCancel={() => router.push("/portfolios")}
-            onSubmit={async (values) => {
+            onSubmit={async (values, history) => {
               setServerError(null);
               try {
                 await mutation.mutateAsync(valuesToCreateInput(values));
-                router.replace("/portfolios");
+                await historySave.saveThen(portfolioId, history, () =>
+                  router.replace("/portfolios"),
+                );
               } catch (err) {
                 setServerError(
                   err instanceof ApiError

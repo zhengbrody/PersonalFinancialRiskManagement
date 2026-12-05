@@ -44,6 +44,7 @@ import { CrisisReplayPanel } from "@/components/crisis-replay";
 import { StressValidationPanel } from "@/components/stress-validation";
 import { BacktestPanel } from "@/components/backtest-panel";
 import { QuantAttribution } from "@/components/quant-attribution";
+import { SavedTransactionHistory } from "@/components/saved-transaction-history";
 import {
   EfficientFrontierChart,
   MarketMoveSweep,
@@ -719,6 +720,7 @@ function PlanStage() {
 
 function HistoryStage() {
   const score = useActiveScore();
+  const { activePortfolioId } = usePortfolioContext();
   return (
     <div className="space-y-6">
       <MetricTrend
@@ -732,6 +734,9 @@ function HistoryStage() {
         kind="pct"
       />
       {score.data && <ScoreChangeReport score={score.data} />}
+
+      {/* Renders nothing unless the feature is on and readable. */}
+      <SavedTransactionHistory portfolioId={activePortfolioId} />
 
       <Card>
         <CardHeader className="pb-2">

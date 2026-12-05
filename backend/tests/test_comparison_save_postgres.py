@@ -12,6 +12,7 @@ import os
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -32,8 +33,10 @@ def literal(value):
     return "'" + value.replace("'", "''") + "'"
 
 
-@pytest.fixture(scope="module")
-def database():
+@contextmanager
+def open_database(apply_migrations):
+    """A uniquely named throwaway database with Supabase's roles and auth.uid(),
+    dropped on exit. ``apply_migrations(run, root)`` installs what a suite needs."""
     socket = Path(os.environ["MINDMARKET_TEST_PG_SOCKET"]).resolve()
     assert str(socket).startswith(("/tmp/mindmarket-pg.", "/private/tmp/mindmarket-pg."))
     psql = str(Path(os.environ["MINDMARKET_TEST_PG_BIN"]) / "psql")
@@ -75,22 +78,31 @@ def database():
             grant usage on schema auth, public to authenticated, anon;
             grant execute on function auth.uid() to authenticated, anon;
         """)
-        root = Path(__file__).resolve().parents[2] / "supabase" / "migrations"
-        for filename in ("0001_init.sql", "0012_risk_ops.sql", "0011_activate_portfolio.sql"):
-            run((root / filename).read_text())
-        run("grant select, insert, update, delete on all tables in schema public to authenticated;")
-        # Hosted Supabase may install extensions outside public. The revision
-        # trigger must use the built-in UUID generator, not an extension lookup.
-        run('create schema extensions; alter extension "uuid-ossp" set schema extensions;')
-        migration = (root / "0015_comparison_confirmations.sql").read_text()
-        run(migration)
-        run(migration)  # New migration is safe to apply twice.
+        apply_migrations(run, Path(__file__).resolve().parents[2] / "supabase" / "migrations")
         run(f"insert into auth.users values ('{USER}'), ('{OTHER}');")
         yield run, base + ["-d", name], env
     finally:
         run(f'drop database "{name}" with (force);', db="postgres")
         # Cluster roles cannot be dropped with the DB, and are test-created only.
         run("drop role authenticated; drop role anon;", db="postgres")
+
+
+def _comparison_migrations(run, root):
+    for filename in ("0001_init.sql", "0012_risk_ops.sql", "0011_activate_portfolio.sql"):
+        run((root / filename).read_text())
+    run("grant select, insert, update, delete on all tables in schema public to authenticated;")
+    # Hosted Supabase may install extensions outside public. The revision
+    # trigger must use the built-in UUID generator, not an extension lookup.
+    run('create schema extensions; alter extension "uuid-ossp" set schema extensions;')
+    migration = (root / "0015_comparison_confirmations.sql").read_text()
+    run(migration)
+    run(migration)  # New migration is safe to apply twice.
+
+
+@pytest.fixture(scope="module")
+def database():
+    with open_database(_comparison_migrations) as handle:
+        yield handle
 
 
 @pytest.fixture

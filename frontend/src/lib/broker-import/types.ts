@@ -53,6 +53,48 @@ export type ImportSummary = {
   rows_skipped: number;
 };
 
+export type LedgerKind =
+  | "buy"
+  | "sell"
+  | "option_buy_to_open"
+  | "option_sell_to_close"
+  | "option_sell_to_open"
+  | "option_buy_to_close"
+  | "option_expired"
+  | "option_assigned"
+  | "option_exercised"
+  | "dividend"
+  | "interest"
+  | "margin_interest"
+  | "fee"
+  | "deposit"
+  | "withdrawal"
+  | "shares_transferred_in"
+  | "shares_transferred_out"
+  | "split"
+  | "share_grant";
+
+/**
+ * One dated event the importer read and used — the same rows the positions and
+ * summary were built from, in a form that can be saved. `null` means the file
+ * did not state it; nothing here is estimated.
+ */
+export type LedgerEvent = {
+  /** ISO yyyy-mm-dd. */
+  occurred_on: string;
+  kind: LedgerKind;
+  ticker: string | null;
+  /** Shares or contracts. Signed only for `split` (a reverse split removes shares). */
+  quantity: number | null;
+  price: number | null;
+  /** Signed cash effect on the account: in is positive, out is negative. */
+  amount: number | null;
+  option_type: "call" | "put" | null;
+  strike: number | null;
+  /** ISO yyyy-mm-dd. */
+  expiry: string | null;
+};
+
 export type ImportWarning = {
   code: string;
   message: string;
@@ -67,6 +109,8 @@ export type ImportResult = {
   options: ImportedOption[];
   /** `null` for holdings snapshots. */
   summary: ImportSummary | null;
+  /** Dated events behind an activity file; empty for a holdings snapshot. */
+  events: LedgerEvent[];
   warnings: ImportWarning[];
 };
 
