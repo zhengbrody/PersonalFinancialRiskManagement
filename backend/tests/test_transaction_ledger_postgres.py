@@ -139,25 +139,31 @@ def test_another_users_portfolio_cannot_be_written_or_read(run):
     summary = run(f"select count(*) from portfolio_transaction_summary('{BOOK}');", OTHER)
     assert summary.stdout.strip() == "0"
 
-    # Direct table writes are held to the same rule as the function.
+
+def test_rows_can_only_be_written_through_the_import_function(run):
+    """A signed-in user talking to the database API directly holds no insert
+    privilege, so the size caps, the derived key and batch integrity cannot be
+    bypassed — not even for their own portfolio."""
+    imported(run, [BUY])
     batch = run("select id from transaction_import_batches;", USER).stdout.strip()
-    direct = run(
+    own_event = (
         "insert into portfolio_transactions(user_id, portfolio_id, batch_id, occurred_on, kind, "
-        f"amount, event_key) values ('{OTHER}', '{BOOK}', '{batch}', '2025-01-01', 'deposit', 5, "
-        f"'{'a' * 64}');",
-        OTHER,
-        check=False,
+        f"amount, event_key) values ('{USER}', '{BOOK}', '{batch}', '2025-01-01', 'deposit', 5, "
+        f"'{'a' * 64}');"
     )
-    assert direct.returncode != 0 and "row-level security" in direct.stderr
-    # ...including pinning an event of one's own to someone else's batch.
-    grafted = run(
-        "insert into portfolio_transactions(user_id, portfolio_id, batch_id, occurred_on, kind, "
-        f"amount, event_key) values ('{OTHER}', '{OTHER_BOOK}', '{batch}', '2025-01-01', "
-        f"'deposit', 5, '{'b' * 64}');",
-        OTHER,
-        check=False,
+    own_batch = (
+        "insert into transaction_import_batches(user_id, portfolio_id, source, date_from, "
+        f"date_to, rows_received, rows_stored) values ('{USER}', '{BOOK}', 'robinhood_activity', "
+        "'2025-01-01', '2025-01-02', 1, 1);"
     )
-    assert grafted.returncode != 0 and "row-level security" in grafted.stderr
+    for statement in (own_event, own_batch):
+        for who in (USER, OTHER):
+            denied = run(statement, who, check=False)
+            assert denied.returncode != 0 and "permission denied" in denied.stderr
+    # The internal parse/key helper is not callable either.
+    helper = run("select * from ledger_keyed_events('[]'::jsonb);", USER, check=False)
+    assert helper.returncode != 0 and "permission denied" in helper.stderr
+    assert counts(run) == (1, 1)
 
 
 def test_anonymous_role_has_no_access(run):
@@ -167,6 +173,7 @@ def test_anonymous_role_has_no_access(run):
         "select count(*) from transaction_import_batches;",
         f"select * from import_portfolio_transactions('{BOOK}', 'robinhood_activity', '[]'::jsonb);",
         f"select * from portfolio_transaction_summary('{BOOK}');",
+        "select * from ledger_keyed_events('[]'::jsonb);",
     ):
         denied = run("set role anon; " + statement, check=False)
         assert denied.returncode != 0 and "permission denied" in denied.stderr, statement
@@ -221,6 +228,30 @@ def test_deleting_the_portfolio_or_the_user_removes_the_history(run):
         dict(BUY, occurred_on="2999-01-01"),  # not in the future
         dict(BUY, occurred_on="1900-01-01"),
         dict(BUY, occurred_on=None),
+        # Only yyyy-mm-dd is a date: no locale forms, no special words.
+        dict(BUY, occurred_on="01/02/2025"),
+        dict(BUY, occurred_on="today"),
+        dict(BUY, occurred_on="epoch"),
+        dict(BUY, occurred_on="2025-02-31"),
+        dict(BUY, expiry="not-a-date"),  # a malformed field is refused, never ignored
+        dict(LONG_CALL, expiry="infinity"),
+        dict(LONG_CALL, expiry="1/16/2026"),
+        dict(LONG_CALL, expiry="2999-01-16"),
+        dict(LONG_CALL, quantity=-1),  # only a split may be negative
+        {"occurred_on": "2025-03-04", "kind": "share_grant", "ticker": "AAPL", "quantity": -5},
+        {
+            "occurred_on": "2025-03-04",
+            "kind": "option_expired",
+            "ticker": "AAPL",
+            "quantity": -3,
+            "option_type": "call",
+            "strike": 150,
+            "expiry": "2026-01-16",
+        },
+        dict(DEPOSIT, ticker="AAPL"),  # a pure cash event carries nothing else
+        dict(DEPOSIT, quantity=9),
+        dict(DEPOSIT, price=5),
+        dict(DIVIDEND, quantity=1),
     ],
 )
 def test_a_malformed_event_rejects_the_whole_import(run, bad):
@@ -236,6 +267,16 @@ def test_a_trade_whose_cash_the_file_did_not_state_is_stored_without_one(run):
     imported(run, [stated, unstated])
     amounts = run("select amount from portfolio_transactions order by amount nulls last;", USER)
     assert amounts.stdout.splitlines() == ["-200.00", ""]  # NULL, not an estimate
+
+
+def test_an_event_dated_after_tomorrow_is_refused(run):
+    from datetime import date, timedelta
+
+    ok = dict(BUY, occurred_on=str(date.today()))
+    late = dict(BUY, occurred_on=str(date.today() + timedelta(days=30)))
+    assert imported(run, [ok]).stdout.strip().split("|")[2] == "1"
+    out = imported(run, [late], check=False)
+    assert out.returncode != 0 and "ledger_invalid_events" in out.stderr
 
 
 @pytest.mark.parametrize("payload", ["[]", "{}", "null", '"x"'])
@@ -308,19 +349,72 @@ def test_summary_totals_by_year_and_kind_for_the_callers_book_only(run):
     ]
 
 
-def test_every_ledger_function_runs_with_the_callers_rights(run):
-    """A privileged (security definer) function would bypass row-level security
-    and leave the explicit checks as the only guard. None may be one."""
+def test_function_privileges_are_exactly_as_designed(run):
+    """Only the import gate runs with elevated rights (callers cannot insert);
+    it and every other function pin an empty search path, so nothing a caller
+    creates can stand in for a name used inside."""
     rows = run(
-        "select proname, prosecdef from pg_proc where pronamespace = 'public'::regnamespace "
-        "and proname in ('import_portfolio_transactions', 'portfolio_transaction_summary', "
+        "select proname, prosecdef, proconfig::text from pg_proc "
+        "where pronamespace = 'public'::regnamespace and proname in "
+        "('import_portfolio_transactions', 'portfolio_transaction_summary', "
         "'ledger_keyed_events') order by proname;"
     ).stdout.strip()
     assert rows.splitlines() == [
-        "import_portfolio_transactions|f",
-        "ledger_keyed_events|f",
-        "portfolio_transaction_summary|f",
+        'import_portfolio_transactions|t|{"search_path=\\"\\""}',
+        'ledger_keyed_events|f|{"search_path=\\"\\""}',
+        'portfolio_transaction_summary|f|{"search_path=\\"\\""}',
     ]
+
+
+def test_the_key_and_accepted_dates_do_not_depend_on_the_sessions_date_style(run):
+    imported(run, [BUY, LONG_CALL])
+    again = run(
+        "set datestyle = 'German, DMY'; "
+        "select rows_stored, rows_duplicate from import_portfolio_transactions("
+        f"'{BOOK}', 'robinhood_activity', {shared.literal(json.dumps([BUY, LONG_CALL]))}::jsonb);",
+        USER,
+    ).stdout.strip()
+    assert again == "0|2"  # the same events, whatever the session's date format
+    assert counts(run) == (2, 1)
+
+
+def test_a_caller_cannot_shadow_what_the_import_gate_uses(run):
+    """With elevated rights, name resolution must not be steerable by the caller."""
+    hijack = run(
+        "create temp table portfolios (id uuid, user_id uuid); "
+        f"insert into portfolios values ('{OTHER_BOOK}', '{USER}'); "
+        "select rows_stored from import_portfolio_transactions("
+        f"'{OTHER_BOOK}', 'robinhood_activity', {shared.literal(json.dumps([BUY]))}::jsonb);",
+        USER,
+        check=False,
+    )
+    assert hijack.returncode != 0 and "ledger_portfolio_not_found" in hijack.stderr
+    assert run("select count(*) from portfolio_transactions;").stdout.strip() == "0"
+
+
+def test_concurrent_imports_of_the_same_file_store_it_once(run):
+    from concurrent.futures import ThreadPoolExecutor
+
+    events = [
+        {"occurred_on": "2024-01-01", "kind": "deposit", "amount": i + 1} for i in range(2000)
+    ]
+    with ThreadPoolExecutor(6) as pool:
+        outs = list(pool.map(lambda _: imported(run, events).stdout.strip(), range(6)))
+    stored = sorted(int(o.split("|")[2]) for o in outs)
+    assert stored == [0, 0, 0, 0, 0, 2000]
+    assert counts(run) == (2000, 1)
+
+
+def test_imports_per_portfolio_are_capped_so_every_one_stays_listable(run):
+    for i in range(200):
+        imported(run, [dict(DEPOSIT, amount=i + 1)])
+    assert counts(run) == (200, 200)
+    over = imported(run, [dict(DEPOSIT, amount=999)], check=False)
+    assert over.returncode != 0 and "ledger_full" in over.stderr
+    # Deleting one makes room again.
+    run("delete from transaction_import_batches where id = "
+        "(select id from transaction_import_batches limit 1);", USER)  # fmt: skip
+    assert imported(run, [dict(DEPOSIT, amount=999)]).stdout.strip().split("|")[2] == "1"
 
 
 def test_the_api_request_shape_is_exactly_what_the_database_accepts(run):

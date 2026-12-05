@@ -1,12 +1,11 @@
 """Transaction ledger repository (migration 0021).
 
-Every call runs through the CALLER's JWT, so Postgres row-level security — not
-a WHERE clause here — decides whose rows are visible or writable. The service
-role is never used.
-
-The import is one database function call: the batch and its events are stored
-atomically, duplicates are skipped by a key the database derives, and the size
-caps are enforced there. This module only shapes input and output and
+Every call runs through the CALLER's JWT; the service role is never used.
+Reads and deletes are decided by Postgres row-level security, not by a WHERE
+clause here. Writes go through one database function, the only way rows can be
+inserted: it checks that the caller owns the portfolio, stores the batch and
+its events atomically, skips duplicates by a key it derives itself, and
+enforces the size caps. This module only shapes input and output and
 translates the database's fixed error markers.
 
 Nothing here logs an event's contents (tickers, amounts); failures are logged
@@ -43,8 +42,10 @@ class LedgerError(Exception):
 _REFUSAL_MARKERS = frozenset({"ledger_portfolio_not_found", "ledger_full", "ledger_invalid_events"})
 # Missing table / missing function (PostgreSQL and PostgREST spellings).
 _NOT_PROVISIONED_CODES = frozenset({"42P01", "42883", "PGRST202", "PGRST205"})
-# CHECK violation, bad text-to-type cast, numeric overflow, bad date.
-_MALFORMED_CODES = frozenset({"23514", "22P02", "22003", "22007", "22008"})
+# CHECK or NOT NULL violation, bad text-to-type cast, numeric overflow, bad date.
+_MALFORMED_CODES = frozenset({"23514", "23502", "22P02", "22003", "22007", "22008"})
+# Foreign-key violation: the portfolio was deleted while the import ran.
+_PORTFOLIO_GONE_CODE = "23503"
 
 
 def _code(exc: Exception) -> str:
@@ -66,6 +67,8 @@ def _refusal(exc: Exception) -> Optional[str]:
         return message if message in _REFUSAL_MARKERS else None
     if code in _MALFORMED_CODES:
         return "ledger_invalid_events"
+    if code == _PORTFOLIO_GONE_CODE:
+        return "ledger_portfolio_not_found"
     return None
 
 

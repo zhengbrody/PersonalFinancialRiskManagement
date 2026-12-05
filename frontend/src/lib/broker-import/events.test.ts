@@ -138,6 +138,39 @@ describe("activity import — events", () => {
     expect(r.events[0]).toMatchObject({ kind: "dividend", amount: 3.1, price: null });
   });
 
+  it("records only the count an option event states, never one inferred from this file", () => {
+    const contract = "ZETA 1/15/2027 Call $150.00";
+    const r = run([
+      opt("1/5/2026", "BTO", contract, "3", "($900.00)"),
+      opt("3/5/2026", "OEXP", contract, "", ""), // the row gives no quantity
+    ]);
+    // Positions still close all three; the event does not claim "3".
+    expect(r.options).toEqual([]);
+    expect(r.events[1]).toMatchObject({ kind: "option_expired", quantity: null });
+  });
+
+  it("omits, and says so, what a ledger cannot hold: a future date or a size that rounds to nothing", () => {
+    const r = run([
+      buy("1/5/2026", "ZETA", "10", "1,000.00"),
+      buy("1/6/2026", "ZETA", "0.000000001", "0.01"),
+      cash("6/2/2026", "CDIV", "$1.00", "ZETA"), // tomorrow relative to TODAY: allowed
+      cash("7/1/2026", "CDIV", "$2.00", "ZETA"), // a month ahead
+    ]);
+    expect(r.events.map((e) => [e.occurred_on, e.kind])).toEqual([
+      ["2026-01-05", "buy"],
+      ["2026-06-02", "dividend"],
+    ]);
+    expect(r.summary!.rows_used).toBe(4); // still used for positions and totals
+    const w = r.warnings.find((x) => x.code === "history_event_omitted");
+    expect(w).toMatchObject({ count: 2, tickers: ["ZETA"] });
+  });
+
+  it("does not read an impossible calendar day as a date", () => {
+    const r = run([buy("2/31/2026", "ZETA", "10", "1,000.00"), buy("2/28/2026", "ZETA", "1", "100.00")]);
+    expect(r.events.map((e) => e.occurred_on)).toEqual(["2026-02-28"]);
+    expect(r.warnings.map((x) => x.code)).toContain("row_unparsed");
+  });
+
   it("a holdings snapshot or an unreadable file has no events", () => {
     expect(importBrokerFile("Symbol,Quantity\nZETA,10\n").events).toEqual([]);
     expect(importBrokerFile("hello").events).toEqual([]);

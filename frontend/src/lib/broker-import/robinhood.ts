@@ -57,6 +57,14 @@ const OPTION_KIND: Record<string, LedgerKind> = {
   OEXCS: "option_exercised",
 };
 
+/**
+ * Whether the ledger can hold this event: not dated in the future, and with a
+ * size that survived rounding (a trade of a billionth of a share rounds to 0).
+ */
+function recordable(event: LedgerEvent, latestDay: string): boolean {
+  return event.occurred_on <= latestDay && event.quantity !== 0;
+}
+
 /** The row was used, but states nothing that can be recorded as an event. */
 const USED = Symbol("used");
 type Applied = LedgerEvent | typeof USED | null;
@@ -263,6 +271,8 @@ export function importRobinhoodActivity(
   let used = 0;
   /** One per used row, in chronological order. */
   const events: LedgerEvent[] = [];
+  // The ledger accepts nothing dated after tomorrow (a day of slack for time zones).
+  const latestDay = isoDay(new Date(today.getTime() + 86_400_000));
   let netDeposits: number | null = null;
   let dividends = 0;
   let interest = 0;
@@ -460,7 +470,10 @@ export function importRobinhoodActivity(
       closeContractIfFlat(o);
       return ledgerEvent(row, OPTION_KIND[code], {
         ticker: spec.underlying,
-        quantity: closing,
+        // Only the count the row states. `closing` can be inferred from what
+        // this file happens to show as open, which another export of the
+        // same account may show differently.
+        quantity: qty && qty.value > 0 ? qty.value : null,
         amount,
         contract,
       });
@@ -584,7 +597,16 @@ export function importRobinhoodActivity(
       const applied = applyRow(rows[i], dayStocks, dayContracts);
       if (applied === null) continue;
       used += 1;
-      if (applied !== USED) events.push(applied);
+      if (applied === USED) continue;
+      if (recordable(applied, latestDay)) {
+        events.push(applied);
+      } else {
+        warn.add(
+          "history_event_omitted",
+          "Some rows could not be recorded as transactions (a future date, or a size too small to record). They still count toward your positions, but saved history would not include them.",
+          applied.ticker,
+        );
+      }
     }
     for (const t of dayStocks) {
       const s = stocks.get(t)!;

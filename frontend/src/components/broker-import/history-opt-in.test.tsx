@@ -87,9 +87,12 @@ describe("saving imported transactions", () => {
     const review = await upload([EVENT, EVENT]);
     expect(optIn()).not.toBeChecked();
     // Says plainly what ticking would send and store.
-    expect(within(review).getByTestId("broker-import-history")).toHaveTextContent(
-      /dates, tickers,\s+quantities and amounts\) are sent to and stored in your account/,
+    const offer = within(review).getByTestId("broker-import-history");
+    expect(offer).toHaveTextContent(
+      /its date, type,\s+ticker, quantity, price and amount, plus the contract for an option\) is sent\s+to and stored in your account/,
     );
+    // Holdings are still sent on Create, so the promise is about transactions only.
+    expect(offer).toHaveTextContent(/Left unticked, no\s+transactions are sent\./);
     await add(review);
     expect(screen.queryByTestId("pending-history")).not.toBeInTheDocument();
     await submit();

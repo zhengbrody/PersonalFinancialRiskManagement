@@ -178,6 +178,9 @@ def test_a_malformed_portfolio_id_never_reaches_the_database(test_client, db, au
         (db_error("P0001", "ledger_invalid_events"), 422, "invalid_transactions"),
         (db_error("23514", "violates check constraint"), 422, "invalid_transactions"),
         (db_error("22007", "invalid input syntax for type date"), 422, "invalid_transactions"),
+        (db_error("23502", "null value in column source"), 422, "invalid_transactions"),
+        # The portfolio was deleted while the import ran.
+        (db_error("23503", "violates foreign key constraint"), 404, "not_found"),
         # An unknown P0001 or any other failure is OUR fault, not the caller's.
         (db_error("P0001", "something_else"), 500, "server_error"),
         (db_error("57014", "canceling statement"), 500, "server_error"),

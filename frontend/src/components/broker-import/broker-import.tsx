@@ -553,11 +553,12 @@ export function BrokerImport({
                       to my account
                     </span>
                     <span className="mt-1 block text-muted-foreground">
-                      Optional. If you tick this, the transactions in the file (dates, tickers,
-                      quantities and amounts) are sent to and stored in your account when you press
-                      “{submitLabel}”, so deposits, dividends, interest and fees can be shown by
-                      year. The file itself is not stored, and you can delete saved history at any
-                      time. Left unticked, nothing from the file is sent.
+                      Optional. If you tick this, each transaction in the file (its date, type,
+                      ticker, quantity, price and amount, plus the contract for an option) is sent
+                      to and stored in your account when you press “{submitLabel}”, so deposits,
+                      dividends, interest and fees can be shown by year. The file itself is not
+                      stored, and you can delete saved history at any time. Left unticked, no
+                      transactions are sent.
                     </span>
                   </span>
                 </label>

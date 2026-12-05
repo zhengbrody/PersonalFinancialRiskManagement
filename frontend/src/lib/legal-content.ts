@@ -203,7 +203,7 @@ const privacy: LegalDoc = {
           items: [
             "Tickers, share counts, optional cost basis, option-contract details",
             "Cash balance, margin loan, contributed capital, portfolio names",
-            "Transaction history from a broker file (dates, tickers, quantities and amounts) — only if you tick the option to save it when importing. The file itself is never stored, and you can delete saved history import by import in Analyze → History",
+            "Transaction history from a broker file (each transaction’s date, type, ticker, quantity, price and amount, plus the contract for an option) — only if you tick the option to save it when importing. The file itself is never stored",
             "Daily snapshots of your computed Health Score and risk metrics (drives the “what changed” view and, only if you opt in, the weekly digest)",
           ],
         },
@@ -285,7 +285,8 @@ const privacy: LegalDoc = {
           kind: "list",
           items: [
             "Export: Portfolios page → “Export CSV / JSON” on any portfolio. The file is generated in your browser from data already loaded — no export request touches our servers or any third party.",
-            "Deletion: Settings → Danger zone → type the confirmation phrase. This immediately deletes your auth account and cascades your profile, portfolios, score history, usage records, and email preferences.",
+            "Saved transaction history: delete it import by import in Analyze → History; deleting a portfolio deletes its saved history. It cannot be exported yet.",
+            "Deletion: Settings → Danger zone → type the confirmation phrase. This immediately deletes your auth account and cascades your profile, portfolios, saved transaction history, score history, usage records, and email preferences.",
             "Backups: encrypted database backups are retained for up to 90 days; deleted data disappears from them as they rotate.",
             "Weekly digest: OFF by default. You can opt in from Settings, and every email carries a one-click unsubscribe that works without logging in.",
           ],

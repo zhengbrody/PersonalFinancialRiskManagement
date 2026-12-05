@@ -73,6 +73,9 @@ export function parseDate(raw: string | undefined): string | null {
     return null;
   }
   if (m < 1 || m > 12 || d < 1 || d > 31 || y < 1970 || y > 2200) return null;
+  // A real calendar day: 2/31 is not a date, and must not become one.
+  const probe = new Date(Date.UTC(y, m - 1, d));
+  if (probe.getUTCMonth() !== m - 1 || probe.getUTCDate() !== d) return null;
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${y}-${pad(m)}-${pad(d)}`;
 }

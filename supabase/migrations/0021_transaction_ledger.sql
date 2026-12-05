@@ -7,14 +7,17 @@
 -- .github/workflows/db-migrate.yml (psql --single-transaction -v ON_ERROR_STOP=1).
 --
 -- Design rules enforced HERE, in the database, not only in the API:
---   * Ownership: every row carries user_id; RLS admits only auth.uid()'s rows,
---     and an insert must also name a portfolio the caller owns.
---   * Append-only: there is no UPDATE policy or grant on either table. History
---     is corrected by deleting an import batch (which cascades) and importing
+--   * Ownership: every row carries user_id; RLS admits only auth.uid()'s rows.
+--   * One way in: callers have NO insert privilege on either table. Rows are
+--     written only by import_portfolio_transactions(), which checks ownership,
+--     derives each event's key itself and enforces the size caps. A signed-in
+--     user talking to the database API directly cannot bypass any of that.
+--   * Append-only: there is no UPDATE privilege on either table. History is
+--     corrected by deleting an import batch (which cascades) and importing
 --     again — never by editing a row.
---   * Idempotent: re-importing a file stores nothing twice. The key is derived
---     in SQL from the event's own fields (never taken from the client).
---   * Bounded: at most 10,000 events per call and 50,000 per portfolio.
+--   * Idempotent: re-importing a file stores nothing twice.
+--   * Bounded: at most 10,000 events per call, 50,000 events and 200 imports
+--     per portfolio.
 --   * No raw file, description text or broker account number is stored.
 --
 -- Rollback (both tables are leaves; nothing else depends on them):
@@ -49,7 +52,8 @@ create table if not exists public.portfolio_transactions (
   user_id uuid not null references auth.users (id) on delete cascade default auth.uid(),
   portfolio_id uuid not null references public.portfolios (id) on delete cascade,
   batch_id uuid not null references public.transaction_import_batches (id) on delete cascade,
-  occurred_on date not null check (occurred_on >= date '1970-01-01'),
+  occurred_on date not null
+    check (occurred_on between date '1970-01-01' and date '2200-01-01'),
   kind text not null check (kind in (
     'buy', 'sell',
     'option_buy_to_open', 'option_sell_to_close',
@@ -61,7 +65,7 @@ create table if not exists public.portfolio_transactions (
     'split', 'share_grant'
   )),
   ticker text check (ticker is null or ticker ~ '^[A-Z][A-Z0-9]{0,9}([.-][A-Z0-9]{1,4})?$'),
-  -- Shares or contracts. Signed only for 'split' (a reverse split removes shares).
+  -- Shares or contracts. Positive, except a 'split' that removes shares.
   quantity numeric(20, 8) check (quantity is null or abs(quantity) < 1e11),
   price numeric(18, 6) check (price is null or (price >= 0 and price < 1e11)),
   -- Signed cash effect on the account: money in is positive, money out negative.
@@ -70,7 +74,7 @@ create table if not exists public.portfolio_transactions (
   amount numeric(16, 2) check (amount is null or abs(amount) < 1e13),
   option_type text check (option_type in ('call', 'put')),
   strike numeric(14, 4) check (strike is null or (strike > 0 and strike < 1e9)),
-  expiry date,
+  expiry date check (expiry is null or expiry between date '1970-01-01' and date '2200-01-01'),
   -- sha256 over the event's own fields plus its ordinal among identical events.
   event_key text not null check (event_key ~ '^[0-9a-f]{64}$'),
   created_at timestamptz not null default now(),
@@ -94,6 +98,11 @@ create table if not exists public.portfolio_transactions (
   check (kind not in ('buy', 'sell', 'shares_transferred_in', 'shares_transferred_out',
                       'split', 'share_grant')
          or (ticker is not null and quantity is not null and quantity <> 0)),
+  check (kind = 'split' or quantity is null or quantity > 0),
+  -- A pure cash event carries no size or price.
+  check (kind not in ('interest', 'margin_interest', 'fee', 'deposit', 'withdrawal')
+         or (quantity is null and price is null and ticker is null)),
+  check (kind <> 'dividend' or (quantity is null and price is null)),
   check (kind <> 'deposit' or amount > 0),
   check (kind <> 'withdrawal' or amount < 0)
 );
@@ -111,13 +120,6 @@ alter table public.portfolio_transactions enable row level security;
 drop policy if exists transaction_import_batches_select_own on public.transaction_import_batches;
 create policy transaction_import_batches_select_own on public.transaction_import_batches
   for select using (auth.uid() = user_id);
-drop policy if exists transaction_import_batches_insert_own on public.transaction_import_batches;
-create policy transaction_import_batches_insert_own on public.transaction_import_batches
-  for insert with check (
-    auth.uid() = user_id
-    and exists (select 1 from public.portfolios p
-                where p.id = portfolio_id and p.user_id = auth.uid())
-  );
 drop policy if exists transaction_import_batches_delete_own on public.transaction_import_batches;
 create policy transaction_import_batches_delete_own on public.transaction_import_batches
   for delete using (auth.uid() = user_id);
@@ -125,39 +127,36 @@ create policy transaction_import_batches_delete_own on public.transaction_import
 drop policy if exists portfolio_transactions_select_own on public.portfolio_transactions;
 create policy portfolio_transactions_select_own on public.portfolio_transactions
   for select using (auth.uid() = user_id);
-drop policy if exists portfolio_transactions_insert_own on public.portfolio_transactions;
-create policy portfolio_transactions_insert_own on public.portfolio_transactions
-  for insert with check (
-    auth.uid() = user_id
-    and exists (select 1 from public.portfolios p
-                where p.id = portfolio_id and p.user_id = auth.uid())
-    and exists (select 1 from public.transaction_import_batches b
-                where b.id = batch_id and b.user_id = auth.uid()
-                  and b.portfolio_id = portfolio_transactions.portfolio_id)
-  );
--- No DELETE policy on events: a caller removes history by deleting its batch,
--- and the foreign key cascades. No UPDATE policy on either table.
+-- No INSERT or UPDATE policy on either table, and no DELETE policy on events:
+-- rows arrive only through import_portfolio_transactions(), and a caller
+-- removes history by deleting its batch (the foreign key cascades).
 
 revoke all on public.transaction_import_batches from anon, authenticated;
 revoke all on public.portfolio_transactions from anon, authenticated;
-grant select, insert, delete on public.transaction_import_batches to authenticated;
-grant select, insert on public.portfolio_transactions to authenticated;
+grant select, delete on public.transaction_import_batches to authenticated;
+grant select on public.portfolio_transactions to authenticated;
 
--- ── parse + key (pure) ──────────────────────────────────────────────────
+-- ── parse + key ─────────────────────────────────────────────────────────
 -- Turns the submitted JSON array into typed rows and derives each event's key
--- from its own fields. Pure: it reads no table, so it is safe for anyone to
--- call and gives the same keys for the same input every time.
+-- from its own fields. Reads no table. Internal: only the import function
+-- below calls it, so no role is granted execute.
+--
+-- Dates are accepted ONLY as yyyy-mm-dd and rendered with to_char, so neither
+-- what is accepted nor the key depends on the session's DateStyle, and words
+-- such as 'today' or 'infinity' are not dates here (they become NULL, which
+-- the import refuses).
 create or replace function public.ledger_keyed_events(p_events jsonb)
 returns table (
   occurred_on date, kind text, ticker text, quantity numeric(20, 8),
   price numeric(18, 6), amount numeric(16, 2), option_type text,
-  strike numeric(14, 4), expiry date, event_key text
+  strike numeric(14, 4), expiry date, expiry_given boolean, event_key text
 )
-language sql immutable security invoker set search_path = public, pg_temp as $$
+language sql stable security invoker set search_path = '' as $$
   with parsed as (
     select
       e.n,
-      (e.obj ->> 'occurred_on')::date as occurred_on,
+      case when e.obj ->> 'occurred_on' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+           then (e.obj ->> 'occurred_on')::date end as occurred_on,
       e.obj ->> 'kind' as kind,
       nullif(e.obj ->> 'ticker', '') as ticker,
       (e.obj ->> 'quantity')::numeric(20, 8) as quantity,
@@ -165,21 +164,25 @@ language sql immutable security invoker set search_path = public, pg_temp as $$
       (e.obj ->> 'amount')::numeric(16, 2) as amount,
       nullif(e.obj ->> 'option_type', '') as option_type,
       (e.obj ->> 'strike')::numeric(14, 4) as strike,
-      (e.obj ->> 'expiry')::date as expiry
+      case when e.obj ->> 'expiry' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+           then (e.obj ->> 'expiry')::date end as expiry,
+      coalesce(e.obj ->> 'expiry', '') <> '' as expiry_given
     from pg_catalog.jsonb_array_elements(p_events) with ordinality as e(obj, n)
   ),
   canonical as (
     select p.*,
-      -- Fixed-scale numerics make the text form stable across imports.
+      -- Fixed-scale numerics and to_char dates make the text form stable.
       pg_catalog.concat_ws('|',
-        p.occurred_on::text, p.kind, coalesce(p.ticker, ''),
+        coalesce(pg_catalog.to_char(p.occurred_on, 'YYYY-MM-DD'), ''), p.kind,
+        coalesce(p.ticker, ''),
         coalesce(p.quantity::text, ''), coalesce(p.price::text, ''),
         coalesce(p.amount::text, ''), coalesce(p.option_type, ''),
-        coalesce(p.strike::text, ''), coalesce(p.expiry::text, '')) as body
+        coalesce(p.strike::text, ''),
+        coalesce(pg_catalog.to_char(p.expiry, 'YYYY-MM-DD'), '')) as body
     from parsed p
   )
   select c.occurred_on, c.kind, c.ticker, c.quantity, c.price, c.amount,
-         c.option_type, c.strike, c.expiry,
+         c.option_type, c.strike, c.expiry, c.expiry_given,
     -- Two genuinely identical events on one day (two equal buys) both count:
     -- the ordinal among identical events is part of the key, and any file
     -- covering that day contains the same number of them.
@@ -189,20 +192,22 @@ language sql immutable security invoker set search_path = public, pg_temp as $$
   from canonical c;
 $$;
 
-revoke all on function public.ledger_keyed_events(jsonb) from public, anon;
-grant execute on function public.ledger_keyed_events(jsonb) to authenticated;
+revoke all on function public.ledger_keyed_events(jsonb) from public, anon, authenticated;
 
--- ── atomic, idempotent import ───────────────────────────────────────────
--- Runs as the CALLER (security invoker), so every statement below is subject
--- to the policies above. One transaction: either the batch and all of its new
--- events are stored, or nothing is.
+-- ── atomic, idempotent import — the ONLY way rows are written ───────────
+-- SECURITY DEFINER, because callers hold no insert privilege: this function is
+-- the gate. It therefore does not rely on row-level security and checks
+-- ownership itself against auth.uid(); every name is schema-qualified and the
+-- search path is empty, so nothing a caller creates can stand in for anything
+-- used here. One transaction: either the batch and all of its new events are
+-- stored, or nothing is.
 create or replace function public.import_portfolio_transactions(
   p_portfolio_id uuid,
   p_source text,
   p_events jsonb
 )
 returns table (batch_id uuid, rows_received integer, rows_stored integer, rows_duplicate integer)
-language plpgsql security invoker set search_path = public, pg_temp as $$
+language plpgsql security definer set search_path = '' as $$
 declare
   v_uid uuid := auth.uid();
   v_received integer;
@@ -211,6 +216,7 @@ declare
   v_from date;
   v_to date;
   v_total bigint;
+  v_batches bigint;
 begin
   if v_uid is null then
     raise exception 'ledger_unauthenticated' using errcode = 'P0001';
@@ -222,19 +228,22 @@ begin
   if v_received < 1 or v_received > 10000 then
     raise exception 'ledger_invalid_events' using errcode = 'P0001';
   end if;
+  -- The ownership check. Everything below acts only on this portfolio.
   if not exists (select 1 from public.portfolios p
                  where p.id = p_portfolio_id and p.user_id = v_uid) then
     raise exception 'ledger_portfolio_not_found' using errcode = 'P0001';
   end if;
 
-  -- Serialize imports per portfolio: duplicate detection and the size cap are
+  -- Serialize imports per portfolio: duplicate detection and the size caps are
   -- then exact, not racy. Released at transaction end.
   perform pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended('portfolio_ledger:' || p_portfolio_id::text, 0));
 
   if exists (select 1 from public.ledger_keyed_events(p_events) i
              where i.occurred_on is null or i.kind is null
-                or i.occurred_on > (current_date + 1)) then
+                or i.occurred_on > (current_date + 1)
+                -- an expiry was supplied but is not a yyyy-mm-dd date
+                or (i.expiry_given and i.expiry is null)) then
     raise exception 'ledger_invalid_events' using errcode = 'P0001';
   end if;
 
@@ -252,7 +261,9 @@ begin
 
   select pg_catalog.count(*) into v_total
   from public.portfolio_transactions t where t.portfolio_id = p_portfolio_id;
-  if v_total + v_stored > 50000 then
+  select pg_catalog.count(*) into v_batches
+  from public.transaction_import_batches b where b.portfolio_id = p_portfolio_id;
+  if v_total + v_stored > 50000 or v_batches >= 200 then
     raise exception 'ledger_full' using errcode = 'P0001';
   end if;
 
@@ -283,7 +294,7 @@ grant execute on function public.import_portfolio_transactions(uuid, text, jsonb
 create or replace function public.portfolio_transaction_summary(p_portfolio_id uuid)
 returns table (year integer, kind text, events bigint, amount numeric,
                first_on date, last_on date)
-language sql stable security invoker set search_path = public, pg_temp as $$
+language sql stable security invoker set search_path = '' as $$
   select
     extract(year from t.occurred_on)::integer,
     t.kind,
