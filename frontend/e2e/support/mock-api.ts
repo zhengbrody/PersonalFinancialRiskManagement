@@ -165,7 +165,7 @@ const INSIGHTS = {
       missing_data: [],
       suggested_next_analysis: {
         label: "Review concentration in the Risk Report",
-        href: "/risk",
+        href: "/analyze?view=drivers",
       },
     },
   ],

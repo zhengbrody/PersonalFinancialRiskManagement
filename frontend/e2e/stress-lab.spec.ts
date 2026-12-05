@@ -1,5 +1,5 @@
 /**
- * Stress Lab on /quant, end to end against a mocked backend.
+ * Stress Lab in the Analyze Stress Test stage, end to end against a mocked backend.
  *
  * The response fixture is a REAL engine run (live market data, a levered book
  * with two option legs) captured to e2e/fixtures/factor-stress.json — so the
@@ -37,10 +37,11 @@ test.describe("stress lab", () => {
   });
 
   test("runs on open, and selecting a scenario changes the detail", async ({ page }) => {
-    await page.goto("/quant");
+    await page.goto("/analyze?view=stress");
+    await page.getByRole("button", { name: /Factor stress lab/ }).click();
     const lab = page.getByTestId("stress-lab");
     await expect(lab).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Stress Lab" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("button", { name: /Factor stress lab/ })).toHaveAttribute("aria-pressed", "true");
 
     const detail = page.getByTestId("stress-scenario-detail");
     await expect(detail).toContainText("Equity crash");
@@ -54,7 +55,8 @@ test.describe("stress lab", () => {
   });
 
   test("regime, horizon and a custom scenario are interactive", async ({ page }) => {
-    await page.goto("/quant");
+    await page.goto("/analyze?view=stress");
+    await page.getByRole("button", { name: /Factor stress lab/ }).click();
     await expect(page.getByTestId("stress-lab")).toBeVisible();
 
     await page.getByRole("button", { name: "Calm", exact: true }).click();
@@ -79,14 +81,16 @@ test.describe("stress lab", () => {
   });
 
   test("selecting a holding shows where its loadings come from", async ({ page }) => {
-    await page.goto("/quant");
+    await page.goto("/analyze?view=stress");
+    await page.getByRole("button", { name: /Factor stress lab/ }).click();
     await page.getByRole("button", { name: "Inspect NVDA" }).click();
     await expect(page.getByTestId("stress-holding-detail")).toContainText("NVDA");
     await expect(page.getByTestId("stress-holding-detail")).toContainText(/weeks of returns/);
   });
 
   test("no horizontal overflow, and a full-page capture", async ({ page }, info) => {
-    await page.goto("/quant");
+    await page.goto("/analyze?view=stress");
+    await page.getByRole("button", { name: /Factor stress lab/ }).click();
     await expect(page.getByTestId("stress-lab")).toBeVisible();
     await page.getByRole("button", { name: /COVID-19 crash/ }).click();
     await page.waitForTimeout(400);

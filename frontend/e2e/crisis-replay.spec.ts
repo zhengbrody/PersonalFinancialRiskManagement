@@ -1,5 +1,5 @@
 /**
- * Crisis replay and Model accuracy tabs on /quant. Fixtures are REAL outputs:
+ * Crisis replay and Model accuracy in the Analyze Stress Test stage. Fixtures are REAL outputs:
  * a replay of a real book on live market data, and the committed validation
  * report.
  */
@@ -30,8 +30,8 @@ test.describe("crisis replay and model accuracy", () => {
   });
 
   test("replay: select an episode, see labelled holdings and peak stress", async ({ page }, info) => {
-    await page.goto("/quant");
-    await page.getByRole("tab", { name: "Crisis replay" }).click();
+    await page.goto("/analyze?view=stress");
+    await page.getByRole("button", { name: /Crisis replay by holding/ }).click();
     await expect(page.getByTestId("crisis-replay")).toBeVisible();
     const detail = page.getByTestId("crisis-replay-detail");
     await expect(detail).toContainText("COVID-19 crash");
@@ -62,8 +62,8 @@ test.describe("crisis replay and model accuracy", () => {
   });
 
   test("model accuracy: headline, baselines, hash check and filters", async ({ page }, info) => {
-    await page.goto("/quant");
-    await page.getByRole("tab", { name: "Model accuracy" }).click();
+    await page.goto("/analyze?view=stress");
+    await page.getByRole("button", { name: /How accurate the stress model has been/ }).click();
     const panel = page.getByTestId("stress-validation");
     await expect(panel).toBeVisible();
     await expect(page.getByTestId("validation-models")).toContainText("Assume beta = 1");
@@ -93,8 +93,8 @@ test.describe("crisis replay and model accuracy", () => {
       replayCalls += 1;
       return r.fulfill(ok(replay));
     });
-    await page.goto("/quant");
-    await page.getByRole("tab", { name: "Model accuracy" }).click();
+    await page.goto("/analyze?view=stress");
+    await page.getByRole("button", { name: /How accurate the stress model has been/ }).click();
     await expect(page.getByTestId("stress-validation")).toBeVisible();
     expect(replayCalls).toBe(0);
   });

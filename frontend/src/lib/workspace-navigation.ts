@@ -15,7 +15,7 @@ export function isWorkspaceRoute(pathname: string, href: string): boolean {
   }
   if (
     href === "/analyze" &&
-    ["/score", "/risk", "/scenarios"].includes(pathname)
+    pathname === "/score"
   )
     return true;
   return pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));

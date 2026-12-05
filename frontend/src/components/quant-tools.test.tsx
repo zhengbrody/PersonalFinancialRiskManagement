@@ -1,28 +1,18 @@
 /**
- * `/quant` Backtest page state-machine.
+ * The backtest and attribution tools, driven through their real data hooks.
+ * (These ran under the old `/quant` page; the tools now live in Analyze.)
  *
- * Branches asserted:
- *   1. controls render (strategy / period / rebalance + Run button).
- *   2. running a backtest renders the friendly KPI cards + the equity
- *      curve container from a mocked response.
- *   3. a no_active_portfolio error shows the friendly "Create a
- *      portfolio first" CTA (no raw error code).
- *
- * Auth + navigation are mocked the same way as /copilot.
- *
- * recharts is mocked: its ResponsiveContainer needs a sized parent that
- * jsdom never provides, so we stub the wrapper to a plain element that
- * echoes the point count. Tests assert on data/labels, not SVG pixels.
+ * recharts is mocked: its ResponsiveContainer needs a sized parent that jsdom
+ * never provides, so the wrapper is a plain element that echoes the point
+ * count. Tests assert on data and labels, not SVG pixels.
  */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQuery } from "@/test-utils";
 
-const replaceMock = vi.fn();
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: replaceMock, push: vi.fn() }),
+vi.mock("@/lib/portfolio-context", () => ({
+  usePortfolioContext: () => ({ activePortfolioId: "p-1" }),
 }));
 
 const useAuthMock = vi.fn();
@@ -48,21 +38,12 @@ vi.mock("@/components/ui/chart-line", () => ({
   ),
 }));
 
-// The Stress Lab is the default tab and has its own test file; here it is a
-// stub so these tests stay about the backtest state machine.
-vi.mock("@/components/factor-stress-lab", () => ({
-  FactorStressLab: () => <div data-testid="stress-lab-stub" />,
-}));
+import { BacktestPanel } from "./backtest-panel";
+import { QuantAttribution } from "./quant-attribution";
 
-import QuantPage from "./page";
-
-/** Render the page and switch from the default Stress Lab tab to Backtest. */
-async function renderOnBacktest() {
+function renderBacktest() {
   const user = userEvent.setup();
-  renderWithQuery(<QuantPage />);
-  if (screen.queryByRole("tab", { name: "Backtest" })) {
-    await user.click(screen.getByRole("tab", { name: "Backtest" }));
-  }
+  renderWithQuery(<BacktestPanel />);
   return user;
 }
 
@@ -139,21 +120,10 @@ afterEach(() => {
 });
 
 describe("QuantPage", () => {
-  it("opens on the Stress Lab", () => {
-    routeFetch({ body: { data: {}, error: null, meta: { request_id: "r" } } });
-    renderWithQuery(<QuantPage />);
-    expect(screen.getByRole("tab", { name: "Stress Lab" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByTestId("stress-lab-stub")).toBeInTheDocument();
-  });
-
   it("renders the controls and the run button", async () => {
     routeFetch({ body: { data: {}, error: null, meta: { request_id: "r" } } });
-    await renderOnBacktest();
+    renderBacktest();
 
-    expect(
-      screen.getByRole("heading", { name: /quant lab/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /backtest/i })).toBeInTheDocument();
     expect(
       screen.getByRole("combobox", { name: /strategy/i }),
     ).toBeInTheDocument();
@@ -170,7 +140,7 @@ describe("QuantPage", () => {
 
   it("renders KPIs and the equity curve after running a backtest", async () => {
     routeFetch({ body: successBody });
-    const user = await renderOnBacktest();
+    const user = renderBacktest();
 
     await user.click(screen.getByRole("button", { name: /run backtest/i }));
 
@@ -209,7 +179,7 @@ describe("QuantPage", () => {
       status: 422,
     });
 
-    const user = await renderOnBacktest();
+    const user = renderBacktest();
 
     await user.click(screen.getByRole("button", { name: /run backtest/i }));
 
@@ -222,7 +192,7 @@ describe("QuantPage", () => {
     expect(screen.queryByText(/no_active_portfolio/i)).not.toBeInTheDocument();
   });
 
-  it("Attribution tab runs + renders KPIs", async () => {
+  it("attribution runs on request and renders KPIs", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.includes("/quant/attribution")) {
@@ -250,46 +220,12 @@ describe("QuantPage", () => {
       return envelope({ data: {}, error: null, meta: { request_id: "r" } });
     });
 
-    const user = await renderOnBacktest();
-    await user.click(screen.getByRole("tab", { name: /attribution/i }));
+    const user = userEvent.setup();
+    renderWithQuery(<QuantAttribution />);
     await user.click(screen.getByRole("button", { name: /run attribution/i }));
 
     expect(await screen.findByText("Information ratio")).toBeInTheDocument();
     expect(screen.getByText("0.60")).toBeInTheDocument(); // IR
     expect(screen.getByText(/brinson decomposition/i)).toBeInTheDocument();
-  });
-
-  it("Regime tab renders the current regime + transition matrix", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
-      const url = typeof input === "string" ? input : input.toString();
-      if (url.includes("/macro/regime_detail")) {
-        return envelope({
-          data: {
-            current_regime: "Bull",
-            confidence: 0.8,
-            regime_since_date: "2026-01-02",
-            vix_regime: "Calm",
-            trend_regime: "Up",
-            vol_regime: "Low",
-            history: [
-              { date: "2026-01-01", regime: "Bull" },
-              { date: "2026-01-02", regime: "Bull" },
-              { date: "2026-01-03", regime: "Bear" },
-            ],
-          },
-          error: null,
-          meta: { request_id: "r-reg" },
-        });
-      }
-      return envelope({ data: {}, error: null, meta: { request_id: "r" } });
-    });
-
-    const user = await renderOnBacktest();
-    await user.click(screen.getByRole("tab", { name: /regime/i }));
-
-    // "Bull" shows in the hero + the matrix; just assert it appeared.
-    expect((await screen.findAllByText("Bull")).length).toBeGreaterThan(0);
-    expect(screen.getByText(/regime transitions/i)).toBeInTheDocument();
-    expect(screen.getByText(/current regime/i)).toBeInTheDocument();
   });
 });

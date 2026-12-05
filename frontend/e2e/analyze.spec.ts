@@ -116,4 +116,16 @@ test.describe("analyze workspace", () => {
     );
     expect(overflow).toBeLessThanOrEqual(1);
   });
+
+  for (const [from, view, landmark] of [
+    ["/risk", "drivers", "See what is driving risk"],
+    ["/scenarios", "stress", "What-if lab"],
+    ["/quant", "stress", "Deeper stress tools"],
+  ] as const) {
+    test(`the retired ${from} page lands on the ${view} stage`, async ({ page }) => {
+      await page.goto(from);
+      await expect(page).toHaveURL(new RegExp(`/analyze\\?view=${view}$`));
+      await expect(page.getByText(landmark).first()).toBeVisible();
+    });
+  }
 });
