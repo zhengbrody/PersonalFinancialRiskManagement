@@ -8,6 +8,8 @@
 
 const AUTH_REDIRECT_KEY = "mm:auth:next";
 
+// /quant, /risk and /scenarios now redirect into /analyze. They stay listed on
+// purpose: a destination stored before the change must still be honoured.
 const ALLOWED_AUTH_REDIRECT_PATHS = new Set([
   "/",
   "/admin",

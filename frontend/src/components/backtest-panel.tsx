@@ -2,8 +2,7 @@
 
 /**
  * Backtest — how the current portfolio would have behaved over a past period
- * under a chosen weighting rule. Shared by the Analyze History stage and the
- * legacy /quant page.
+ * under a chosen weighting rule. Lives in the Analyze History stage.
  *
  * Runs only on an explicit click (a real backtest replays years of prices), and
  * a result is cleared when the active portfolio changes: it belongs to the

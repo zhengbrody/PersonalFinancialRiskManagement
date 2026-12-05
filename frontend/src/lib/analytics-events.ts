@@ -30,7 +30,6 @@ export const ANALYTICS_EVENTS = {
   signup_oauth_started: "signup_oauth_started",
   research_started: "research_started",
   copilot_handoff_clicked: "copilot_handoff_clicked",
-  quant_tab_changed: "quant_tab_changed",
   risk_tab_changed: "risk_tab_changed",
   scenario_shock_selected: "scenario_shock_selected",
   action_simulated: "action_simulated",

@@ -39,6 +39,8 @@ vi.mock("@/lib/use-run-once-per-user", async (importOriginal) => ({
 
 const recordMutate = vi.fn();
 const historicalMutate = vi.fn();
+const reportReset = vi.fn();
+const reportMutate = vi.fn();
 const sweepMutate = vi.fn();
 const sweepReset = vi.fn();
 const frontierMutate = vi.fn();
@@ -77,8 +79,8 @@ vi.mock("@/lib/queries", async (importOriginal) => ({
     isPending: false,
     isError: reportError.on,
     error: new Error("x"),
-    reset: vi.fn(),
-    mutate: vi.fn(),
+    reset: reportReset,
+    mutate: reportMutate,
   }),
   useScenarios: () => ({
     data: sweepState.data,
@@ -271,6 +273,24 @@ describe("AnalyzeWorkspace", () => {
     // One contract from the default-flagged book; the stock row is not one.
     expect(contracts).toHaveLength(1);
     expect(contracts[0]).toMatchObject({ underlying: "AAPL", strike: 200 });
+  });
+
+  it("lets the report be re-run, and retried after a failure, without reloading", async () => {
+    searchState.view = "drivers";
+    reportState.data = { any: "report" };
+    const ok = render(<AnalyzeWorkspace />);
+    await userEvent.click(screen.getByRole("button", { name: "Re-run risk report" }));
+    expect(reportReset).toHaveBeenCalledTimes(1);
+    expect(reportMutate).toHaveBeenCalledTimes(1);
+    ok.unmount();
+
+    reportState.data = undefined;
+    reportError.on = true;
+    render(<AnalyzeWorkspace />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Try the risk report again" }),
+    );
+    expect(reportMutate).toHaveBeenCalledTimes(2);
   });
 
   it("still shows the options section when the report could not run", () => {

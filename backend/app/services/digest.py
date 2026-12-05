@@ -396,7 +396,7 @@ def build_digest(
   <table role="presentation" cellspacing="0" cellpadding="0" style="margin:18px 0;">
     <tr>
       <td style="border-radius:8px;background:{_INK};">
-        <a href="{site}/risk" style="display:inline-block;padding:11px 18px;color:#fff;
+        <a href="{site}/analyze?view=drivers" style="display:inline-block;padding:11px 18px;color:#fff;
            text-decoration:none;font-size:14px;font-weight:600;">Open Risk Desk →</a></td>
       <td style="width:10px;"></td>
       <td style="border-radius:8px;border:1px solid #C9D2DB;">

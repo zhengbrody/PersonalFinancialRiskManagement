@@ -119,7 +119,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("QuantPage", () => {
+describe("backtest and attribution", () => {
   it("renders the controls and the run button", async () => {
     routeFetch({ body: { data: {}, error: null, meta: { request_id: "r" } } });
     renderBacktest();
