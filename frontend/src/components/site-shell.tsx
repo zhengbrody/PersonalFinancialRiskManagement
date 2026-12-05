@@ -38,7 +38,7 @@ const RESEARCH_ITEMS: NavItem[] = [
 /** Secondary account actions. Holdings is a first-class workspace destination. */
 function accountLinks(isOwner: boolean): NavItem[] {
   return [
-    { href: "/quant", label: "Backtest" },
+    { href: "/analyze?view=history", label: "Backtest" },
     { href: "/settings", label: "Settings" },
     // Pricing / billing is hidden during the free beta (Stripe stays in code).
     ...(isBillingEnabled()

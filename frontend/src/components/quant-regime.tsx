@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Regime-analysis tab for /quant. Reuses the existing public
+ * Regime transitions for the Markets page. Reuses the existing public
  * /macro/regime_detail data (no new endpoint) and adds a client-computed
  * regime transition matrix from the ~1y history — "once you're in regime X,
  * where do you tend to go next?".
@@ -17,63 +17,10 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRegimeDetail, type RegimeDetail } from "@/lib/queries";
-import { cn } from "@/lib/utils";
-
-function regimeTone(regime: string | null | undefined): string {
-  const r = (regime ?? "").toLowerCase();
-  if (r.includes("bull")) return "text-emerald-600 dark:text-emerald-400";
-  if (r.includes("bear")) return "text-red-600 dark:text-red-400";
-  if (r.includes("trans")) return "text-amber-600 dark:text-amber-400";
-  return "text-muted-foreground";
-}
-
-export function QuantRegime() {
-  const q = useRegimeDetail();
-  const d = q.data;
-
-  return (
-    <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        The market&apos;s statistical regime — bull, bear, or transition — from a
-        composite of trend, volatility, and VIX, with how regimes have shifted
-        over the past year.
-      </p>
-
-      {q.isLoading && <Skeleton className="h-40" />}
-      {q.isError && <RegimeUnavailable />}
-      {d && (
-        <>
-          <Card>
-            <CardContent className="flex flex-wrap items-center justify-between gap-4 py-5">
-              <div>
-                <p className="text-xs uppercase tracking-widest text-muted-foreground">
-                  Current regime
-                </p>
-                <p className={cn("text-3xl font-semibold", regimeTone(d.current_regime))}>
-                  {d.current_regime ?? "Unknown"}
-                </p>
-                {d.regime_since_date && (
-                  <p className="text-xs text-muted-foreground">since {d.regime_since_date}</p>
-                )}
-              </div>
-              <div className="grid grid-cols-3 gap-3 text-sm">
-                <SubSignal label="Trend" value={d.trend_regime} />
-                <SubSignal label="Volatility" value={d.vol_regime} />
-                <SubSignal label="VIX" value={d.vix_regime} />
-              </div>
-            </CardContent>
-          </Card>
-
-          <TransitionMatrix history={d.history} />
-        </>
-      )}
-    </div>
-  );
-}
 
 /**
- * Only the transition matrix, for pages that already show the current regime
- * (Markets shows it through MarketSeason, which reads the same query).
+ * The transition matrix only: Markets already shows the current regime through
+ * MarketSeason, which reads the same query.
  */
 export function RegimeTransitions() {
   const q = useRegimeDetail();
@@ -90,15 +37,6 @@ function RegimeUnavailable() {
         than an estimate.
       </CardContent>
     </Card>
-  );
-}
-
-function SubSignal({ label, value }: { label: string; value: string | null }) {
-  return (
-    <div className="rounded-md border border-border bg-muted/20 p-2 text-center">
-      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</div>
-      <div className={cn("text-sm font-medium", regimeTone(value))}>{value ?? "—"}</div>
-    </div>
   );
 }
 

@@ -422,6 +422,20 @@ function DriversStage({ onFirstLoad }: { onFirstLoad: () => void }) {
   if (!report.isError && !report.data) return <ResultSkeleton />;
   return (
     <div className="space-y-6">
+      {/* The stage stays mounted, so without this a failed or outdated report
+          could only be refreshed by reloading the page. */}
+      <div className="flex justify-end">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            report.reset();
+            report.mutate(undefined);
+          }}
+        >
+          {report.isError ? "Try the risk report again" : "Re-run risk report"}
+        </Button>
+      </div>
       {report.isError ? (
         <RiskErrorPanel error={report.error as Error} />
       ) : (

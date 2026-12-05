@@ -10,7 +10,7 @@ const state: { data: unknown; isLoading: boolean; isError: boolean } = {
 };
 vi.mock("@/lib/queries", () => ({ useRegimeDetail: () => state }));
 
-import { QuantRegime, RegimeTransitions } from "./quant-regime";
+import { RegimeTransitions } from "./quant-regime";
 
 const DETAIL = {
   current_regime: "Bull",
@@ -33,10 +33,10 @@ describe("RegimeTransitions", () => {
     expect(screen.getAllByText("50%")).toHaveLength(2);
   });
 
-  it.each([QuantRegime, RegimeTransitions])("states a failed load", (Component) => {
+  it("states a failed load", () => {
     state.data = undefined;
     state.isError = true;
-    render(<Component />);
+    render(<RegimeTransitions />);
     expect(screen.getByText(/could not be loaded right now/)).toBeInTheDocument();
   });
 });

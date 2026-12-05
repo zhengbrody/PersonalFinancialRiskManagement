@@ -2,8 +2,8 @@
 
 /**
  * Shared renderer for the active-portfolio risk report
- * (POST /api/v1/risk/report_from_active). Used by both the global `/risk`
- * page and `/portfolios/[id]/risk` so the report UI lives in one place.
+ * (POST /api/v1/risk/report_from_active). Used by both the Analyze
+ * Drivers stage and `/portfolios/[id]/risk` so the report UI lives in one place.
  *
  * Sections: VaR/CVaR KPI tiles · factor betas · component VaR · stress test ·
  * macro betas · liquidity.

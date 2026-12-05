@@ -180,7 +180,7 @@ describe("insights strip", () => {
     confidence: "high",
     as_of: "2026-07-14T00:00:00Z",
     missing_data: [],
-    suggested_next_analysis: { label: "Review concentration in the Risk Report", href: "/risk" },
+    suggested_next_analysis: { label: "Review concentration in the Risk Report", href: "/analyze?view=drivers" },
   };
 
   function stubStorage() {
@@ -217,7 +217,7 @@ describe("insights strip", () => {
     expect(screen.getByText(/42\.0% of your book/)).toBeInTheDocument();
     expect(screen.getByText(/Review concentration in the Risk Report/)).toBeInTheDocument();
     const link = screen.getByRole("link");
-    expect(link.getAttribute("href")).toBe("/risk");
+    expect(link.getAttribute("href")).toBe("/analyze?view=drivers");
   });
 
   it("dismissal persists the STABLE id to localStorage", () => {

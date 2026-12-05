@@ -88,9 +88,10 @@ internet → Cloudflare → Caddy :80/443 ─┬─► /          → Next.js   
 ## 3. Frontend Application Development — Next.js
 
 ### UI (primary) — Next.js 15 + TypeScript
-- App Router with standalone output; **40 route segments** (`page.tsx` files).
+- App Router with standalone output; **37 route segments** (`page.tsx` files).
   Authed cockpit: **`/analyze`** (the primary signed-in surface — a five-stage
-  URL-addressable workspace), plus `/score`, `/risk`, `/scenarios`, `/quant`,
+  URL-addressable workspace that also holds the former `/risk`, `/scenarios`
+  and `/quant` tools; those URLs redirect to it), plus `/score`,
   `/research`, `/markets`, `/copilot`, `/institutions`, `/portfolios`,
   `/settings`, `/admin`. Public/SEO: `/`, `/product`, `/learn/*`,
   `/resources`, `/risk-today`, `/methodology/health-score`,
