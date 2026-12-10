@@ -65,6 +65,7 @@ from ...schemas.risk import (
     ReasonCodeOut,
     ReportFromActiveRequest,
     RiskFitOut,
+    RiskOutlookOut,
     RiskReportOut,
     RollingVolatilityOut,
     RollingVolPoint,
@@ -936,6 +937,16 @@ def score_from_active_endpoint(
 
     response = _with_risk_profile(response, source=resolved_profile.source)
     response = _with_financing_context(response, financing)
+    response = response.model_copy(
+        update={
+            "risk_outlook": _risk_outlook_out(
+                response,
+                holdings=holdings,
+                priced={p.ticker.upper() for p in positions_input},
+                option_value=option_market_value or 0.0,
+            )
+        }
+    )
 
     # Record a daily snapshot (deduped, fail-soft) AFTER the final score is known,
     # so day-over-day deltas + the "what changed" engine compare against the score
@@ -1337,6 +1348,41 @@ def _financing_resilience_out(
         return FinancingResilienceOut.model_validate(result.as_dict())
     except Exception:  # pragma: no cover - defensive
         _log.warning("financing_resilience.failed", exc_info=True)
+        return None
+
+
+def _risk_outlook_out(
+    response: ScoreResponse, *, holdings: dict, priced: set[str], option_value: float
+) -> RiskOutlookOut | None:
+    """Outlook block for a finished score; ``None`` rather than a failed score.
+
+    ``option_value`` is the signed option value already inside the account
+    totals; it comes back out because the score's volatility excludes options.
+    """
+    from ...services import margin
+    from ...services.risk_outlook import build_risk_outlook
+
+    try:
+        m = response.metrics
+        return build_risk_outlook(
+            annual_volatility=m.annual_volatility,
+            leverage=m.leverage,
+            observations=m.observations,
+            data_supported=bool(
+                response.data_confidence and response.data_confidence.directional_allowed
+            ),
+            history_complete=not m.dropped_tickers
+            and not margin.has_unpriced_holding(holdings, priced),
+            securities=m.total_value - m.cash_balance - option_value,
+            cash=m.cash_balance,
+            margin_loan=m.margin_loan,
+            has_options=_option_holding_count(holdings) > 0,
+            margin_unavailable=margin.margin_unavailable_reason(
+                holdings, priced=priced, margin_loan=m.margin_loan
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001 - never sink the score
+        _log.warning("risk_outlook.failed err=%s", type(exc).__name__)
         return None
 
 
@@ -2370,7 +2416,7 @@ def compute_active_report(
     # extras the endpoint derived; fail-soft so a cockpit hiccup never sinks
     # the report. ──
     try:
-        from ...services import risk_dimensions, snapshots
+        from ...services import margin, risk_dimensions, snapshots
 
         net_equity = _finite_float((account_metrics or {}).get("net_equity"))
         total_value = _finite_float((account_metrics or {}).get("total_value"))
@@ -2437,6 +2483,13 @@ def compute_active_report(
                     net_equity=net_equity,
                     gross_assets=total_value,
                     margin_loan=margin_loan,
+                    cash_balance=cash_balance,
+                    margin_estimable=margin.margin_unavailable_reason(
+                        holdings,
+                        priced={tk.upper() for tk in market_values},
+                        margin_loan=margin_loan,
+                    )
+                    is None,
                 ),
             }
         )

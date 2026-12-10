@@ -637,6 +637,225 @@ def test_option_holding_penalizes_score_and_surfaces_impact(
     assert data["overall_score"] == max(0, opt["base_score"] - opt["penalty"])
 
 
+def test_risk_outlook_is_on_levered_net_equity(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital
+):
+    """Borrowing half the book's value halves net equity, so the same market
+    move is twice the percentage but exactly the same dollars. Applying
+    leverage twice, or dollars on gross assets, breaks one of the two."""
+    holdings = {"SPY": {"shares": 100, "avg_cost": 90.0}}
+    history = _make_history(["SPY"])
+    market_value = 100 * float(history["SPY"].iloc[-1])
+    token = mint_token(sub="outlook")
+
+    fake_active_portfolio.set(holdings)
+    fake_price_history.set(history)
+
+    def outlook():
+        resp = test_client.post(
+            "/api/v1/risk/score_from_active",
+            json={},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code == 200, resp.json()
+        return resp.json()["data"]["risk_outlook"]
+
+    plain = outlook()
+    fake_capital["margin_loan"] = market_value / 2
+    levered = outlook()
+
+    assert [s["horizon_days"] for s in plain["swings"]] == [1, 5, 21]
+    assert plain["margin"]["status"] == "none"
+    assert plain["basis_value"] == pytest.approx(market_value, abs=0.01)
+    assert levered["basis_value"] == pytest.approx(market_value / 2, abs=0.01)
+    for a, b in zip(plain["swings"], levered["swings"]):
+        assert b["typical_pct"] == pytest.approx(2 * a["typical_pct"], rel=1e-4)
+        assert b["typical_usd"] == pytest.approx(a["typical_usd"], rel=1e-4)
+    # Loan is 50% of holdings: they can fall 1 - 0.5/0.75 = one third.
+    assert levered["margin"]["decline_to_call_pct"] == pytest.approx(1 / 3, abs=1e-4)
+    assert levered["margin"]["status"] == "comfortable"
+
+
+def test_risk_outlook_counts_cash_once(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital
+):
+    holdings = {"SPY": {"shares": 100, "avg_cost": 90.0}}
+    history = _make_history(["SPY"])
+    market_value = 100 * float(history["SPY"].iloc[-1])
+    fake_active_portfolio.set(holdings)
+    fake_price_history.set(history)
+    fake_capital["cash_balance"] = 0.2 * market_value
+    fake_capital["margin_loan"] = 0.5 * market_value
+    resp = test_client.post(
+        "/api/v1/risk/score_from_active",
+        json={},
+        headers={"Authorization": f"Bearer {mint_token(sub='outlook-cash')}"},
+    )
+    outlook = resp.json()["data"]["risk_outlook"]
+    assert outlook["basis_value"] == pytest.approx(0.7 * market_value, abs=0.02)
+    # 1 - (0.5 - 0.2) / 0.75 = 0.6
+    assert outlook["margin"]["decline_to_call_pct"] == pytest.approx(0.6, abs=1e-4)
+
+
+def test_risk_outlook_excludes_option_value_and_declines_margin_estimate(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital, monkeypatch
+):
+    _arm_short_call_option_book(monkeypatch, fake_active_portfolio, fake_price_history)
+    resp = test_client.post(
+        "/api/v1/risk/score_from_active",
+        json={},
+        headers={"Authorization": f"Bearer {mint_token()}"},
+    )
+    data = resp.json()["data"]
+    outlook = data["risk_outlook"]
+    # The short call is worth -$1,000 inside net equity; the basis adds it back.
+    assert outlook["basis_value"] == pytest.approx(data["metrics"]["net_equity"] + 1000.0)
+    assert outlook["excludes_options"] is True
+    assert outlook["margin"]["unavailable_reason"] == "options"
+
+
+def _outlook(test_client, token):
+    resp = test_client.post(
+        "/api/v1/risk/score_from_active",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200, resp.json()
+    return resp.json()["data"]["risk_outlook"]
+
+
+def test_risk_outlook_dollars_use_the_current_price(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital
+):
+    """A 10% fall since the close leaves 10% fewer dollars at risk, not the
+    deeper cut that closing leverage on shrunken equity would show."""
+    history = _make_history(["SPY"])
+    close = float(history["SPY"].iloc[-1])
+    fake_active_portfolio.set({"SPY": {"shares": 100}})
+    fake_price_history.set(history)
+    fake_capital["margin_loan"] = 65 * close
+    token = mint_token(sub="outlook-intraday")
+    at_close = _outlook(test_client, token)
+    fake_price_history.set_current_prices({"SPY": 0.9 * close})
+    now = _outlook(test_client, token)
+    assert now["basis_value"] == pytest.approx(25 * close, abs=0.02)
+    assert now["swings"][0]["typical_usd"] == pytest.approx(
+        0.9 * at_close["swings"][0]["typical_usd"], rel=1e-4
+    )
+
+
+def test_risk_outlook_refuses_unpriced_holdings(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital
+):
+    fake_active_portfolio.set({"SPY": {"shares": 100}, "NOPRICE": {"shares": 5}})
+    fake_price_history.set(_make_history(["SPY"]))
+    fake_capital["margin_loan"] = 1000.0
+    outlook = _outlook(test_client, mint_token(sub="outlook-gap"))
+    assert outlook["swings"] == []
+    assert outlook["swings_unavailable_reason"] == "missing_history"
+    assert outlook["margin"]["unavailable_reason"] == "unpriced_holdings"
+
+
+def test_risk_outlook_refuses_a_margin_estimate_on_crypto(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital
+):
+    fake_active_portfolio.set(
+        {
+            "SPY": {"shares": 100},
+            "BTC-USD": {"shares": 1, "asset_type": "crypto", "margin_eligible": False},
+        }
+    )
+    fake_price_history.set(_make_history(["BTC-USD", "SPY"]))
+    fake_capital["margin_loan"] = 1000.0
+    outlook = _outlook(test_client, mint_token(sub="outlook-crypto"))
+    assert outlook["margin"]["unavailable_reason"] == "not_marginable"
+    assert len(outlook["swings"]) == 3
+
+
+def test_risk_outlook_ignores_a_zero_share_row(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital
+):
+    fake_active_portfolio.set({"SPY": {"shares": 100}, "NOPRICE": {"shares": 0}})
+    fake_price_history.set(_make_history(["SPY"]))
+    fake_capital["margin_loan"] = 1000.0
+    resp = test_client.post(
+        "/api/v1/risk/score_from_active",
+        json={},
+        headers={"Authorization": f"Bearer {mint_token(sub='outlook-zero')}"},
+    )
+    assert len(resp.json()["data"]["risk_outlook"]["swings"]) == 3
+
+
+def test_risk_outlook_withheld_when_a_holding_has_too_little_history(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital
+):
+    """NEWCO is priced, so the distance to a call stands, but the score's
+    volatility leaves it out, so a swing would not describe the account."""
+    history = _make_history(["SPY", "NEWCO"])
+    history.loc[history.index[:-35], "NEWCO"] = np.nan
+    fake_active_portfolio.set({"SPY": {"shares": 1000}, "NEWCO": {"shares": 1}})
+    fake_price_history.set(history)
+    fake_capital["margin_loan"] = 1000.0
+    outlook = _outlook(test_client, mint_token(sub="outlook-thin"))
+    assert outlook["swings_unavailable_reason"] == "missing_history"
+    assert outlook["margin"]["status"] == "comfortable"
+    assert outlook["margin"]["bad_month_decline_pct"] is None
+
+
+def test_risk_outlook_withheld_under_sixty_observations(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital
+):
+    fake_active_portfolio.set({"SPY": {"shares": 100}})
+    fake_price_history.set(_make_history(["SPY"], days=50))
+    outlook = _outlook(test_client, mint_token(sub="outlook-short"))
+    assert outlook["swings_unavailable_reason"] == "low_confidence"
+
+
+def test_risk_outlook_obeys_the_shared_confidence_gate(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital, monkeypatch
+):
+    from backend.app.api.v1 import risk
+
+    real = risk._score_data_confidence
+    monkeypatch.setattr(
+        risk,
+        "_score_data_confidence",
+        lambda *a: real(*a).model_copy(update={"directional_allowed": False}),
+    )
+    fake_active_portfolio.set({"SPY": {"shares": 100}})
+    fake_price_history.set(_make_history(["SPY"]))
+    outlook = _outlook(test_client, mint_token(sub="outlook-gate"))
+    assert outlook["swings_unavailable_reason"] == "low_confidence"
+
+
+def test_risk_outlook_failure_never_costs_the_score(
+    test_client,
+    mint_token,
+    fake_active_portfolio,
+    fake_price_history,
+    fake_capital,
+    monkeypatch,
+    caplog,
+):
+    from backend.app.services import risk_outlook
+
+    def boom(**kwargs):
+        raise RuntimeError("secret detail")
+
+    monkeypatch.setattr(risk_outlook, "build_risk_outlook", boom)
+    data = _run_score(
+        test_client,
+        mint_token(sub="outlook-fail"),
+        fake_active_portfolio,
+        fake_price_history,
+        {"SPY": {"shares": 100}},
+    )
+    assert data["overall_score"] > 0
+    assert data["risk_outlook"] is None
+    assert "risk_outlook.failed err=RuntimeError" in caplog.text
+    assert "secret detail" not in caplog.text
+
+
 def test_no_options_no_impact_block(
     test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital
 ):

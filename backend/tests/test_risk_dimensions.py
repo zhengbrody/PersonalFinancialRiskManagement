@@ -10,6 +10,8 @@ attribution live in the change-report tests.
 
 from __future__ import annotations
 
+import pytest
+
 from backend.app.schemas.risk import (
     ConcentrationOut,
     CorrelationOut,
@@ -234,6 +236,40 @@ def test_margin_call_risk_band():
         margin_loan=170_000.0,
     )
     assert losses.margin_buffer.status == "call_risk"
+
+
+def test_margin_buffer_puts_no_maintenance_requirement_on_cash():
+    losses = rd.build_losses(
+        _report(margin_loan=100_000.0),
+        var_1d_95=0.02,
+        cvar_1d_95=0.03,
+        current_drawdown=0.0,
+        net_equity=60_000.0,
+        gross_assets=160_000.0,  # 100k of holdings + 60k cash
+        margin_loan=100_000.0,
+        cash_balance=60_000.0,
+    )
+    buf = losses.margin_buffer
+    assert buf.maintenance_requirement == pytest.approx(25_000.0)  # 25% of the 100k
+    assert buf.buffer_usd == pytest.approx(35_000.0)
+    assert buf.buffer_pct == pytest.approx(0.21875)  # still a share of all assets
+    assert buf.buffer_pct_of_holdings == pytest.approx(0.35)
+    assert buf.status == "comfortable"
+
+
+def test_margin_buffer_withheld_when_it_cannot_be_estimated():
+    buf = rd.build_losses(
+        _report(),
+        var_1d_95=None,
+        cvar_1d_95=None,
+        current_drawdown=None,
+        net_equity=60_000.0,
+        gross_assets=160_000.0,
+        margin_loan=100_000.0,
+        margin_estimable=False,
+    ).margin_buffer
+    assert buf.status == "n/a"
+    assert buf.buffer_usd is None
 
 
 # ── options: measurable exposure + status ───────────────────────────────────────

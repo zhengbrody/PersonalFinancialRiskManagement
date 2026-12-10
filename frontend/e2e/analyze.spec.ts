@@ -7,6 +7,7 @@
 
 import { test, expect } from "./support/fixtures";
 import { seedSession } from "./support/auth";
+import { SCORE } from "./support/mock-api";
 
 test.describe("analyze workspace", () => {
   test.beforeEach(async ({ page }) => {
@@ -128,4 +129,59 @@ test.describe("analyze workspace", () => {
       await expect(page.getByText(landmark).first()).toBeVisible();
     });
   }
+
+  test("overview shows the risk outlook in dollars, with the margin distance", async ({ page }) => {
+    await page.route("**/api/v1/risk/score_from_active", (route) => {
+      const score = {
+        ...SCORE,
+        risk_outlook: {
+          basis_value: 100000,
+          swings: [
+            { horizon_days: 1, typical_pct: 0.01, typical_usd: 1000, bad_pct: 0.01645, bad_usd: 1645 },
+            { horizon_days: 5, typical_pct: 0.0224, typical_usd: 2236, bad_pct: 0.0368, bad_usd: 3678 },
+            { horizon_days: 21, typical_pct: 0.0458, typical_usd: 1234583, bad_pct: 0.0754, bad_usd: 12345678 },
+          ],
+          swings_unavailable_reason: null,
+          excludes_options: true,
+          margin: {
+            status: "comfortable",
+            decline_to_call_pct: 0.5556,
+            bad_month_decline_pct: 0.0503,
+            bad_month_reaches_line: false,
+          },
+          notes: ["Real markets have fatter tails, so the worst periods can be worse than this."],
+        },
+      };
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ data: score, error: null, meta: { request_id: "e2e" } }),
+      });
+    });
+
+    await page.goto("/analyze?view=overview");
+    const card = page.getByTestId("risk-outlook");
+    await expect(card.getByText("−$1,645")).toBeVisible();
+    await expect(card.getByText("−$12,345,678")).toBeVisible();
+    await expect(card.getByText(/could fall about 55.6% together/)).toBeVisible();
+    await expect(card.getByText(/would not reach that point/)).toBeVisible();
+    await expect(card.getByText(/options are not included/)).toBeVisible();
+    await expect(card.getByText(/fatter tails/)).toBeVisible();
+    // innerWidth grows with an overflowing page on mobile, so compare with the
+    // device's own width instead.
+    const rightEdge = await card.evaluate((el) =>
+      Math.max(...[el, ...el.querySelectorAll("*")].map((n) => n.getBoundingClientRect().right)),
+    );
+    expect(rightEdge).toBeLessThanOrEqual(page.viewportSize()!.width);
+    const clippedText = await card.evaluate((el) =>
+      [...el.querySelectorAll("p")].some((n) => n.scrollWidth > n.clientWidth + 1),
+    );
+    expect(clippedText).toBe(false);
+  });
+
+  test("overview still works when the backend sends no risk outlook", async ({ page }) => {
+    await page.goto("/analyze?view=overview");
+    await expect(page.getByTestId("analyze-overall-score")).toBeVisible();
+    await expect(page.getByTestId("risk-outlook")).toHaveCount(0);
+  });
 });

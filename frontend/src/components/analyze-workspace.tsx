@@ -20,6 +20,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { WorkspaceIcon } from "@/components/ui/workspace-icon";
 import { RiskSnapshot } from "@/components/risk-snapshot";
+import { RiskOutlookCard } from "@/components/risk-outlook";
 import { Tabs, tabId, tabPanelId } from "@/components/ui/tabs";
 import {
   Card,
@@ -329,6 +330,7 @@ function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
   return (
     <div className="space-y-4">
       <RiskSnapshot metrics={s.metrics} />
+      <RiskOutlookCard outlook={s.risk_outlook} />
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           {/* The headline number leads, then the band — same shape as the

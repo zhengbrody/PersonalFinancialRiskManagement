@@ -33,9 +33,7 @@ from ..schemas.risk import (
     RiskReportOut,
 )
 from . import metric_history
-
-# Reg-T style maintenance requirement (conservative; real broker reqs vary).
-_MAINTENANCE_FRACTION = 0.25
+from .margin import margin_cushion
 
 # Severity weight per status band → the attention-share normaliser.
 _SEVERITY = {"calm": 0.10, "normal": 0.35, "elevated": 0.70, "high": 1.0, "n/a": 0.0}
@@ -487,6 +485,8 @@ def build_losses(
     net_equity: Optional[float],
     gross_assets: Optional[float],
     margin_loan: Optional[float],
+    cash_balance: Optional[float] = None,
+    margin_estimable: bool = True,
 ) -> LossBreakdown:
     """Losses in BOTH % and $. 1-day VaR/CVaR are a genuine 1-day historical
     estimate from the report's price window; the report's headline ``var_95``
@@ -513,17 +513,19 @@ def build_losses(
     buf = MarginBuffer(status="n/a")
     gross = _finite(gross_assets)
     loan = _finite(margin_loan)
-    if basis is not None and gross is not None:
-        maint = _MAINTENANCE_FRACTION * gross
-        buffer_usd = basis - maint
+    if margin_estimable and basis is not None and gross is not None:
+        cushion = margin_cushion(
+            securities=gross - (_finite(cash_balance) or 0.0), net_equity=basis, margin_loan=loan
+        )
         buf = MarginBuffer(
             net_equity=basis,
             margin_loan=loan,
             gross_assets=gross,
-            maintenance_requirement=maint,
-            buffer_usd=buffer_usd,
-            buffer_pct=(buffer_usd / gross if gross > 0 else None),
-            status=_margin_status(loan, buffer_usd, gross),
+            maintenance_requirement=cushion.maintenance_requirement,
+            buffer_usd=cushion.buffer_usd,
+            buffer_pct=(cushion.buffer_usd / gross if gross > 0 else None),
+            buffer_pct_of_holdings=cushion.buffer_share,
+            status=cushion.status,
         )
 
     return LossBreakdown(
@@ -535,18 +537,3 @@ def build_losses(
         current_drawdown=cur_dd,
         margin_buffer=buf,
     )
-
-
-def _margin_status(
-    loan: Optional[float], buffer_usd: Optional[float], gross: Optional[float]
-) -> str:
-    if loan is None or loan <= 0:
-        return "none"
-    if buffer_usd is None or gross is None or gross <= 0:
-        return "n/a"
-    frac = buffer_usd / gross
-    if frac > 0.20:
-        return "comfortable"
-    if frac > 0.10:
-        return "tight"
-    return "call_risk"

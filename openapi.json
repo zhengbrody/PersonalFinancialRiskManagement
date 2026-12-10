@@ -12439,7 +12439,7 @@
         "type": "object"
       },
       "MarginBuffer": {
-        "description": "How much equity cushion sits above the maintenance-margin line.\n``maintenance_requirement`` uses a conservative 25% of gross assets (Reg-T\nstyle); a real broker requirement varies by security. ``status`` is a\ndeterministic band, not a margin call prediction.",
+        "description": "How much equity cushion sits above the maintenance-margin line.\n``maintenance_requirement`` is a generic 25% of holdings (cash carries no\nrequirement); a real broker requirement varies by security. ``status`` bands\n``buffer_pct_of_holdings`` and is not a margin call prediction. It is \"n/a\"\nwhen a flat requirement cannot describe the account (options, unpriced or\nnon-marginable holdings).",
         "properties": {
           "buffer_pct": {
             "anyOf": [
@@ -12451,6 +12451,17 @@
               }
             ],
             "title": "Buffer Pct"
+          },
+          "buffer_pct_of_holdings": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buffer Pct Of Holdings"
           },
           "buffer_usd": {
             "anyOf": [
@@ -12521,6 +12532,79 @@
           }
         },
         "title": "MarginBuffer",
+        "type": "object"
+      },
+      "MarginDistanceOut": {
+        "description": "How far holdings could fall before a margin call, on a generic 25%\nmaintenance requirement. Same estimate and bands as ``MarginBuffer``, except\nthat a bad month reaching the line replaces the band.",
+        "properties": {
+          "bad_month_decline_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bad Month Decline Pct"
+          },
+          "bad_month_reaches_line": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bad Month Reaches Line"
+          },
+          "decline_to_call_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decline To Call Pct"
+          },
+          "status": {
+            "enum": [
+              "none",
+              "covered_by_cash",
+              "comfortable",
+              "tight",
+              "call_risk",
+              "bad_month_reaches",
+              "below_line",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "options",
+                  "unpriced_holdings",
+                  "not_marginable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "MarginDistanceOut",
         "type": "object"
       },
       "MarginOut": {
@@ -18872,6 +18956,66 @@
         "title": "RiskMetricsOut",
         "type": "object"
       },
+      "RiskOutlookOut": {
+        "description": "Beginner-readable \"what could it cost me\" block (non-scoring).",
+        "properties": {
+          "basis_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis Value"
+          },
+          "excludes_options": {
+            "default": false,
+            "title": "Excludes Options",
+            "type": "boolean"
+          },
+          "margin": {
+            "$ref": "#/components/schemas/MarginDistanceOut"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "swings": {
+            "items": {
+              "$ref": "#/components/schemas/SwingOut"
+            },
+            "title": "Swings",
+            "type": "array"
+          },
+          "swings_unavailable_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "missing_history",
+                  "options",
+                  "thin_equity",
+                  "low_confidence"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swings Unavailable Reason"
+          }
+        },
+        "required": [
+          "margin"
+        ],
+        "title": "RiskOutlookOut",
+        "type": "object"
+      },
       "RiskPlanCreate": {
         "additionalProperties": false,
         "description": "Create a plan against a portfolio the caller owns (RLS enforces the\nownership on write; this only shape-checks the payload).",
@@ -21345,6 +21489,16 @@
               }
             ]
           },
+          "risk_outlook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskOutlookOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "risk_preference": {
             "title": "Risk Preference",
             "type": "integer"
@@ -22614,6 +22768,45 @@
           "next_step"
         ],
         "title": "SuggestedAction",
+        "type": "object"
+      },
+      "SwingOut": {
+        "description": "Estimated account move over one horizon, as positive magnitudes on\n``RiskOutlookOut.basis_value``. Typical = about 2 in 3 of the time, either\ndirection. Bad = a loss exceeded about 1 time in 20.",
+        "properties": {
+          "bad_pct": {
+            "title": "Bad Pct",
+            "type": "number"
+          },
+          "bad_usd": {
+            "title": "Bad Usd",
+            "type": "number"
+          },
+          "horizon_days": {
+            "enum": [
+              1,
+              5,
+              21
+            ],
+            "title": "Horizon Days",
+            "type": "integer"
+          },
+          "typical_pct": {
+            "title": "Typical Pct",
+            "type": "number"
+          },
+          "typical_usd": {
+            "title": "Typical Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "horizon_days",
+          "typical_pct",
+          "typical_usd",
+          "bad_pct",
+          "bad_usd"
+        ],
+        "title": "SwingOut",
         "type": "object"
       },
       "TailMetric": {

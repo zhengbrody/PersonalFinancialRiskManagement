@@ -24,9 +24,10 @@ import pandas as pd
 
 from libs.mindmarket_core import factor_stress as fs
 
+from .margin import MAINTENANCE_FRACTION as MAINTENANCE
+
 _log = logging.getLogger(__name__)
 
-MAINTENANCE = 0.25  # illustrative flat requirement; mirrors risk_dimensions
 LOADING_WEEKS = 156  # 3 years of weekly returns
 HISTORY_START = date(2007, 6, 1)
 SIM_SEED = 20260101
