@@ -4,9 +4,8 @@
  * What the user chose to save from their broker imports: recorded cash activity
  * by year, and the imports it came from (each deletable).
  *
- * Every figure is a plain sum of saved events, computed by the server. This
- * card makes no return or P&L claim: recorded deposits and dividends are facts
- * about the saved period, and the period may not cover the whole account.
+ * Every figure here is a plain sum of saved events, computed by the server.
+ * Gains and returns are LedgerPerformanceCard's job.
  */
 
 import { useState } from "react";
@@ -19,10 +18,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { LedgerPerformanceCard } from "@/components/ledger-performance";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   isTransactionHistoryEnabled,
   useDeleteLedgerBatch,
+  useExportLedger,
   useLedgerOverview,
   type LedgerBatch,
   type LedgerYear,
@@ -47,79 +48,99 @@ const COLUMNS: { key: CashColumn; label: string }[] = [
 
 export function SavedTransactionHistory({ portfolioId }: { portfolioId: string | null }) {
   const overview = useLedgerOverview(portfolioId);
+  const exporting = useExportLedger();
   if (!isTransactionHistoryEnabled() || !portfolioId) return null;
   // Not provisioned, or a failed read: show nothing rather than a guess.
   if (overview.isError) return null;
 
   const data = overview.data;
   return (
-    <Card data-testid="saved-transaction-history">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Recorded cash activity</CardTitle>
-        <CardDescription>
-          Totals from the transaction history you chose to save. They cover only the saved period
-          and are not a return calculation.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {overview.isLoading || !data ? (
-          <Skeleton className="h-24 w-full" />
-        ) : data.events === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No transaction history is saved for this portfolio. You can choose to save it when you
-            import a broker activity file in{" "}
-            <Link href="/portfolios" className="font-medium text-primary hover:underline">
-              Holdings
-            </Link>
-            .
-          </p>
-        ) : (
-          <>
-            <p className="font-mono text-xs text-muted-foreground">
-              {data.events.toLocaleString("en-US")} transactions · {data.first_on} → {data.last_on}
+    <>
+      {data && data.events > 0 && <LedgerPerformanceCard portfolioId={portfolioId} />}
+      <Card data-testid="saved-transaction-history">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Recorded cash activity</CardTitle>
+          <CardDescription>
+            Totals from the transaction history you chose to save. They cover only the saved period
+            and are not a return calculation.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {overview.isLoading || !data ? (
+            <Skeleton className="h-24 w-full" />
+          ) : data.events === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No transaction history is saved for this portfolio. You can choose to save it when you
+              import a broker activity file in{" "}
+              <Link href="/portfolios" className="font-medium text-primary hover:underline">
+                Holdings
+              </Link>
+              .
             </p>
-            <div className="max-w-full overflow-x-auto rounded-md border border-border">
-              <table className="w-full min-w-[640px] text-sm">
-                <thead>
-                  <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
-                    <th scope="col" className="px-3 py-2">
-                      Year
-                    </th>
-                    {COLUMNS.map((c) => (
-                      <th key={c.key} scope="col" className="px-3 py-2 text-right">
-                        {c.label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.years.map((y) => (
-                    <tr key={y.year} className="border-t border-border">
-                      <th scope="row" className="px-3 py-2 text-left font-medium">
-                        {y.year}
+          ) : (
+            <>
+              <p className="font-mono text-xs text-muted-foreground">
+                {data.events.toLocaleString("en-US")} transactions · {data.first_on} → {data.last_on}
+              </p>
+              <div className="max-w-full overflow-x-auto rounded-md border border-border">
+                <table className="w-full min-w-[640px] text-sm">
+                  <thead>
+                    <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
+                      <th scope="col" className="px-3 py-2">
+                        Year
                       </th>
                       {COLUMNS.map((c) => (
-                        <td key={c.key} className="px-3 py-2 text-right font-mono tabular-nums">
-                          {usd(y[c.key])}
-                        </td>
+                        <th key={c.key} scope="col" className="px-3 py-2 text-right">
+                          {c.label}
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Money into the account is positive and money out is negative.
-            </p>
-            <ul className="space-y-2" aria-label="Saved imports">
-              {data.batches.map((b) => (
-                <BatchRow key={b.id} batch={b} portfolioId={portfolioId} />
-              ))}
-            </ul>
+                  </thead>
+                  <tbody>
+                    {data.years.map((y) => (
+                      <tr key={y.year} className="border-t border-border">
+                        <th scope="row" className="px-3 py-2 text-left font-medium">
+                          {y.year}
+                        </th>
+                        {COLUMNS.map((c) => (
+                          <td key={c.key} className="px-3 py-2 text-right font-mono tabular-nums">
+                            {usd(y[c.key])}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Money into the account is positive and money out is negative.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={exporting.isPending}
+                  onClick={() => exporting.mutate(portfolioId)}
+                >
+                  {exporting.isPending ? "Preparing…" : "Download as CSV"}
+                </Button>
+                {exporting.isError && (
+                  <span role="alert" className="text-xs text-destructive">
+                    The download did not work. Please try again.
+                  </span>
+                )}
+              </div>
+              <ul className="space-y-2" aria-label="Saved imports">
+                {data.batches.map((b) => (
+                  <BatchRow key={b.id} batch={b} portfolioId={portfolioId} />
+                ))}
+              </ul>
           </>
         )}
       </CardContent>
     </Card>
+    </>
   );
 }
 

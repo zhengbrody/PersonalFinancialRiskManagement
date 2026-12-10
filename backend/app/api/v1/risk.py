@@ -675,6 +675,38 @@ def _account_value_metrics(
     }
 
 
+def account_net_equity(context) -> float | None:
+    """A portfolio's net equity at current prices, or None unless every holding
+    was priced: a partial total must not pass for the account's value."""
+    from ...services import market_data
+
+    holdings = context.holdings
+    tickers = _priceable_tickers(holdings)
+    try:
+        frame = market_data.get_price_history(tickers, days=30) if tickers else pd.DataFrame()
+    except Exception as exc:  # noqa: BLE001 - unpriced, not a failure
+        _log.warning("risk.account_value_failed err=%s", type(exc).__name__)
+        return None
+    for ticker in tickers:
+        shares = _finite_float((holdings[ticker] or {}).get("shares"))
+        if shares is None or shares < 0:
+            return None
+        if shares > 0 and (ticker not in frame.columns or frame[ticker].dropna().empty):
+            return None
+    option_value = _complete_option_market_value(holdings, _option_results_from_holdings(holdings))
+    if option_value is None:
+        return None
+    return _account_value_metrics(
+        holdings=holdings,
+        price_frame=frame,
+        cash_balance=context.cash_balance,
+        margin_loan=context.margin_loan,
+        contributed_capital=context.contributed_capital,
+        current_prices=_current_price_map(tickers, market_data) if tickers else {},
+        option_market_value=option_value,
+    )["net_equity"]
+
+
 def _current_price_map(tickers: list[str], market_data) -> dict[str, float]:
     """Best-effort current/last prices for account-value display.
 

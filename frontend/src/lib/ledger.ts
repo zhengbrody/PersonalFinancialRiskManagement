@@ -2,8 +2,8 @@
  * Saved transaction history (the backend "ledger", migration 0021).
  *
  * Saving is opt-in per import and gated at build time; with the gate off no
- * request here is ever made. Every figure these hooks return is a plain sum of
- * saved events computed by the server — nothing is derived in the browser.
+ * request here is ever made. Every figure these hooks return is computed by the
+ * server from saved events — nothing is derived in the browser.
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,6 +11,7 @@ import { z } from "zod";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import type { LedgerEvent } from "@/lib/broker-import";
+import { csvCell, downloadTextFile } from "@/lib/portfolio-export";
 
 /** Build-time gate. Turn on only after migration 0021 is applied. Default off. */
 export function isTransactionHistoryEnabled(): boolean {
@@ -63,6 +64,51 @@ const overviewSchema = z.looseObject({
   first_on: z.string().nullable(),
   last_on: z.string().nullable(),
 });
+
+const performanceSchema = z.looseObject({
+  realized: z.looseObject({
+    years: z.array(
+      z.looseObject({
+        year: z.number(),
+        stocks: z.number(),
+        options: z.number(),
+        total: z.number(),
+      }),
+    ),
+    excluded: z.array(z.looseObject({ name: z.string(), reason: z.string() })),
+  }),
+  account: z.looseObject({
+    available: z.boolean(),
+    reasons: z.array(z.string()),
+    mismatched: z.array(z.string()),
+    ledger_cash: z.number(),
+    saved_cash: z.number(),
+    since: z.string().nullable(),
+    net_contributions: z.number(),
+    gain: z.number().nullable(),
+    period_return: z.number().nullable(),
+    annualized_return: z.number().nullable(),
+  }),
+});
+export type LedgerPerformance = z.infer<typeof performanceSchema>;
+
+// In export order.
+const EVENT_COLUMNS = [
+  "occurred_on",
+  "kind",
+  "ticker",
+  "quantity",
+  "price",
+  "amount",
+  "option_type",
+  "strike",
+  "expiry",
+] as const;
+const eventsSchema = z.looseObject({
+  events: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))),
+});
+type SavedEvents = z.infer<typeof eventsSchema>;
+
 export type LedgerBatch = z.infer<typeof batchSchema>;
 export type LedgerYear = z.infer<typeof yearSchema>;
 export type LedgerOverview = z.infer<typeof overviewSchema>;
@@ -123,5 +169,40 @@ export function useDeleteLedgerBatch() {
     // Refetch whether it succeeded or not: after a failure the list must show
     // what is actually still saved, not what we hoped to remove.
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["ledger"] }),
+  });
+}
+
+/** Realized P&L and account return. Prices the account, so it is slower than
+ * the overview and only worth asking for when something is saved. */
+export function useLedgerPerformance(portfolioId: string) {
+  const { accessToken, user } = useAuth();
+  return useQuery<LedgerPerformance>({
+    queryKey: [...overviewKey(user?.id ?? null, portfolioId), "performance"],
+    enabled: !!accessToken,
+    retry: false,
+    queryFn: () =>
+      apiFetch<LedgerPerformance>(`${path(portfolioId)}/performance`, {
+        authToken: accessToken ?? undefined,
+        schema: performanceSchema,
+      }),
+  });
+}
+
+export function eventsToCsv(events: SavedEvents["events"]): string {
+  const rows = events.map((event) => EVENT_COLUMNS.map((column) => csvCell(event[column])));
+  return [EVENT_COLUMNS, ...rows].map((row) => row.join(",")).join("\n") + "\n";
+}
+
+/** Download every saved transaction as a CSV file. */
+export function useExportLedger() {
+  const { accessToken } = useAuth();
+  return useMutation<void, Error, string>({
+    mutationFn: async (portfolioId) => {
+      const { events } = await apiFetch<SavedEvents>(`${path(portfolioId)}/events`, {
+        authToken: accessToken ?? undefined,
+        schema: eventsSchema,
+      });
+      downloadTextFile("mindmarket-transactions.csv", "text/csv", eventsToCsv(events));
+    },
   });
 }

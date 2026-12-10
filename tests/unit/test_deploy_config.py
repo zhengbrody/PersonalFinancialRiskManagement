@@ -225,3 +225,9 @@ def test_csp_allows_the_browser_translation_widget_without_widening_scripts():
         "script-src 'self' 'unsafe-inline' https://us-assets.i.posthog.com "
         "https://static.cloudflareinsights.com"
     ), "the translate allowance must never widen script-src"
+
+
+def test_oversized_api_bodies_are_refused_at_the_proxy():
+    caddyfile = (ROOT / "Caddyfile").read_text(encoding="utf-8")
+    api = caddyfile.split("handle /api/v1/* {", 1)[1].split("reverse_proxy backend", 1)[0]
+    assert re.search(r"^\s*max_size 5MB$", api, re.MULTILINE)

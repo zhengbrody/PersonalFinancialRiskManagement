@@ -149,15 +149,7 @@ def get_active_portfolio_context(
     portfolio = _fetch_db_portfolio(access_token=access_token)
     raw_holdings = (portfolio or {}).get("holdings") or {}
     if raw_holdings:
-        holdings, margin = _normalise_portfolio_row(portfolio)
-        raw_id = portfolio.get("id")
-        return ActivePortfolioContext(
-            portfolio_id=str(raw_id) if raw_id else None,
-            holdings=holdings,
-            cash_balance=_safe_capital_value(portfolio.get("cash_balance")),
-            margin_loan=max(0.0, _safe_capital_value(margin)),
-            contributed_capital=_safe_capital_value(portfolio.get("contributed_capital")),
-        )
+        return portfolio_context(portfolio)
 
     # The owner-only fallback exists solely in the session-bound Streamlit
     # path. An explicit backend token always fails closed to an empty book.
@@ -179,6 +171,19 @@ def get_active_portfolio_context(
         cash_balance=0.0,
         margin_loan=0.0,
         contributed_capital=0.0,
+    )
+
+
+def portfolio_context(portfolio: dict) -> ActivePortfolioContext:
+    """The normalized view of one fetched ``portfolios`` row."""
+    holdings, margin = _normalise_portfolio_row(portfolio)
+    raw_id = portfolio.get("id")
+    return ActivePortfolioContext(
+        portfolio_id=str(raw_id) if raw_id else None,
+        holdings=holdings,
+        cash_balance=_safe_capital_value(portfolio.get("cash_balance")),
+        margin_loan=max(0.0, _safe_capital_value(margin)),
+        contributed_capital=_safe_capital_value(portfolio.get("contributed_capital")),
     )
 
 

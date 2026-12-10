@@ -54,6 +54,7 @@ class FakeDb:
 class _Chain:
     def __init__(self, db):
         self.db, self.verb, self.filters = db, "select", {}
+        self.window = slice(None)
 
     def select(self, _):
         return self
@@ -72,9 +73,13 @@ class _Chain:
     def limit(self, _):
         return self
 
+    def range(self, first, last):
+        self.window = slice(first, last + 1)
+        return self
+
     def execute(self):
         self.db.calls.append((self.verb, dict(self.filters)))
-        return self.db._answer(self.db.table_rows)
+        return self.db._answer(self.db.table_rows[self.window])
 
 
 @pytest.fixture
@@ -94,7 +99,13 @@ def auth(mint_token):
 
 @pytest.mark.parametrize(
     "method,path",
-    [("post", "/import"), ("get", ""), ("delete", f"/batches/{BATCH}")],
+    [
+        ("post", "/import"),
+        ("get", ""),
+        ("get", "/events"),
+        ("get", "/performance"),
+        ("delete", f"/batches/{BATCH}"),
+    ],
 )
 def test_every_endpoint_requires_a_signed_in_user(test_client, db, method, path):
     kwargs = {"json": {"source": "robinhood_activity", "events": [BUY]}} if method == "post" else {}
@@ -204,10 +215,16 @@ def test_database_refusals_map_to_fixed_responses(
 @pytest.mark.parametrize("code", ["42P01", "42883", "PGRST202", "PGRST205"])
 @pytest.mark.parametrize(
     "method,path",
-    [("post", "/import"), ("get", ""), ("delete", f"/batches/{BATCH}")],
+    [
+        ("post", "/import"),
+        ("get", ""),
+        ("get", "/events"),
+        ("get", "/performance"),
+        ("delete", f"/batches/{BATCH}"),
+    ],
 )
 def test_an_unapplied_migration_is_a_503_on_every_endpoint(
-    test_client, db, auth, code, method, path
+    test_client, db, auth, book, code, method, path
 ):
     db.fail = db_error(code, "relation does not exist")
     kwargs = {"json": {"source": "robinhood_activity", "events": [BUY]}} if method == "post" else {}
@@ -273,3 +290,155 @@ def test_delete_is_scoped_to_the_portfolio_and_404s_when_nothing_matched(test_cl
 
     db.table_rows = []  # someone else's batch looks exactly like a missing one
     assert test_client.delete(f"{URL}/batches/{BATCH}", headers=auth).status_code == 404
+
+
+def event(n, **over):
+    return {
+        "occurred_on": "2025-01-01",
+        "kind": "deposit",
+        "ticker": None,
+        "quantity": None,
+        "price": None,
+        "amount": 1.0 + n,
+        "option_type": None,
+        "strike": None,
+        "expiry": None,
+        **over,
+    }
+
+
+@pytest.mark.parametrize("count", [0, 999, 1000, 2001])
+def test_events_are_read_to_the_last_page(test_client, db, auth, count):
+    db.table_rows = [event(n) for n in range(count)]
+    body = test_client.get(URL + "/events", headers=auth).json()
+    assert [e["amount"] for e in body["data"]["events"]] == [1.0 + n for n in range(count)]
+    assert all(filters == {"portfolio_id": BOOK} for verb, filters in _selects(db))
+
+
+def _selects(db):
+    return [call for call in db.calls if call[0] == "select"]
+
+
+@pytest.fixture
+def book(monkeypatch):
+    """The caller's saved portfolio, as the portfolios table returns it."""
+    row = {
+        "id": BOOK,
+        "holdings": {"AAPL": {"shares": 10}},
+        "cash_balance": 100,
+        "margin_loan": 0,
+        "contributed_capital": 0,
+    }
+    seen = []
+
+    def get(portfolio_id, access_token=None):
+        seen.append((portfolio_id, access_token))
+        return dict(row) if row else None
+
+    monkeypatch.setattr("libs.auth.portfolios.get_portfolio", get)
+    row["seen"] = seen
+    return row
+
+
+def test_performance_prices_the_callers_own_portfolio(test_client, db, auth, book, monkeypatch):
+    db.table_rows = [
+        event(0, amount=1000),
+        event(1, kind="buy", ticker="AAPL", quantity=10, amount=-900),
+    ]
+    priced = []
+    monkeypatch.setattr(
+        "backend.app.api.v1.risk.account_net_equity",
+        lambda context: priced.append(context) or 1500.0,
+    )
+    data = test_client.get(URL + "/performance", headers=auth).json()["data"]
+    assert data["account"]["available"] is True
+    assert data["account"]["gain"] == 500.0
+    assert data["realized"] == {"years": [], "excluded": []}
+    assert priced[0].portfolio_id == BOOK
+    token = auth["Authorization"].removeprefix("Bearer ")
+    assert book["seen"] == [(BOOK, token)]
+    assert set(db.tokens) == {token}
+
+
+def test_performance_does_not_price_anything_when_nothing_is_saved(
+    test_client, db, auth, book, monkeypatch
+):
+    monkeypatch.setattr(
+        "backend.app.api.v1.risk.account_net_equity", lambda _: pytest.fail("priced for nothing")
+    )
+    data = test_client.get(URL + "/performance", headers=auth).json()["data"]
+    assert data["account"]["available"] is False
+
+
+def test_performance_of_someone_elses_portfolio_is_not_found(test_client, db, auth, monkeypatch):
+    monkeypatch.setattr("libs.auth.portfolios.get_portfolio", lambda *_, **__: None)
+    response = test_client.get(URL + "/performance", headers=auth)
+    assert response.status_code == 404
+    assert db.calls == []
+
+
+# ── the account value the return is measured against ────────────────────
+
+
+def net_equity(monkeypatch, holdings, *, prices, option_rows=(), cash=100.0, loan=40.0):
+    import pandas as pd
+
+    from backend.app.api.v1 import risk
+    from backend.app.services import market_data, options_analytics
+    from libs.auth.active_portfolio import ActivePortfolioContext
+
+    monkeypatch.setattr(market_data, "get_price_history", lambda tickers, **_: pd.DataFrame(prices))
+    monkeypatch.setattr(market_data, "get_latest_prices", lambda tickers, **_: [])
+    monkeypatch.setattr(
+        options_analytics, "analyze_contracts", lambda specs: {"results": list(option_rows)}
+    )
+    return risk.account_net_equity(ActivePortfolioContext(BOOK, holdings, cash, loan, 0.0))
+
+
+OPTION = {
+    "asset_type": "option",
+    "shares": 1,
+    "option_side": "long",
+    "option_type": "call",
+    "underlying": "AAPL",
+    "strike": 150,
+    "expiry": "2030-06-21",
+}
+
+
+def test_net_equity_counts_stock_options_cash_and_loan(monkeypatch):
+    holdings = {"AAPL": {"shares": 10}, "AAPL300621C00150000": OPTION}
+    value = net_equity(
+        monkeypatch, holdings, prices={"AAPL": [4.0, 5.0]}, option_rows=[{"market_value": 70.0}]
+    )
+    assert value == 10 * 5 + 70 + 100 - 40
+
+
+def test_a_cash_only_account_is_worth_its_cash(monkeypatch):
+    assert net_equity(monkeypatch, {}, prices={}) == 60.0
+
+
+@pytest.mark.parametrize(
+    "holdings,prices,option_rows",
+    [
+        ({"AAPL": {"shares": 10}, "ZZZ": {"shares": 1}}, {"AAPL": [5.0]}, []),
+        ({"ZZZ": {"shares": 1}}, {"ZZZ": [float("nan")]}, []),
+        ({"AAPL": {"shares": -10}}, {"AAPL": [5.0]}, []),
+        ({"O": OPTION}, {}, [{"market_value": None}]),
+    ],
+)
+def test_an_incompletely_priced_account_has_no_value(monkeypatch, holdings, prices, option_rows):
+    assert net_equity(monkeypatch, holdings, prices=prices, option_rows=option_rows) is None
+
+
+def test_an_unreachable_price_source_is_unpriced_not_an_error(monkeypatch):
+    from backend.app.api.v1 import risk
+    from backend.app.services import market_data
+    from libs.auth.active_portfolio import ActivePortfolioContext
+
+    def boom(*_, **__):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(market_data, "get_price_history", boom)
+    context = ActivePortfolioContext(BOOK, {"AAPL": {"shares": 1}}, 0.0, 0.0, 0.0)
+    assert risk.account_net_equity(context) is None

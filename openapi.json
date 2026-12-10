@@ -135,6 +135,111 @@
         "title": "AccountOut",
         "type": "object"
       },
+      "AccountReturnOut": {
+        "description": "Money-weighted account return. Every figure is null unless ``available``;\n``reasons`` then says what stands in the way.",
+        "properties": {
+          "annualized_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annualized Return"
+          },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "gain": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain"
+          },
+          "ledger_cash": {
+            "title": "Ledger Cash",
+            "type": "number"
+          },
+          "mismatched": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mismatched",
+            "type": "array"
+          },
+          "net_contributions": {
+            "title": "Net Contributions",
+            "type": "number"
+          },
+          "period_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Return"
+          },
+          "reasons": {
+            "items": {
+              "enum": [
+                "no_deposits",
+                "shares_transferred",
+                "cash_not_stated",
+                "holdings_differ",
+                "cash_differs",
+                "not_priced",
+                "no_equity",
+                "too_short",
+                "no_single_answer"
+              ],
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "saved_cash": {
+            "title": "Saved Cash",
+            "type": "number"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          }
+        },
+        "required": [
+          "available",
+          "reasons",
+          "mismatched",
+          "ledger_cash",
+          "saved_cash",
+          "since",
+          "net_contributions",
+          "gain",
+          "period_return",
+          "annualized_return"
+        ],
+        "title": "AccountReturnOut",
+        "type": "object"
+      },
       "ActionCard": {
         "properties": {
           "assumptions": {
@@ -6060,6 +6165,39 @@
         "title": "Envelope[LedgerBatchDeletedOut]",
         "type": "object"
       },
+      "Envelope_LedgerEventsOut_": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerEventsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[LedgerEventsOut]",
+        "type": "object"
+      },
       "Envelope_LedgerImportOut_": {
         "additionalProperties": true,
         "properties": {
@@ -6124,6 +6262,39 @@
           "meta"
         ],
         "title": "Envelope[LedgerOverviewOut]",
+        "type": "object"
+      },
+      "Envelope_LedgerPerformanceOut_": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LedgerPerformanceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[LedgerPerformanceOut]",
         "type": "object"
       },
       "Envelope_MLHealthOut_": {
@@ -11808,6 +11979,151 @@
         "title": "LedgerEventIn",
         "type": "object"
       },
+      "LedgerEventOut": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "expiry": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expiry"
+          },
+          "kind": {
+            "enum": [
+              "buy",
+              "sell",
+              "option_buy_to_open",
+              "option_sell_to_close",
+              "option_sell_to_open",
+              "option_buy_to_close",
+              "option_expired",
+              "option_assigned",
+              "option_exercised",
+              "dividend",
+              "interest",
+              "margin_interest",
+              "fee",
+              "deposit",
+              "withdrawal",
+              "shares_transferred_in",
+              "shares_transferred_out",
+              "split",
+              "share_grant"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred_on": {
+            "format": "date",
+            "title": "Occurred On",
+            "type": "string"
+          },
+          "option_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "call",
+                  "put"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Type"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "strike": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strike"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticker"
+          }
+        },
+        "required": [
+          "occurred_on",
+          "kind",
+          "ticker",
+          "quantity",
+          "price",
+          "amount",
+          "option_type",
+          "strike",
+          "expiry"
+        ],
+        "title": "LedgerEventOut",
+        "type": "object"
+      },
+      "LedgerEventsOut": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerEventOut"
+            },
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "title": "LedgerEventsOut",
+        "type": "object"
+      },
       "LedgerImportIn": {
         "additionalProperties": false,
         "properties": {
@@ -11922,6 +12238,22 @@
           "last_on"
         ],
         "title": "LedgerOverviewOut",
+        "type": "object"
+      },
+      "LedgerPerformanceOut": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/AccountReturnOut"
+          },
+          "realized": {
+            "$ref": "#/components/schemas/RealizedPnlOut"
+          }
+        },
+        "required": [
+          "realized",
+          "account"
+        ],
+        "title": "LedgerPerformanceOut",
         "type": "object"
       },
       "LedgerYearOut": {
@@ -16323,6 +16655,82 @@
           "model_return_pct"
         ],
         "title": "RealisedCheck",
+        "type": "object"
+      },
+      "RealizedExclusionOut": {
+        "description": "A security whose closed trades are in no total, and why.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "history_starts_mid_position",
+              "cost_unknown",
+              "quantity_unknown"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ],
+        "title": "RealizedExclusionOut",
+        "type": "object"
+      },
+      "RealizedPnlOut": {
+        "properties": {
+          "excluded": {
+            "items": {
+              "$ref": "#/components/schemas/RealizedExclusionOut"
+            },
+            "title": "Excluded",
+            "type": "array"
+          },
+          "years": {
+            "items": {
+              "$ref": "#/components/schemas/RealizedYearOut"
+            },
+            "title": "Years",
+            "type": "array"
+          }
+        },
+        "required": [
+          "years",
+          "excluded"
+        ],
+        "title": "RealizedPnlOut",
+        "type": "object"
+      },
+      "RealizedYearOut": {
+        "properties": {
+          "options": {
+            "title": "Options",
+            "type": "number"
+          },
+          "stocks": {
+            "title": "Stocks",
+            "type": "number"
+          },
+          "total": {
+            "title": "Total",
+            "type": "number"
+          },
+          "year": {
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "stocks",
+          "options",
+          "total"
+        ],
+        "title": "RealizedYearOut",
         "type": "object"
       },
       "ReasonCodeOut": {
@@ -27458,6 +27866,49 @@
         ]
       }
     },
+    "/api/v1/portfolios/{portfolio_id}/transactions/events": {
+      "get": {
+        "operationId": "ledger_events_endpoint_api_v1_portfolios__portfolio_id__transactions_events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_LedgerEventsOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Every saved transaction (for export)",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
     "/api/v1/portfolios/{portfolio_id}/transactions/import": {
       "post": {
         "operationId": "import_transactions_endpoint_api_v1_portfolios__portfolio_id__transactions_import_post",
@@ -27506,6 +27957,49 @@
           }
         },
         "summary": "Save an import's transactions (idempotent)",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/v1/portfolios/{portfolio_id}/transactions/performance": {
+      "get": {
+        "operationId": "ledger_performance_endpoint_api_v1_portfolios__portfolio_id__transactions_performance_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_LedgerPerformanceOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Realized P&L and account return from the saved transactions",
         "tags": [
           "ledger"
         ]

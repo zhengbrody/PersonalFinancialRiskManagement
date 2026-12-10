@@ -19,6 +19,9 @@ from typing import Any, Optional
 _BATCHES = "transaction_import_batches"
 _BATCH_COLUMNS = "id,source,date_from,date_to,rows_received,rows_stored,created_at"
 _MAX_BATCHES = 200
+_EVENTS = "portfolio_transactions"
+_EVENT_COLUMNS = "occurred_on,kind,ticker,quantity,price,amount,option_type,strike,expiry"
+_PAGE = 1000
 
 # kind → field of a yearly total it adds to.
 _CASH_FIELDS = {
@@ -115,6 +118,27 @@ def list_batches(access_token: Optional[str], portfolio_id: str) -> list[dict[st
         .data
         or []
     )
+
+
+def list_events(access_token: Optional[str], portfolio_id: str) -> list[dict[str, Any]]:
+    """Every saved event, oldest first. Paged: the database API caps a response."""
+    client = _client(access_token)
+    events: list[dict[str, Any]] = []
+    while True:
+        page = (
+            client.table(_EVENTS)
+            .select(_EVENT_COLUMNS)
+            .eq("portfolio_id", portfolio_id)
+            .order("occurred_on")
+            .order("id")
+            .range(len(events), len(events) + _PAGE - 1)
+            .execute()
+            .data
+            or []
+        )
+        events += page
+        if len(page) < _PAGE:
+            return events
 
 
 def delete_batch(access_token: Optional[str], portfolio_id: str, batch_id: str) -> bool:

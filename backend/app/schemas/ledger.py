@@ -108,3 +108,74 @@ class LedgerOverviewOut(BaseModel):
 
 class LedgerBatchDeletedOut(BaseModel):
     deleted: bool
+
+
+class LedgerEventOut(BaseModel):
+    occurred_on: date
+    kind: LedgerKind
+    ticker: Optional[str]
+    quantity: Optional[float]
+    price: Optional[float]
+    amount: Optional[float]
+    option_type: Optional[Literal["call", "put"]]
+    strike: Optional[float]
+    expiry: Optional[date]
+
+
+class LedgerEventsOut(BaseModel):
+    events: list[LedgerEventOut]
+
+
+class RealizedYearOut(BaseModel):
+    year: int
+    stocks: float
+    options: float
+    total: float
+
+
+class RealizedExclusionOut(BaseModel):
+    """A security whose closed trades are in no total, and why."""
+
+    name: str
+    reason: Literal["history_starts_mid_position", "cost_unknown", "quantity_unknown"]
+
+
+class RealizedPnlOut(BaseModel):
+    years: list[RealizedYearOut]
+    excluded: list[RealizedExclusionOut]
+
+
+AccountReturnReason = Literal[
+    "no_deposits",
+    "shares_transferred",
+    "cash_not_stated",
+    "holdings_differ",
+    "cash_differs",
+    "not_priced",
+    "no_equity",
+    "too_short",
+    "no_single_answer",
+]
+
+
+class AccountReturnOut(BaseModel):
+    """Money-weighted account return. Every figure is null unless ``available``;
+    ``reasons`` then says what stands in the way."""
+
+    available: bool
+    reasons: list[AccountReturnReason]
+    # Securities whose saved quantity differs from what the history implies.
+    mismatched: list[str]
+    ledger_cash: float
+    saved_cash: float
+    since: Optional[date]
+    net_contributions: float
+    gain: Optional[float]
+    period_return: Optional[float]
+    # Only when the history spans a year or more.
+    annualized_return: Optional[float]
+
+
+class LedgerPerformanceOut(BaseModel):
+    realized: RealizedPnlOut
+    account: AccountReturnOut

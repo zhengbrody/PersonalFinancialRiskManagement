@@ -266,3 +266,16 @@ def test_explain_endpoint_llm_path(test_client, mint_token, monkeypatch):
     data = resp.json()["data"]
     assert data["ai_generated"] is True
     assert data["headline"].startswith("Concentration is your main risk")
+
+
+def test_the_model_is_never_handed_a_return_it_could_call_the_users_result():
+    """`annual_return` is what today's mix did in the past. Given to the LLM it
+    came back as "your portfolio is losing 11.5% a year"."""
+    payload = _payload()
+    payload.metrics.annual_return = -0.115
+    seen = []
+    rx.explain(payload, llm_callable=lambda **kw: seen.append(str(kw)) or "{}")
+    assert len(seen) == 1
+    assert "0.134" in seen[0]  # the other figures are still there
+    assert "0.115" not in seen[0] and "annual_return" not in seen[0]
+    assert "made or lost money" in seen[0]

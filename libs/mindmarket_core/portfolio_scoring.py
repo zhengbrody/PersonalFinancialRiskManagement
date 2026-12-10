@@ -727,15 +727,20 @@ def _risk_adjusted_detail(metrics: "PortfolioMetrics") -> str:
     """Risk-adjusted-return dimension blurb. For a margin book it states the
     asset-mix (leverage-invariant) Sharpe AND the separate margin drag, so the
     leverage cost is transparent rather than hidden in a corrupted Sharpe.
-    An unlevered book keeps the original wording (byte-identical)."""
+
+    The return is hypothetical: what today's holdings did over the price
+    history, never what the account itself made or lost."""
     if metrics.leverage > 1.0:
         return (
             f"Sharpe {metrics.sharpe_ratio:.2f} (leverage-invariant asset-mix); "
-            f"asset-mix return {metrics.gross_annual_return:.1%}. Margin "
-            f"{metrics.leverage:.2f}× costs ~{metrics.margin_cost_annual:.1%}/yr → "
-            f"equity return {metrics.annual_return:.1%}."
+            f"today's mix would have returned {metrics.gross_annual_return:.1%} a year "
+            f"over the price history used. Margin {metrics.leverage:.2f}× costs "
+            f"~{metrics.margin_cost_annual:.1%}/yr, leaving {metrics.annual_return:.1%}."
         )
-    return f"Sharpe {metrics.sharpe_ratio:.2f}; annual return {metrics.annual_return:.1%}."
+    return (
+        f"Sharpe {metrics.sharpe_ratio:.2f}; today's mix would have returned "
+        f"{metrics.annual_return:.1%} a year over the price history used."
+    )
 
 
 def _interp_descending(value: float, thresholds: list[float], scores: list[float]) -> float:

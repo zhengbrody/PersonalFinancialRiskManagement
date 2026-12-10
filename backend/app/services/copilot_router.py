@@ -626,7 +626,11 @@ def _score_evidence(score) -> list[EvidenceItem]:
     return _compact(
         [
             _ev("Health score", f"{score.overall_score}/1000", "engine"),
-            _ev("Current-holdings annualized return", _pct(m.annual_return), "engine"),
+            _ev(
+                "Today's mix, past price return per year (not the account's gain or loss)",
+                _pct(m.annual_return),
+                "engine",
+            ),
             _ev("Annual volatility", _pct(m.annual_volatility), "engine"),
             _ev("Sharpe ratio", _num(m.sharpe_ratio), "engine"),
             _ev("Max drawdown", _pct(m.max_drawdown), "engine"),

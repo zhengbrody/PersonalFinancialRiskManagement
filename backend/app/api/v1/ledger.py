@@ -2,6 +2,8 @@
 
   POST   /api/v1/portfolios/{id}/transactions/import
   GET    /api/v1/portfolios/{id}/transactions
+  GET    /api/v1/portfolios/{id}/transactions/events
+  GET    /api/v1/portfolios/{id}/transactions/performance
   DELETE /api/v1/portfolios/{id}/transactions/batches/{batch_id}
 
 Saving is opt-in per import: nothing reaches these endpoints unless the user
@@ -14,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
@@ -23,10 +26,13 @@ from ...core.responses import APIError, NotProvisioned, not_found, ok, server_er
 from ...schemas.envelope import Envelope
 from ...schemas.ledger import (
     LedgerBatchDeletedOut,
+    LedgerEventsOut,
     LedgerImportIn,
     LedgerImportOut,
     LedgerOverviewOut,
+    LedgerPerformanceOut,
 )
+from ...services import ledger_performance as performance
 from ...services import transaction_ledger as ledger
 
 router = APIRouter(prefix="/api/v1/portfolios/{portfolio_id}/transactions", tags=["ledger"])
@@ -102,6 +108,73 @@ def ledger_overview_endpoint(
         raise _fault(exc, "overview") from None
     return ok(
         LedgerOverviewOut.model_validate({"batches": batches, **totals}).model_dump(mode="json"),
+        request=request,
+        started_at=started,
+    )
+
+
+@router.get(
+    "/events",
+    summary="Every saved transaction (for export)",
+    response_model=Envelope[LedgerEventsOut],
+)
+def ledger_events_endpoint(
+    portfolio_id: UUID,
+    request: Request,
+    user: AuthedUser = Depends(require_user),
+):
+    started = time.perf_counter()
+    try:
+        events = ledger.list_events(user.access_token, str(portfolio_id))
+    except Exception as exc:
+        raise _fault(exc, "events") from None
+    return ok(
+        LedgerEventsOut.model_validate({"events": events}).model_dump(mode="json"),
+        request=request,
+        started_at=started,
+    )
+
+
+@router.get(
+    "/performance",
+    summary="Realized P&L and account return from the saved transactions",
+    response_model=Envelope[LedgerPerformanceOut],
+)
+def ledger_performance_endpoint(
+    portfolio_id: UUID,
+    request: Request,
+    user: AuthedUser = Depends(require_user),
+):
+    from libs.auth.active_portfolio import portfolio_context
+    from libs.auth.portfolios import get_portfolio
+
+    from .risk import account_net_equity
+
+    started = time.perf_counter()
+    try:
+        row = get_portfolio(str(portfolio_id), access_token=user.access_token)
+        events = ledger.list_events(user.access_token, str(portfolio_id)) if row else []
+    except Exception as exc:
+        raise _fault(exc, "performance") from None
+    if row is None:
+        raise not_found("Portfolio not found.")
+
+    context = portfolio_context(row)
+    state = performance.replay(events)
+    result = {
+        "realized": performance.realized_pnl(state),
+        "account": performance.account_return(
+            state,
+            holdings=context.holdings,
+            cash_balance=context.cash_balance,
+            margin_loan=context.margin_loan,
+            # Without saved events there is nothing to price the account for.
+            net_equity=account_net_equity(context) if events else None,
+            today=datetime.now(timezone.utc).date(),
+        ),
+    }
+    return ok(
+        LedgerPerformanceOut.model_validate(result).model_dump(mode="json"),
         request=request,
         started_at=started,
     )
