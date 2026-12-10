@@ -7,6 +7,8 @@ path that backfills explicit yfinance cache gaps from Massive.
 
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 import pytest
 
 from backend.app.services.providers import massive_provider as mp
@@ -31,6 +33,10 @@ def _reset(monkeypatch):
     monkeypatch.setenv("MASSIVE_API_KEY", "test-key")
     yield
     mp.reset_cache()
+
+
+def _ago(days: int) -> str:
+    return (date.today() - timedelta(days=days)).isoformat()
 
 
 def _route(monkeypatch, handler):
@@ -92,16 +98,35 @@ def test_daily_history_success_sorted(monkeypatch):
     payload = {
         "status": "OK",
         "results": [
-            {"t": _ms("2026-06-03"), "c": 100.0},
-            {"t": _ms("2026-06-01"), "c": 90.0},
-            {"t": _ms("2026-06-02"), "c": 95.0},
+            {"t": _ms(_ago(1)), "c": 100.0},
+            {"t": _ms(_ago(3)), "c": 90.0},
+            {"t": _ms(_ago(2)), "c": 95.0},
         ],
     }
     _route(monkeypatch, lambda *a, **k: _Resp(payload))
     res = mp.get_daily_history("AAPL", days=30)
     assert res.ok and len(res.data) == 3
-    assert [b.date for b in res.data] == ["2026-06-01", "2026-06-02", "2026-06-03"]  # oldest→newest
-    assert res.as_of == "2026-06-03"
+    assert [b.date for b in res.data] == [_ago(3), _ago(2), _ago(1)]  # oldest→newest
+    assert res.as_of == _ago(1)
+
+
+def test_a_short_request_never_leaves_a_later_long_one_short(monkeypatch):
+    """The cache is per ticker. A month of prices cached for a quote used to be
+    all the risk score got for that ticker for the next 12 hours."""
+    urls = []
+    bars = [{"t": _ms(_ago(n)), "c": 100.0} for n in range(0, 600)]
+    _route(monkeypatch, lambda url, **k: urls.append(url) or _Resp({"results": bars}))
+    month = mp.get_daily_history("AAPL", days=30)
+    year = mp.get_daily_history("AAPL", days=365)
+    assert [b.date for b in (month.data[0], month.data[-1])] == [_ago(30), _ago(0)]
+    assert [b.date for b in (year.data[0], year.data[-1])] == [_ago(365), _ago(0)]
+    assert len(urls) == 1 and _ago(mp._MAX_HISTORY_DAYS) in urls[0]
+
+
+def test_history_older_than_the_request_is_no_history(monkeypatch):
+    _route(monkeypatch, lambda *a, **k: _Resp({"results": [{"t": _ms(_ago(90)), "c": 1.0}]}))
+    res = mp.get_daily_history("GONE", days=30)
+    assert res.ok is False and "no_history" in res.warnings
 
 
 # ── failure modes ───────────────────────────────────────────────────

@@ -189,18 +189,20 @@ def get_latest_price(ticker: str) -> ProviderResult[PriceBar]:
 
 
 def get_daily_history(ticker: str, *, days: int = 365) -> ProviderResult[list[PriceBar]]:
-    """Daily close bars for one ticker, oldest→newest, capped at 2 years."""
+    """Daily close bars for one ticker, oldest→newest, capped at 2 years.
+
+    Always fetches the full window and trims it: the cache is shared by every
+    caller of a ticker, so caching a 30-day request would hand the next
+    365-day one a month of data (and a risk score nothing to work with)."""
     tk = (ticker or "").strip().upper()
     if not tk:
         return ProviderResult(data=None, source="massive", warnings=["bad_ticker"])
-    days = min(max(int(days), 1), _MAX_HISTORY_DAYS)
+    from datetime import date as _date
+    from datetime import timedelta
 
     def _produce() -> ProviderResult:
-        from datetime import date as _date
-        from datetime import timedelta
-
         end = _date.today()
-        start = end - timedelta(days=days)
+        start = end - timedelta(days=_MAX_HISTORY_DAYS)
         path = _HISTORY_PATH.format(ticker=tk, **{"from": start.isoformat(), "to": end.isoformat()})
         raw = _get(path, {"adjusted": "true", "sort": "asc", "limit": 50000})
         bars: list[PriceBar] = []
@@ -214,7 +216,14 @@ def get_daily_history(ticker: str, *, days: int = 365) -> ProviderResult[list[Pr
         bars.sort(key=lambda b: b.date)  # oldest → newest
         return ProviderResult(data=bars, source="massive", as_of=bars[-1].date, coverage=1.0)
 
-    return _cached("history", tk, _TTL_HISTORY, _produce)
+    full = _cached("history", tk, _TTL_HISTORY, _produce)
+    if not full.data:
+        return full
+    first = (_date.today() - timedelta(days=max(int(days), 1))).isoformat()
+    bars = [bar for bar in full.data if bar.date >= first]
+    if not bars:
+        return ProviderResult(data=None, source="massive", warnings=["no_history"])
+    return full.model_copy(update={"data": bars})
 
 
 def get_reference(ticker: str) -> ProviderResult[CompanyProfile]:
