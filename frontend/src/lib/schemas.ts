@@ -268,8 +268,9 @@ export const riskOutlookSchema = z.looseObject({
     }),
   ),
   swings_unavailable_reason: z
-    .enum(["unpriced_holdings", "thin_equity", "low_confidence"])
+    .enum(["missing_history", "options", "thin_equity", "low_confidence"])
     .nullish(),
+  excludes_options: z.boolean().nullish(),
   margin: z.looseObject({
     status: z.enum([
       "none",
@@ -277,10 +278,11 @@ export const riskOutlookSchema = z.looseObject({
       "comfortable",
       "tight",
       "call_risk",
+      "bad_month_reaches",
       "below_line",
       "unavailable",
     ]),
-    unavailable_reason: z.enum(["options", "unpriced_holdings"]).nullish(),
+    unavailable_reason: z.enum(["options", "unpriced_holdings", "not_marginable"]).nullish(),
     decline_to_call_pct: z.number().nullish(),
     bad_month_decline_pct: z.number().nullish(),
     bad_month_reaches_line: z.boolean().nullish(),
@@ -313,7 +315,8 @@ export const scoreResponseSchema = z.looseObject({
   // the score page show "what's dragging it" without the full report).
   concentration: concentrationSchema.nullish(),
   financing_resilience: financingResilienceSchema.nullish(),
-  risk_outlook: riskOutlookSchema.nullish(),
+  // Optional extra: if its shape ever drifts, lose the card, not the score.
+  risk_outlook: riskOutlookSchema.nullish().catch(null),
   // Deterministic explainability + stabilization. base_overall is the score
   // BEFORE confidence dampening (== overall_score at full data); drivers rank
   // dimensions by points-cost; reason_codes are the structured penalties.

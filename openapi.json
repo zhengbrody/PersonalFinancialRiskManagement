@@ -12439,7 +12439,7 @@
         "type": "object"
       },
       "MarginBuffer": {
-        "description": "How much equity cushion sits above the maintenance-margin line.\n``maintenance_requirement`` is a generic 25% of holdings (cash carries no\nrequirement); a real broker requirement varies by security. ``status`` is a\ndeterministic band, not a margin call prediction.",
+        "description": "How much equity cushion sits above the maintenance-margin line.\n``maintenance_requirement`` is a generic 25% of holdings (cash carries no\nrequirement); a real broker requirement varies by security. ``status`` bands\n``buffer_pct_of_holdings`` and is not a margin call prediction. It is \"n/a\"\nwhen a flat requirement cannot describe the account (options, unpriced or\nnon-marginable holdings).",
         "properties": {
           "buffer_pct": {
             "anyOf": [
@@ -12451,6 +12451,17 @@
               }
             ],
             "title": "Buffer Pct"
+          },
+          "buffer_pct_of_holdings": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buffer Pct Of Holdings"
           },
           "buffer_usd": {
             "anyOf": [
@@ -12524,7 +12535,7 @@
         "type": "object"
       },
       "MarginDistanceOut": {
-        "description": "How far holdings could fall before a margin call, on a generic 25%\nmaintenance requirement. Same estimate and bands as ``MarginBuffer``.",
+        "description": "How far holdings could fall before a margin call, on a generic 25%\nmaintenance requirement. Same estimate and bands as ``MarginBuffer``, except\nthat a bad month reaching the line replaces the band.",
         "properties": {
           "bad_month_decline_pct": {
             "anyOf": [
@@ -12566,6 +12577,7 @@
               "comfortable",
               "tight",
               "call_risk",
+              "bad_month_reaches",
               "below_line",
               "unavailable"
             ],
@@ -12577,7 +12589,8 @@
               {
                 "enum": [
                   "options",
-                  "unpriced_holdings"
+                  "unpriced_holdings",
+                  "not_marginable"
                 ],
                 "type": "string"
               },
@@ -18957,6 +18970,11 @@
             ],
             "title": "Basis Value"
           },
+          "excludes_options": {
+            "default": false,
+            "title": "Excludes Options",
+            "type": "boolean"
+          },
           "margin": {
             "$ref": "#/components/schemas/MarginDistanceOut"
           },
@@ -18978,7 +18996,8 @@
             "anyOf": [
               {
                 "enum": [
-                  "unpriced_holdings",
+                  "missing_history",
+                  "options",
                   "thin_equity",
                   "low_confidence"
                 ],

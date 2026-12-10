@@ -4,11 +4,11 @@ the account is from a margin call.
 Pure assembly over numbers the score already produced; no fetching, no LLM.
 
 **What the volatility is measured on.** The score's ``annual_volatility`` is the
-deviation of the account's daily return *on net equity*: stocks, funds and cash
-(cash at a constant rate) weighted by value, then multiplied by
-gross assets / net equity. It therefore already contains margin and cash and
-must not be levered again. It excludes option contracts, so the dollar figures
-use the equity without option value too (``equity_ex_options``).
+deviation of the account's daily return *on net equity* at the last close:
+stocks, funds and cash weighted by value, times ``leverage`` (gross assets / net
+equity). Dividing by that leverage and multiplying by today's gross assets gives
+today's dollar swing, so closing and intraday prices are never mixed. Option
+contracts are outside all of it.
 
 **The swing.** Zero-drift normal scaling, ``sigma * sqrt(days / 252)``. One
 standard deviation either way covers about 2 in 3 outcomes; 1.645 standard
@@ -22,21 +22,17 @@ from typing import Optional
 
 from ..schemas.risk import MarginDistanceOut, RiskOutlookOut, SwingOut, SwingUnavailableReason
 from .leverage import MAX_LEVERAGE
-from .margin import MAINTENANCE_FRACTION, margin_cushion
+from .margin import MAINTENANCE_FRACTION, UnavailableReason, margin_cushion
 
 _TRADING_DAYS = 252
 _ONE_IN_TWENTY = 1.645
 _HORIZONS = (1, 5, 21)  # trading days: a day, a week, a month
+_MIN_OBSERVATIONS = 60  # the score calls annualized figures low-confidence below this
 
 _NORMAL_NOTE = (
     "Assumes ordinary, bell-curve price moves and no average gain or loss. "
     "Real markets have fatter tails, so the worst periods can be worse than this."
 )
-_OPTIONS_NOTE = (
-    "Option contracts are not included in these swings. They can lose or gain "
-    "much faster than the stocks and funds counted here."
-)
-_UNPRICED_NOTE = "Some holdings had no usable price and are left out."
 _MARGIN_NOTE = (
     f"The margin estimate uses a generic {MAINTENANCE_FRACTION:.0%} requirement and assumes "
     "all holdings fall by the same percentage. Your broker's real requirement can be "
@@ -48,95 +44,71 @@ def build_risk_outlook(
     *,
     annual_volatility: Optional[float],
     leverage: Optional[float],
+    observations: Optional[int],
     data_supported: bool,
+    history_complete: bool,
     securities: float,
-    equity_ex_options: float,
+    cash: float,
     margin_loan: float,
     has_options: bool,
-    has_unpriced: bool,
+    margin_unavailable: Optional[UnavailableReason],
 ) -> RiskOutlookOut:
     """Assemble the outlook.
 
     ``data_supported`` is the shared confidence gate (``directional_allowed``).
-    ``securities`` is the market value of priced holdings, without cash or
-    options; ``equity_ex_options`` is that plus cash minus the loan.
+    ``history_complete`` means every holding is priced and inside the volatility.
+    ``securities`` is the market value of priced holdings, without cash or options.
     """
-    reason = _swing_unavailable_reason(
-        annual_volatility=annual_volatility,
-        leverage=leverage,
-        data_supported=data_supported,
-        equity=equity_ex_options,
-        margin_loan=margin_loan,
-        has_unpriced=has_unpriced,
-    )
-    swings = (
-        [
-            _swing(days, annual_volatility, equity_ex_options, has_loan=margin_loan > 0)
-            for days in _HORIZONS
-        ]
-        if reason is None
-        else []
-    )
+    equity = securities + cash - margin_loan
+    reason: Optional[SwingUnavailableReason] = None
+    swings: list[SwingOut] = []
+    if not history_complete:
+        reason = "missing_history"
+    # At the leverage cap the volatility is clamped and understates the risk.
+    elif equity <= 0 or (leverage is not None and leverage >= MAX_LEVERAGE):
+        reason = "options" if has_options else "thin_equity"
+    elif (
+        not data_supported
+        or (observations or 0) < _MIN_OBSERVATIONS
+        or not leverage
+        or not annual_volatility
+        or not math.isfinite(annual_volatility)
+    ):
+        reason = "low_confidence"
+    else:
+        annual_usd = annual_volatility / leverage * (securities + cash)
+        swings = [_swing(days, annual_usd, equity, max_loss=securities) for days in _HORIZONS]
+
     margin = _margin_distance(
         securities=securities,
-        equity=equity_ex_options,
+        equity=equity,
         margin_loan=margin_loan,
         bad_month_usd=swings[-1].bad_usd if swings else None,
-        has_options=has_options,
-        has_unpriced=has_unpriced,
+        unavailable=margin_unavailable,
     )
-
-    notes: list[str] = []
-    if swings:
-        notes.append(_NORMAL_NOTE)
-        if has_options:
-            notes.append(_OPTIONS_NOTE)
-        if has_unpriced:
-            notes.append(_UNPRICED_NOTE)
+    notes = [_NORMAL_NOTE] if swings else []
     if margin.decline_to_call_pct is not None:
         notes.append(_MARGIN_NOTE)
-
     return RiskOutlookOut(
-        basis_value=equity_ex_options if swings else None,
+        basis_value=equity if swings else None,
         swings=swings,
         swings_unavailable_reason=reason,
+        excludes_options=bool(swings) and has_options,
         margin=margin,
         notes=notes,
     )
 
 
-def _swing_unavailable_reason(
-    *,
-    annual_volatility: Optional[float],
-    leverage: Optional[float],
-    data_supported: bool,
-    equity: float,
-    margin_loan: float,
-    has_unpriced: bool,
-) -> Optional[SwingUnavailableReason]:
-    # With a loan against holdings we cannot price, both equity and leverage are
-    # wrong, so this is decided before equity is judged thin.
-    if has_unpriced and margin_loan > 0:
-        return "unpriced_holdings"
-    # At the leverage cap the volatility is clamped and understates the risk.
-    if equity <= 0 or (leverage is not None and leverage >= MAX_LEVERAGE):
-        return "thin_equity"
-    if not data_supported or annual_volatility is None or not math.isfinite(annual_volatility):
-        return "low_confidence"
-    return None
-
-
-def _swing(days: int, annual_volatility: float, equity: float, *, has_loan: bool) -> SwingOut:
-    typical = annual_volatility * math.sqrt(days / _TRADING_DAYS)
-    bad = _ONE_IN_TWENTY * typical
-    if not has_loan:  # without borrowing, long holdings cannot lose more than everything
-        bad = min(bad, 1.0)
+def _swing(days: int, annual_usd: float, equity: float, *, max_loss: float) -> SwingOut:
+    sigma = annual_usd * math.sqrt(days / _TRADING_DAYS)
+    typical = min(sigma, max_loss)
+    bad = min(_ONE_IN_TWENTY * sigma, max_loss)
     return SwingOut(
         horizon_days=days,
-        typical_pct=typical,
-        typical_usd=typical * equity,
-        bad_pct=bad,
-        bad_usd=bad * equity,
+        typical_pct=typical / equity,
+        typical_usd=typical,
+        bad_pct=bad / equity,
+        bad_usd=bad,
     )
 
 
@@ -146,26 +118,26 @@ def _margin_distance(
     equity: float,
     margin_loan: float,
     bad_month_usd: Optional[float],
-    has_options: bool,
-    has_unpriced: bool,
+    unavailable: Optional[UnavailableReason],
 ) -> MarginDistanceOut:
-    # Short options carry their own requirement even without a loan.
-    if has_options:
-        return MarginDistanceOut(status="unavailable", unavailable_reason="options")
-    if margin_loan <= 0:
-        return MarginDistanceOut(status="none")
+    if unavailable:
+        return MarginDistanceOut(status="unavailable", unavailable_reason=unavailable)
     cushion = margin_cushion(securities=securities, net_equity=equity, margin_loan=margin_loan)
     decline = cushion.decline_to_call
-    if has_unpriced or decline is None:
-        return MarginDistanceOut(status="unavailable", unavailable_reason="unpriced_holdings")
+    if decline is None:
+        return MarginDistanceOut(status="none" if cushion.status == "none" else "unavailable")
     if decline >= 1:
         return MarginDistanceOut(status="covered_by_cash")
     if decline <= 0:
         return MarginDistanceOut(status="below_line", decline_to_call_pct=0.0)
-    bad_month_fall = bad_month_usd / securities if bad_month_usd is not None else None
+    if bad_month_usd is None:
+        return MarginDistanceOut(status=cushion.status, decline_to_call_pct=decline)
+    bad_month_fall = bad_month_usd / securities
+    reaches = bad_month_fall >= decline
     return MarginDistanceOut(
-        status=cushion.status,
+        # A large cushion is no comfort when this book's own bad month crosses it.
+        status="bad_month_reaches" if reaches else cushion.status,
         decline_to_call_pct=decline,
         bad_month_decline_pct=bad_month_fall,
-        bad_month_reaches_line=(bad_month_fall >= decline if bad_month_fall is not None else None),
+        bad_month_reaches_line=reaches,
     )

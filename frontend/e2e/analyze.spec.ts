@@ -142,6 +142,7 @@ test.describe("analyze workspace", () => {
             { horizon_days: 21, typical_pct: 0.0458, typical_usd: 1234583, bad_pct: 0.0754, bad_usd: 12345678 },
           ],
           swings_unavailable_reason: null,
+          excludes_options: true,
           margin: {
             status: "comfortable",
             decline_to_call_pct: 0.5556,
@@ -163,7 +164,8 @@ test.describe("analyze workspace", () => {
     await expect(card.getByText("−$1,645")).toBeVisible();
     await expect(card.getByText("−$12,345,678")).toBeVisible();
     await expect(card.getByText(/could fall about 55.6% together/)).toBeVisible();
-    await expect(card.getByText(/would not reach the line/)).toBeVisible();
+    await expect(card.getByText(/would not reach that point/)).toBeVisible();
+    await expect(card.getByText(/options are not included/)).toBeVisible();
     await expect(card.getByText(/fatter tails/)).toBeVisible();
     // innerWidth grows with an overflowing page on mobile, so compare with the
     // device's own width instead.

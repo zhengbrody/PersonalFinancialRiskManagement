@@ -41,7 +41,8 @@ const LOSSES: LossBreakdown = {
     margin_loan: 0,
     gross_assets: 100000,
     buffer_usd: 75000,
-    buffer_pct: 0.75,
+    buffer_pct: 0.6,
+    buffer_pct_of_holdings: 0.75,
     status: "comfortable",
   },
 };
@@ -66,7 +67,8 @@ describe("LossesBreakdown", () => {
   it("renders the margin-buffer status", () => {
     render(<LossesBreakdown losses={LOSSES} />);
     expect(screen.getByText("Margin buffer")).toBeInTheDocument();
-    expect(screen.getByText("Comfortable")).toBeInTheDocument();
+    expect(screen.getByText("Larger buffer")).toBeInTheDocument();
+    expect(screen.getByText(/75.0% of holdings/)).toBeInTheDocument();
     expect(screen.getByText("$75,000")).toBeInTheDocument();
   });
 

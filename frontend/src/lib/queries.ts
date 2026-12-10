@@ -860,6 +860,7 @@ export const marginBufferSchema = z.looseObject({
   maintenance_requirement: z.number().nullable().optional(),
   buffer_usd: z.number().nullable().optional(),
   buffer_pct: z.number().nullable().optional(),
+  buffer_pct_of_holdings: z.number().nullish(),
   status: z
     .enum(["none", "comfortable", "tight", "call_risk", "n/a"])
     .optional()

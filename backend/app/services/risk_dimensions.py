@@ -486,6 +486,7 @@ def build_losses(
     gross_assets: Optional[float],
     margin_loan: Optional[float],
     cash_balance: Optional[float] = None,
+    margin_estimable: bool = True,
 ) -> LossBreakdown:
     """Losses in BOTH % and $. 1-day VaR/CVaR are a genuine 1-day historical
     estimate from the report's price window; the report's headline ``var_95``
@@ -512,7 +513,7 @@ def build_losses(
     buf = MarginBuffer(status="n/a")
     gross = _finite(gross_assets)
     loan = _finite(margin_loan)
-    if basis is not None and gross is not None:
+    if margin_estimable and basis is not None and gross is not None:
         cushion = margin_cushion(
             securities=gross - (_finite(cash_balance) or 0.0), net_equity=basis, margin_loan=loan
         )
@@ -523,6 +524,7 @@ def build_losses(
             maintenance_requirement=cushion.maintenance_requirement,
             buffer_usd=cushion.buffer_usd,
             buffer_pct=(cushion.buffer_usd / gross if gross > 0 else None),
+            buffer_pct_of_holdings=cushion.buffer_share,
             status=cushion.status,
         )
 

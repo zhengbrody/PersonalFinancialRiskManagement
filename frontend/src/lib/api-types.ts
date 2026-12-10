@@ -6468,12 +6468,16 @@ export interface components {
          * MarginBuffer
          * @description How much equity cushion sits above the maintenance-margin line.
          *     ``maintenance_requirement`` is a generic 25% of holdings (cash carries no
-         *     requirement); a real broker requirement varies by security. ``status`` is a
-         *     deterministic band, not a margin call prediction.
+         *     requirement); a real broker requirement varies by security. ``status`` bands
+         *     ``buffer_pct_of_holdings`` and is not a margin call prediction. It is "n/a"
+         *     when a flat requirement cannot describe the account (options, unpriced or
+         *     non-marginable holdings).
          */
         MarginBuffer: {
             /** Buffer Pct */
             buffer_pct?: number | null;
+            /** Buffer Pct Of Holdings */
+            buffer_pct_of_holdings?: number | null;
             /** Buffer Usd */
             buffer_usd?: number | null;
             /** Gross Assets */
@@ -6494,7 +6498,8 @@ export interface components {
         /**
          * MarginDistanceOut
          * @description How far holdings could fall before a margin call, on a generic 25%
-         *     maintenance requirement. Same estimate and bands as ``MarginBuffer``.
+         *     maintenance requirement. Same estimate and bands as ``MarginBuffer``, except
+         *     that a bad month reaching the line replaces the band.
          */
         MarginDistanceOut: {
             /** Bad Month Decline Pct */
@@ -6507,9 +6512,9 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "none" | "covered_by_cash" | "comfortable" | "tight" | "call_risk" | "below_line" | "unavailable";
+            status: "none" | "covered_by_cash" | "comfortable" | "tight" | "call_risk" | "bad_month_reaches" | "below_line" | "unavailable";
             /** Unavailable Reason */
-            unavailable_reason?: ("options" | "unpriced_holdings") | null;
+            unavailable_reason?: ("options" | "unpriced_holdings" | "not_marginable") | null;
         };
         /** MarginOut */
         MarginOut: {
@@ -8766,13 +8771,18 @@ export interface components {
         RiskOutlookOut: {
             /** Basis Value */
             basis_value?: number | null;
+            /**
+             * Excludes Options
+             * @default false
+             */
+            excludes_options?: boolean;
             margin: components["schemas"]["MarginDistanceOut"];
             /** Notes */
             notes?: string[];
             /** Swings */
             swings?: components["schemas"]["SwingOut"][];
             /** Swings Unavailable Reason */
-            swings_unavailable_reason?: ("unpriced_holdings" | "thin_equity" | "low_confidence") | null;
+            swings_unavailable_reason?: ("missing_history" | "options" | "thin_equity" | "low_confidence") | null;
         };
         /**
          * RiskPlanCreate

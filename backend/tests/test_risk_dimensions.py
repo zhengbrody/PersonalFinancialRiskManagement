@@ -253,7 +253,23 @@ def test_margin_buffer_puts_no_maintenance_requirement_on_cash():
     assert buf.maintenance_requirement == pytest.approx(25_000.0)  # 25% of the 100k
     assert buf.buffer_usd == pytest.approx(35_000.0)
     assert buf.buffer_pct == pytest.approx(0.21875)  # still a share of all assets
+    assert buf.buffer_pct_of_holdings == pytest.approx(0.35)
     assert buf.status == "comfortable"
+
+
+def test_margin_buffer_withheld_when_it_cannot_be_estimated():
+    buf = rd.build_losses(
+        _report(),
+        var_1d_95=None,
+        cvar_1d_95=None,
+        current_drawdown=None,
+        net_equity=60_000.0,
+        gross_assets=160_000.0,
+        margin_loan=100_000.0,
+        margin_estimable=False,
+    ).margin_buffer
+    assert buf.status == "n/a"
+    assert buf.buffer_usd is None
 
 
 # ── options: measurable exposure + status ───────────────────────────────────────

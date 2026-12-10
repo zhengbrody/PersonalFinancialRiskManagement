@@ -248,15 +248,18 @@ class LossFigure(BaseModel):
 class MarginBuffer(BaseModel):
     """How much equity cushion sits above the maintenance-margin line.
     ``maintenance_requirement`` is a generic 25% of holdings (cash carries no
-    requirement); a real broker requirement varies by security. ``status`` is a
-    deterministic band, not a margin call prediction."""
+    requirement); a real broker requirement varies by security. ``status`` bands
+    ``buffer_pct_of_holdings`` and is not a margin call prediction. It is "n/a"
+    when a flat requirement cannot describe the account (options, unpriced or
+    non-marginable holdings)."""
 
     net_equity: Optional[float] = None
     margin_loan: Optional[float] = None
     gross_assets: Optional[float] = None
     maintenance_requirement: Optional[float] = None
     buffer_usd: Optional[float] = None
-    buffer_pct: Optional[float] = None  # buffer / gross assets
+    buffer_pct: Optional[float] = None  # buffer / gross assets, cash included
+    buffer_pct_of_holdings: Optional[float] = None  # buffer / holdings, cash excluded
     status: Literal["none", "comfortable", "tight", "call_risk", "n/a"] = "n/a"
 
 
@@ -627,7 +630,7 @@ class RiskFitOut(BaseModel):
     reason_codes: list[str] = Field(default_factory=list)
 
 
-SwingUnavailableReason = Literal["unpriced_holdings", "thin_equity", "low_confidence"]
+SwingUnavailableReason = Literal["missing_history", "options", "thin_equity", "low_confidence"]
 
 
 class SwingOut(BaseModel):
@@ -644,7 +647,8 @@ class SwingOut(BaseModel):
 
 class MarginDistanceOut(BaseModel):
     """How far holdings could fall before a margin call, on a generic 25%
-    maintenance requirement. Same estimate and bands as ``MarginBuffer``."""
+    maintenance requirement. Same estimate and bands as ``MarginBuffer``, except
+    that a bad month reaching the line replaces the band."""
 
     status: Literal[
         "none",
@@ -652,10 +656,11 @@ class MarginDistanceOut(BaseModel):
         "comfortable",
         "tight",
         "call_risk",
+        "bad_month_reaches",
         "below_line",
         "unavailable",
     ]
-    unavailable_reason: Optional[Literal["options", "unpriced_holdings"]] = None
+    unavailable_reason: Optional[Literal["options", "unpriced_holdings", "not_marginable"]] = None
     decline_to_call_pct: Optional[float] = None
     # The bad month restated as a fall in the holdings, so it compares directly
     # with decline_to_call_pct (leverage makes the equity loss larger).
@@ -669,6 +674,7 @@ class RiskOutlookOut(BaseModel):
     basis_value: Optional[float] = None  # equity the swings are measured on
     swings: list[SwingOut] = Field(default_factory=list)
     swings_unavailable_reason: Optional[SwingUnavailableReason] = None
+    excludes_options: bool = False  # swings shown, but the book also holds options
     margin: MarginDistanceOut
     notes: list[str] = Field(default_factory=list)
 

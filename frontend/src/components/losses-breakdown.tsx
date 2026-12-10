@@ -20,14 +20,15 @@ const pct = (v: number | null | undefined, d = 1): string =>
 
 const MARGIN_TONE: Record<string, BadgeTone> = {
   none: "neutral",
-  comfortable: "success",
+  // Neutral: a large buffer can still be within reach of a volatile book.
+  comfortable: "neutral",
   tight: "warning",
   call_risk: "danger",
   "n/a": "neutral",
 };
 const MARGIN_LABEL: Record<string, string> = {
   none: "No margin",
-  comfortable: "Comfortable",
+  comfortable: "Larger buffer",
   tight: "Tight",
   call_risk: "Call risk",
   "n/a": "n/a",
@@ -102,8 +103,8 @@ export function LossesBreakdown({
               </span>
               <div className="font-mono tabular-nums">
                 {usd(mb.buffer_usd)}
-                {mb.buffer_pct != null && (
-                  <span className="text-muted-foreground"> · {pct(mb.buffer_pct)} of assets</span>
+                {mb.buffer_pct_of_holdings != null && (
+                  <span className="text-muted-foreground"> · {pct(mb.buffer_pct_of_holdings)} of holdings</span>
                 )}
               </div>
             </div>

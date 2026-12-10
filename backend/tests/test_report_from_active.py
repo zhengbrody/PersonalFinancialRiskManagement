@@ -631,6 +631,35 @@ def test_report_margin_buffer_requires_no_maintenance_on_cash(
     assert buffer["status"] == "comfortable"
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"NOPRICE": {"shares": 5}},
+        {"BND": {"shares": 5, "margin_eligible": False}},
+    ],
+)
+def test_report_margin_buffer_withheld_like_the_overview(
+    test_client,
+    mint_token,
+    fake_active_portfolio,
+    fake_price_history,
+    fake_engine,
+    fake_capital,
+    extra,
+):
+    fake_active_portfolio.set({"SPY": {"shares": 100}, **extra})
+    fake_price_history.set(_make_history(["BND", "SPY"]))
+    fake_engine.last_report = _FakeReport()
+    fake_capital["margin_loan"] = 1000.0
+
+    resp = test_client.post(
+        "/api/v1/risk/report_from_active",
+        json={},
+        headers={"Authorization": f"Bearer {mint_token(sub='buffer-gate')}"},
+    )
+    assert resp.json()["data"]["losses"]["margin_buffer"]["status"] == "n/a"
+
+
 def test_report_surfaces_cash_equivalent_margin_offset(
     test_client,
     mint_token,
