@@ -12,5 +12,9 @@ export function useScoreExplain(score: ScoreResponse | undefined) {
     () => (score && !last.isLoading ? explainInputFromScore(score, snapshot) : null),
     [score, last.isLoading, snapshot],
   );
-  return useRiskExplain(input);
+  const explain = useRiskExplain(input);
+  return {
+    data: explain.data,
+    isLoading: explain.isLoading || (Boolean(score) && last.isLoading),
+  };
 }

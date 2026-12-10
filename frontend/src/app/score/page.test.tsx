@@ -134,9 +134,8 @@ describe("ScorePage", () => {
     expect(screen.getByText("Risk-Adjusted Return")).toBeInTheDocument();
     expect(screen.getByText("Downside Protection")).toBeInTheDocument();
 
-    // What Changed tab → no prior snapshot (anon) → friendly empty message.
-    await user.click(screen.getByRole("tab", { name: /what changed/i }));
-    expect(await screen.findByText(/no earlier snapshot yet/i)).toBeInTheDocument();
+    // Nothing that needs a saved portfolio is offered here.
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Drivers"]);
   });
 
   it("shows the Margin & cash impact callout for a leveraged book", async () => {

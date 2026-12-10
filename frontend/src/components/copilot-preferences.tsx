@@ -82,7 +82,7 @@ export function RiskFitForm({
 
   const set = (k: keyof FormState) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
     // The Confirm button is disabled while saving, but pressing Enter in a
     // number input still fires onSubmit — guard so a save can't double-fire.
@@ -96,13 +96,13 @@ export function RiskFitForm({
         : null,
       margin_limit: form.margin_limit ? Number(form.margin_limit) : null,
     };
-    save.mutate(body, {
-      // Privacy: the event carries NO preference values.
-      onSuccess: () => {
-        track("copilot_prefs_confirmed", {});
-        onSaved?.();
-      },
-    });
+    try {
+      await save.mutateAsync(body);
+    } catch {
+      return; // shown below, from save.isError
+    }
+    track("copilot_prefs_confirmed", {}); // Privacy: NO preference values.
+    onSaved?.();
   }
 
   return (

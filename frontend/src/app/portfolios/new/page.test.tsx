@@ -27,7 +27,12 @@ vi.mock("@/lib/auth-context", () => ({
   useAuth: () => useAuthMock(),
 }));
 
+const importBrokerFile = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/broker-import", () => ({ importBrokerFile }));
+
 import NewPortfolioPage from "./page";
+import { PortfolioProvider } from "@/lib/portfolio-context";
+import { saveAnonHoldings } from "@/lib/public-risk";
 
 function authed() {
   useAuthMock.mockReturnValue({
@@ -59,7 +64,9 @@ function renderNew(existing: unknown[] = [], seed?: (client: QueryClient) => voi
   seed?.(client);
   return render(<NewPortfolioPage />, {
     wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <QueryClientProvider client={client}>
+        <PortfolioProvider>{children}</PortfolioProvider>
+      </QueryClientProvider>
     ),
   });
 }
@@ -67,6 +74,8 @@ function renderNew(existing: unknown[] = [], seed?: (client: QueryClient) => voi
 afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 function json(body: unknown, status = 200): Response {
@@ -208,6 +217,115 @@ describe("NewPortfolioPage", () => {
       expect(client.getQueryData(["risk", "score_active", "u-1"])).toEqual(expected);
     },
   );
+
+  it("a new active book is the active one at once, here and in other tabs", async () => {
+    authed();
+    const posted: unknown[] = [];
+    vi.spyOn(BroadcastChannel.prototype, "postMessage").mockImplementation((m) => void posted.push(m));
+    const fetchSpy = routeFetch({ body: createdRow(true) });
+    const answer = fetchSpy.getMockImplementation()!;
+    // The list does not come back: the page must not need it to.
+    fetchSpy.mockImplementation((input, init) =>
+      String(input).includes("/portfolios/me") ? new Promise(() => {}) : answer(input, init),
+    );
+    let client!: QueryClient;
+    const user = userEvent.setup();
+    renderNew([{ id: "p-old", name: "Old", is_default: true }], (c) => (client = c));
+    await fillAndSubmit(user);
+    await waitFor(() => expect(replaceMock).toHaveBeenCalled());
+    expect(client.getQueryData(["portfolios", "me", "u-1"])).toMatchObject({
+      portfolios: [
+        { id: "p-new", is_default: true },
+        { id: "p-old", is_default: false },
+      ],
+    });
+    expect(posted).toEqual([{ type: "switch", userId: "u-1", portfolioId: "p-new" }]);
+  });
+
+  it("keeps the form, and says the history was not saved, when the list could not be read", async () => {
+    authed();
+    vi.stubEnv("NEXT_PUBLIC_TRANSACTION_HISTORY_ENABLED", "true");
+    importBrokerFile.mockReturnValue({
+      format: "robinhood_activity",
+      broker: "Robinhood",
+      positions: [
+        { ticker: "ZETA", shares: 10, avg_cost: 100, cost_method: "diluted", invested: 1000,
+          first_trade: "2026-01-05", last_trade: "2026-01-05", trades: 1, realized_pnl: 0 },
+      ],
+      options: [],
+      summary: null,
+      events: [
+        { occurred_on: "2026-01-05", kind: "buy", ticker: "ZETA", quantity: 10, price: 100,
+          amount: -1000, option_type: null, strike: null, expiry: null },
+      ],
+      warnings: [],
+    });
+    const fetchSpy = routeFetch({ body: createdRow(true) });
+    const answer = fetchSpy.getMockImplementation()!;
+    const refused = { data: null, error: { code: "server_error", message: "x" }, meta: { request_id: "r" } };
+    let reads = 0;
+    let creates = 0;
+    fetchSpy.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/portfolios/me")) {
+        reads += 1;
+        // A refetch takes a moment, as it does on a network.
+        if (reads > 1) await new Promise((r) => setTimeout(r, 30));
+        return json(refused, 500);
+      }
+      if (url.includes("/transactions/import")) return json(refused, 500);
+      if (/\/api\/v1\/portfolios$/.test(url)) creates += 1;
+      return answer(input, init);
+    });
+    const user = userEvent.setup();
+    renderNew(undefined, (c) => c.removeQueries({ queryKey: ["portfolios"] }));
+    await user.type(await screen.findByLabelText(/portfolio name/i), "Mine");
+    await user.upload(
+      screen.getByLabelText("Broker export file"),
+      new File(["synthetic"], "activity.csv", { type: "text/csv" }),
+    );
+    await user.click(await screen.findByRole("checkbox", { name: /Also save this file's 1 transaction/ }));
+    await user.click(screen.getByRole("button", { name: /Add 1 position/ }));
+    await user.click(screen.getByRole("button", { name: /create portfolio/i }));
+
+    await waitFor(() => expect(reads).toBeGreaterThan(1)); // the list was read again after the create
+    await new Promise((r) => setTimeout(r, 80)); // … and failed again
+    expect(screen.getByTestId("history-not-saved")).toHaveTextContent("Your holdings were saved.");
+    expect(screen.getByLabelText(/portfolio name/i)).toHaveValue("Mine");
+    expect(creates).toBe(1);
+    expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it("brings over the holdings from the no-signup check, as the active book", async () => {
+    authed();
+    const fetchSpy = routeFetch({ body: createdRow(true) }, [{ id: "p-old" }]);
+    // This jsdom has no working web storage.
+    for (const name of ["localStorage", "sessionStorage"]) {
+      const store = new Map<string, string>();
+      vi.stubGlobal(name, {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+      });
+    }
+    saveAnonHoldings([
+      { ticker: "ZETA", shares: "7" },
+      { ticker: "QQXB", shares: "2" },
+    ]);
+    const user = userEvent.setup();
+    renderNew([{ id: "p-old" }]);
+    expect(await screen.findByText(/Prefilled from your no-signup risk check/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Ticker 1")).toHaveValue("ZETA");
+    expect(screen.getByLabelText("Shares 2")).toHaveValue(2);
+    await user.type(screen.getByLabelText(/portfolio name/i), "Mine");
+    await user.click(screen.getByRole("button", { name: /create portfolio/i }));
+    await waitFor(() => expect(replaceMock).toHaveBeenCalled());
+    const post = fetchSpy.mock.calls.find(([url]) => /\/api\/v1\/portfolios$/.test(String(url)))!;
+    expect(JSON.parse(post[1]!.body as string)).toMatchObject({
+      is_default: true,
+      holdings: { ZETA: { shares: 7 }, QQXB: { shares: 2 } },
+    });
+  });
 
   it("first portfolio: names it, offers two ways in, and leaves out what a first score does not need", () => {
     authed();

@@ -13,7 +13,7 @@
  * lib/whatif + /risk/score; this is only the focused UI.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { WhatIfCompare } from "@/components/whatif-compare";
 import { SaveAsPlan } from "@/components/save-as-plan";
@@ -54,6 +54,11 @@ export function WhatIfLab({
   const { current, registerUnsavedGuard } = usePortfolioContext();
   const [rows, setRows] = useState<HoldingRow[]>([]);
   const [sandbox, setSandbox] = useState<ScoreResponse | null>(null);
+  // The rows `sandbox` was scored from, so a plan never pairs one set of
+  // holdings with another's numbers.
+  const [scoredRows, setScoredRows] = useState<HoldingRow[] | null>(null);
+  // Which run (if any) may still report back; a switch makes it none.
+  const latestRun = useRef(0);
   const [showSave, setShowSave] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -85,14 +90,24 @@ export function WhatIfLab({
 
   const toleranceDiffers =
     sandbox != null && baseline != null && sandbox.risk_preference !== baseline.risk_preference;
+  const cannotSave =
+    rows !== scoredRows
+      ? "You changed the holdings after this run. Run it again to save a plan."
+      : toleranceDiffers
+        ? // The difference is not only the holdings, so it is not the plan's impact.
+          "This test used a different risk tolerance from your real score, so part of the difference comes from that. Match it to save a plan."
+        : null;
 
   // Unsaved-analysis guard: a sandbox run that hasn't been saved is "dirty".
   useEffect(
     () => registerUnsavedGuard("whatif-lab", () => sandbox !== null),
     [registerUnsavedGuard, sandbox],
   );
-  // A portfolio switch invalidates the sandbox (it belonged to the prior book).
+  // A portfolio switch invalidates the sandbox (it belonged to the prior book),
+  // including a run that has not come back yet.
   useEffect(() => {
+    latestRun.current += 1;
+    setLoading(false);
     setRows([]);
     setSandbox(null);
     setShowSave(false);
@@ -121,6 +136,8 @@ export function WhatIfLab({
 
   async function run() {
     if (!riskProfileReady) return;
+    const thisRun = ++latestRun.current;
+    const stillWanted = () => thisRun === latestRun.current;
     setError(null);
     setLoading(true);
     try {
@@ -136,14 +153,16 @@ export function WhatIfLab({
         body: { holdings, risk_preference: effectiveRiskPreference },
         schema: scoreResponseSchema,
       });
+      if (!stillWanted()) return;
       setSandbox(data);
+      setScoredRows(rows);
       setShowSave(false); // a new run dismisses any open save form (no stale save)
       track("whatif_run");
       onRunSuccess?.();
     } catch (err) {
-      setError(err instanceof ApiError ? err : new ApiError(0, "unknown", String(err)));
+      if (stillWanted()) setError(err instanceof ApiError ? err : new ApiError(0, "unknown", String(err)));
     } finally {
-      setLoading(false);
+      if (stillWanted()) setLoading(false);
     }
   }
 
@@ -249,20 +268,13 @@ export function WhatIfLab({
               setShowSave(false);
             }}
           />
-          {/* Scored against a different tolerance, the difference is not only
-              the holdings, so it must not be stored as the plan's impact. */}
-          {toleranceDiffers && (
-            <p className="text-xs text-muted-foreground">
-              This test used a different risk tolerance from your real score, so part of the
-              difference comes from that. Match it to save a plan.
-            </p>
-          )}
-          {saveContext && !toleranceDiffers && !showSave && (
+          {cannotSave && <p className="text-xs text-muted-foreground">{cannotSave}</p>}
+          {saveContext && !cannotSave && !showSave && (
             <Button type="button" size="sm" onClick={() => setShowSave(true)}>
               Save as risk plan
             </Button>
           )}
-          {saveContext && !toleranceDiffers && showSave && (
+          {saveContext && !cannotSave && showSave && (
             <SaveAsPlan
               portfolioId={saveContext.portfolioId}
               source={saveContext.source}

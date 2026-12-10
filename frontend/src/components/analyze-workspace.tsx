@@ -321,6 +321,7 @@ function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
     [score.data],
   );
   useScoreViewed(score.data);
+  const weakest = score.data ? weakestDimension(score.data) : null;
 
   useEffect(() => {
     if (score.data && !firedRef.current) {
@@ -329,84 +330,113 @@ function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
     }
   }, [score.data, onFirstLoad]);
 
-  if (score.isLoading) return <Skeleton className="h-64 w-full" />;
   const s = score.data;
-  if (!s && books.data?.portfolios.length === 0) {
+  if (!score.isLoading && (!s || score.isError) && books.data?.portfolios.length === 0) {
     // A list that is refetching may be about to show the book just created.
     return books.isFetching ? <Skeleton className="h-64 w-full" /> : <NoPortfolio />;
   }
-  if (score.isError) return <RiskErrorPanel error={score.error as Error} />;
-  if (!s) return <Skeleton className="h-64 w-full" />;
-  const weakest = weakestDimension(s);
   return (
     <div className="space-y-4">
-      <RiskSnapshot metrics={s.metrics} />
-      <RiskOutlookCard outlook={s.risk_outlook} />
-      <div className="grid gap-4 md:grid-cols-2">
+      {s && score.isError && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/50 bg-warning/10 px-4 py-3 text-sm"
+        >
+          <p>We could not update your score just now. This is the last one, so it may miss recent changes.</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={score.isFetching}
+            onClick={() => void score.refetch()}
+          >
+            {score.isFetching ? "Trying…" : "Try again"}
+          </Button>
+        </div>
+      )}
+      {s && <RiskSnapshot metrics={s.metrics} />}
+      <div className={s ? "grid gap-4 md:grid-cols-2" : ""}>
+        {/* Risk Fit does not depend on the score, so it keeps its place (and
+            the user's half-finished answer) while the score loads or fails. */}
         <div className="min-w-0 space-y-3">
-          <Card>
-            {/* The headline number leads, then the band. ScoreGauge only draws
-                the band + marker, so the caller always renders the score. */}
-            <CardContent className="space-y-3 py-6">
-              <p className="text-sm font-medium text-muted-foreground">
-                Portfolio health score
-              </p>
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span
-                  data-testid="analyze-overall-score"
-                  className="text-6xl font-semibold tracking-tight text-foreground tabular-nums"
-                >
-                  {Math.round(s.overall_score)}
-                </span>
-                <span className="text-base text-muted-foreground">/ 1000</span>
-                <span
-                  className={`text-sm font-semibold uppercase tracking-wide ${scoreBand(s.overall_score).text}`}
-                >
-                  {scoreBand(s.overall_score).label}
-                </span>
-              </div>
-              <ScoreGauge score={s.overall_score} />
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Higher means healthier on this model. This is a risk assessment,
-                not a return forecast.
-              </p>
-              <ScoreHeroMeta result={s} />
-              <ShareRiskCardButton />
-            </CardContent>
-          </Card>
+          {s ? (
+            <ScoreCard score={s} />
+          ) : score.isError ? (
+            <RiskErrorPanel error={score.error as Error} />
+          ) : (
+            <Skeleton className="h-64 w-full" />
+          )}
           <RiskFitPrompt />
         </div>
-        <div className="min-w-0 space-y-3">
-          <RiskDiagnosis
-            explain={explain.data}
-            loading={explain.isLoading}
-            source="score"
-          />
-          <RiskAlertsCard input={alertsInput} source="score" />
-          {weakest && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm">Focus first</CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm text-muted-foreground">
-                <span className="font-medium text-foreground">{weakest}</span>{" "}
-                is the weakest dimension right now. Open <b>Drivers</b> to see
-                why.
-                <Link
-                  href="/analyze?view=drivers"
-                  className="mt-3 flex min-h-11 items-center gap-2 font-medium text-primary hover:underline"
-                >
-                  Inspect this risk{" "}
-                  <WorkspaceIcon name="arrow" className="h-4 w-4" />
-                </Link>
-              </CardContent>
-            </Card>
-          )}
-        </div>
+        {s && (
+          <div className="min-w-0 space-y-3">
+            <RiskDiagnosis
+              explain={explain.data}
+              loading={explain.isLoading}
+              source="score"
+            />
+            <RiskAlertsCard input={alertsInput} source="score" />
+            {weakest && (
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm">Focus first</CardTitle>
+                </CardHeader>
+                <CardContent className="text-sm text-muted-foreground">
+                  <span className="font-medium text-foreground">{weakest}</span>{" "}
+                  is the weakest dimension right now. Open <b>Drivers</b> to see
+                  why.
+                  <Link
+                    href="/analyze?view=drivers"
+                    className="mt-3 flex min-h-11 items-center gap-2 font-medium text-primary hover:underline"
+                  >
+                    Inspect this risk{" "}
+                    <WorkspaceIcon name="arrow" className="h-4 w-4" />
+                  </Link>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        )}
       </div>
-      <DataConfidence confidence={s.data_confidence} />
-      <ScoreDetails score={s} />
+      {s && <RiskOutlookCard outlook={s.risk_outlook} />}
+      {s && <DataConfidence confidence={s.data_confidence} />}
+      {s && <ScoreDetails score={s} />}
     </div>
+  );
+}
+
+function ScoreCard({ score: s }: { score: ScoreResponse }) {
+  return (
+    <Card>
+      {/* The headline number leads, then the band. ScoreGauge only draws
+          the band + marker, so the caller always renders the score. */}
+      <CardContent className="space-y-3 py-6">
+        <p className="text-sm font-medium text-muted-foreground">
+          Portfolio health score
+        </p>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span
+            data-testid="analyze-overall-score"
+            className="text-6xl font-semibold tracking-tight text-foreground tabular-nums"
+          >
+            {Math.round(s.overall_score)}
+          </span>
+          <span className="text-base text-muted-foreground">/ 1000</span>
+          <span
+            className={`text-sm font-semibold uppercase tracking-wide ${scoreBand(s.overall_score).text}`}
+          >
+            {scoreBand(s.overall_score).label}
+          </span>
+        </div>
+        <ScoreGauge score={s.overall_score} />
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          Higher means healthier on this model. This is a risk assessment,
+          not a return forecast.
+        </p>
+        <ScoreHeroMeta result={s} />
+        <ShareRiskCardButton />
+      </CardContent>
+    </Card>
   );
 }
 

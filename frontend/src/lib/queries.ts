@@ -2442,7 +2442,9 @@ export type Severity = RiskExplain["severity"];
 export function useRiskExplain(input: RiskExplainInput | null) {
   const { accessToken, user } = useAuth();
   return useQuery<RiskExplain>({
-    queryKey: ["risk", "explain", user?.id ?? null, input ? JSON.stringify(input) : null],
+    // Not under ["risk"]: the key holds the whole input, so the answer cannot
+    // go stale, and every "risk" refresh would otherwise pay for it again.
+    queryKey: ["risk-explain", user?.id ?? null, input ? JSON.stringify(input) : null],
     enabled: Boolean(accessToken && input),
     queryFn: () =>
       apiFetch<RiskExplain>("/api/v1/risk/explain", {

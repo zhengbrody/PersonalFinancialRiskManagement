@@ -7,7 +7,6 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
 import {
   Card,
   CardContent,
@@ -24,7 +23,7 @@ import {
 import { holdingsBand } from "@/lib/analytics-events";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { applyPortfolioSwitch } from "@/lib/portfolio-context";
+import { usePortfolioContext } from "@/lib/portfolio-context";
 import { useCreatePortfolio, useMyPortfolios } from "@/lib/queries";
 import {
   PortfolioForm,
@@ -48,7 +47,10 @@ export default function NewPortfolioPage() {
   }, [user, authLoading, configured, router]);
 
   // The form opens differently for a first portfolio, so wait until we know.
-  if (!configured || authLoading || !user || portfoliosQuery.isLoading) {
+  // `isFetched` never goes back to false: once the form is open it must stay,
+  // because unmounting it would lose what the user typed and any message about
+  // a save that failed. (`isLoading` does go back, on a retry after an error.)
+  if (!configured || authLoading || !user || !portfoliosQuery.isFetched) {
     return (
       <div className="space-y-6">
         <Skeleton className="h-8 w-48" />
@@ -59,12 +61,12 @@ export default function NewPortfolioPage() {
 
   // On a failed read we do not know, so we do not claim it is their first.
   const isFirst = portfoliosQuery.data?.portfolios.length === 0;
-  return <CreatePortfolio userId={user.id} isFirst={isFirst} />;
+  return <CreatePortfolio isFirst={isFirst} />;
 }
 
-function CreatePortfolio({ userId, isFirst }: { userId: string; isFirst: boolean }) {
+function CreatePortfolio({ isFirst }: { isFirst: boolean }) {
   const router = useRouter();
-  const queryClient = useQueryClient();
+  const { adoptActivePortfolio } = usePortfolioContext();
   const mutation = useCreatePortfolio();
   const historySave = useImportedHistorySave();
   // Saving refreshes the portfolio list; the page must not change shape under
@@ -149,9 +151,7 @@ function CreatePortfolio({ userId, isFirst }: { userId: string; isFirst: boolean
                 // because the Overview scores the OTHER, active book; send the
                 // user to the list where the new one is visible.
                 if (row.is_default) {
-                  // It is the active book now: drop anything computed for the
-                  // previous one so its score cannot show under this name.
-                  await applyPortfolioSwitch(queryClient, userId);
+                  await adoptActivePortfolio(row);
                 }
                 // The portfolio exists now. Save the opted-in transactions
                 // before leaving; if that fails we stay and say so.

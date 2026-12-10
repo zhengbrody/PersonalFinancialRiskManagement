@@ -72,8 +72,11 @@ const SCORE = {
   data_confidence: null,
   dimensions: { risk_match: { name: "Risk match", score: 2, status: "weak", detail: "" } },
 };
-const scoreState: { data: unknown; isLoading: boolean; isError: boolean; error: Error } = {
-  data: SCORE,
+const refetchScore = vi.fn();
+const scoreState = {
+  data: SCORE as unknown,
+  isFetching: false,
+  refetch: refetchScore,
   isLoading: false,
   isError: false,
   error: new Error("x"),
@@ -326,6 +329,45 @@ describe("AnalyzeWorkspace", () => {
     render(<AnalyzeWorkspace />);
     expect(screen.getByText("error")).toBeInTheDocument();
     expect(screen.queryByText("No portfolio yet")).not.toBeInTheDocument();
+  });
+
+  it("keeps the score on screen when it cannot be updated, says so, and offers a retry", async () => {
+    scoreState.isError = true;
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByTestId("analyze-overall-score")).toHaveTextContent("720");
+    expect(screen.getByText("score-details")).toBeInTheDocument();
+    expect(screen.queryByText("error")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("We could not update your score");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetchScore).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing about updating when the score is current", () => {
+    render(<AnalyzeWorkspace />);
+    expect(screen.queryByText(/could not update/)).not.toBeInTheDocument();
+  });
+
+  it("does not keep the score of a book that is gone", () => {
+    scoreState.isError = true;
+    booksState.data = { portfolios: [] };
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("No portfolio yet")).toBeInTheDocument();
+    expect(screen.queryByTestId("analyze-overall-score")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["loading", { isLoading: true, isError: false }],
+    ["unavailable", { isLoading: false, isError: true }],
+  ])("asks about Risk Fit even while the score is %s", (_, state) => {
+    Object.assign(scoreState, { data: undefined, ...state });
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("risk-fit-prompt")).toBeInTheDocument();
+  });
+
+  it("shows borrowing under the score", () => {
+    scoreState.data = { ...SCORE, metrics: { leverage: 1.5 } };
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("1.50× gross financing")).toBeInTheDocument();
   });
 
   it("explains the score's dimensions in Drivers, above the report", () => {

@@ -100,7 +100,7 @@ export function computePrimaryAction(i: TodayInputs): TodayAction {
       description:
         "Your score assumes a balanced risk level. Tell us how much risk you are comfortable with so it is measured against yours.",
       // The Overview asks for it inline, next to the score.
-      href: "/analyze?view=overview",
+      href: "/analyze?view=overview#risk-fit",
       cta: "Set Risk Fit",
     };
   }
@@ -224,7 +224,7 @@ export function journeySteps(i: {
   const steps: JourneyStep[] = [
     { key: "portfolio", label: "Add your portfolio", done: i.hasPortfolio, href: "/portfolios/new" },
     { key: "score", label: "See your health score", done: i.hasScore, href: "/analyze?view=overview" },
-    { key: "risk-fit", label: "Set your Risk Fit", done: i.hasRiskFit, href: "/analyze?view=overview" },
+    { key: "risk-fit", label: "Set your Risk Fit", done: i.hasRiskFit, href: "/analyze?view=overview#risk-fit" },
     { key: "drivers", label: "See your risk drivers", done: i.hasDriverView, href: "/analyze?view=drivers" },
     { key: "stress", label: "Run a stress test", done: i.hasStressTest, href: "/analyze?view=stress" },
     // A FIRST plan is saved from a what-if in the Stress stage (the Plan stage

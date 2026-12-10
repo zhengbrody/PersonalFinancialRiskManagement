@@ -116,6 +116,36 @@ test.describe("first run", () => {
     await expect(page.getByTestId("risk-fit-prompt")).toHaveCount(0);
   });
 
+  test("Today's Risk Fit step opens on the question itself", async ({ page }) => {
+    await page.route("**/api/v1/journey", (route) =>
+      route.fulfill(ok({ first_portfolio_at: "2026-01-01", first_score_at: "2026-01-01" })),
+    );
+    await page.goto("/");
+    await page.getByRole("link", { name: "Set Risk Fit" }).click();
+    await expect(page).toHaveURL(/\/analyze\?view=overview#risk-fit$/);
+    await expect(page.getByTestId("analyze-overall-score")).toBeVisible();
+    const question = page.getByTestId("risk-fit-prompt").getByLabel("Risk tolerance");
+    await expect(question).toBeFocused();
+    await expect(question).toBeInViewport();
+  });
+
+  test("a score that cannot be refreshed after Risk Fit stays on screen, and says so", async ({ page }) => {
+    await page.goto("/analyze?view=overview");
+    await expect(page.getByTestId("analyze-overall-score")).toHaveText("782");
+    let down = true;
+    await page.route("**/api/v1/risk/score_from_active", (route) =>
+      down ? route.fulfill(fail(500, "server_error")) : route.fallback(),
+    );
+    const prompt = page.getByTestId("risk-fit-prompt");
+    await prompt.getByLabel("Risk tolerance").selectOption("4");
+    await prompt.getByRole("button", { name: "Confirm preferences" }).click();
+    await expect(page.getByText("We could not update your score just now.")).toBeVisible();
+    await expect(page.getByTestId("analyze-overall-score")).toHaveText("782");
+    down = false;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByText("We could not update your score just now.")).toHaveCount(0);
+  });
+
   test("/score sends a signed-in user to their own score", async ({ page }) => {
     await page.goto("/score");
     await expect(page).toHaveURL(/\/analyze\?view=overview$/);
@@ -152,7 +182,7 @@ test.describe("the public /score sandbox", () => {
     await expect(page.getByTestId("score-page-overall")).toHaveText("611");
     await expect(page.getByText("Illustrative Portfolio Health Score")).toBeVisible();
     await expect(page.getByText(/not live history for the tickers/)).toBeVisible();
-    for (const tab of ["Overview", "Drivers", "What Changed", "Actions"]) {
+    for (const tab of ["Overview", "Drivers"]) {
       await expect(page.getByRole("tab", { name: tab })).toBeVisible();
     }
     await expect(page).toHaveURL(/\/score$/);

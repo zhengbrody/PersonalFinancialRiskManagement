@@ -6,7 +6,10 @@ const last: { data: unknown; isLoading: boolean } = { data: undefined, isLoading
 const explain = vi.fn();
 vi.mock("@/lib/queries", () => ({
   useLastSnapshot: () => last,
-  useRiskExplain: (input: unknown) => explain(input),
+  useRiskExplain: (input: unknown) => {
+    explain(input);
+    return { data: undefined, isLoading: false };
+  },
 }));
 
 import { useScoreExplain } from "./use-score-explain";
@@ -29,6 +32,12 @@ describe("useScoreExplain", () => {
     last.isLoading = true;
     renderHook(() => useScoreExplain(SCORE));
     expect(explain).toHaveBeenLastCalledWith(null);
+  });
+
+  it("counts waiting for the previous score as loading, but not waiting for nothing", () => {
+    last.isLoading = true;
+    expect(renderHook(() => useScoreExplain(SCORE)).result.current.isLoading).toBe(true);
+    expect(renderHook(() => useScoreExplain(undefined)).result.current.isLoading).toBe(false);
   });
 
   it("does not ask without a score", () => {

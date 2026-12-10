@@ -37,7 +37,7 @@ describe("computePrimaryAction — fixed priority order", () => {
     const scored = { ...fresh, hasScore: true };
     expect(computePrimaryAction(scored)).toMatchObject({
       kind: "confirm_risk_fit",
-      href: "/analyze?view=overview", // asked inline, next to the score
+      href: "/analyze?view=overview#risk-fit", // asked inline, next to the score
     });
     expect(computePrimaryAction({ ...scored, hasRiskFit: true }).kind).toBe("first_driver_view");
   });
@@ -89,6 +89,7 @@ describe("journeySteps", () => {
     const r = journeySteps({ hasPortfolio: true, hasRiskFit: false, hasScore: false, hasDriverView: false, hasStressTest: false, hasPlan: false, hasPlanReviewed: false });
     expect(r.steps.map((s) => s.key)).toEqual(["portfolio", "score", "risk-fit", "drivers", "stress", "plan", "review"]);
     expect(r.steps[r.nextIndex].key).toBe("score");
+    expect(r.steps[2].href).toBe("/analyze?view=overview#risk-fit");
   });
   it("has seven steps ending with 'Review a saved plan'", () => {
     const r = journeySteps({ hasPortfolio: true, hasRiskFit: true, hasScore: true, hasDriverView: true, hasStressTest: true, hasPlan: true, hasPlanReviewed: false });

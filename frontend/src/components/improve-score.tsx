@@ -28,7 +28,6 @@ export function buildLevers(score: ScoreResponse): Lever[] {
 
   const vol = num(m.annual_volatility);
   const beta = num(m.beta_to_benchmark);
-  const dd = num(m.max_drawdown);
   const sharpe = num(m.sharpe_ratio);
   const leverage = num(m.leverage);
   const topName = num(c?.top_holding_weight) ?? 0;
@@ -70,15 +69,6 @@ export function buildLevers(score: ScoreResponse): Lever[] {
       title: "Reduce market sensitivity",
       detail: `Beta ${beta.toFixed(2)} vs your ${targetBeta.toFixed(2)} target — lower-beta or defensive names cut how hard the market drags you.`,
       q: "How do I lower my portfolio beta?",
-    });
-  }
-  if (dd != null && dd < -0.3) {
-    levers.push({
-      key: "drawdown",
-      sev: dd < -0.45 ? 3 : 2,
-      title: "Add a downside cushion",
-      detail: `A ${pct0(Math.abs(dd))} modelled drawdown is steep — a defensive sleeve (bonds, gold, cash) softens a selloff.`,
-      q: "How can I protect against a big drawdown?",
     });
   }
   if (sharpe != null && sharpe < 0.5) {

@@ -21,7 +21,6 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs } from "@/components/ui/tabs";
 import { ScoreGauge, scoreBand } from "@/components/score-gauge";
-import { ActionSimulate } from "@/components/action-simulate";
 import { ScoreDrivers } from "@/components/score-drivers";
 import { ScoreConcentration } from "@/components/score-concentration";
 import {
@@ -32,7 +31,7 @@ import {
 import { ImproveScore } from "@/components/improve-score";
 import { PortfolioValueSummary } from "@/components/portfolio-value-summary";
 import { DataConfidence } from "@/components/data-confidence";
-import { ScoreChangeReport, ReasonCodes } from "@/components/score-change-report";
+import { ReasonCodes } from "@/components/score-change-report";
 import { RegimeContextLine } from "@/components/regime-context";
 import { track } from "@/lib/analytics";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -44,8 +43,6 @@ import type { Holding, ScoreRequest, ScoreResponse } from "@/lib/schemas";
 const COCKPIT_TABS = [
   { value: "overview", label: "Overview" },
   { value: "drivers", label: "Drivers" },
-  { value: "changed", label: "What Changed" },
-  { value: "actions", label: "Actions" },
 ];
 
 type HoldingRow = { ticker: string; market_value: string };
@@ -357,8 +354,6 @@ function ResultPanel({ result }: { result: ScoreResponse }) {
           <ImproveScore score={result} />
         </div>
       )}
-      {tab === "changed" && <ScoreChangeReport score={result} />}
-      {tab === "actions" && <ActionSimulate />}
 
       <p className="pt-1 text-sm">
         <Link href="/analyze?view=drivers" className="text-primary hover:underline">

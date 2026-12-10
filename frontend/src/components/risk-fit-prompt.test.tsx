@@ -9,11 +9,11 @@ const prefs: { data: unknown; isError: boolean; isLoading: boolean } = {
   isError: false,
   isLoading: false,
 };
-const mutate = vi.fn();
+const mutateAsync = vi.fn();
 const saveFailed = { on: false };
 vi.mock("@/lib/queries", () => ({
   useCopilotPreferences: () => prefs,
-  useSaveCopilotPreferences: () => ({ mutate, isPending: false, isError: saveFailed.on }),
+  useSaveCopilotPreferences: () => ({ mutateAsync, isPending: false, isError: saveFailed.on }),
   useClearCopilotPreferences: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
@@ -31,7 +31,6 @@ describe("RiskFitPrompt", () => {
   it.each([
     ["loading", { data: undefined, isError: false }],
     ["unavailable", { data: undefined, isError: true }],
-    ["unavailable after a read", { data: { confirmed: false }, isError: true }],
     ["already answered", { data: { confirmed: true, risk_tolerance: 2 }, isError: false }],
   ])("stays away when preferences are %s", (_, state) => {
     Object.assign(prefs, state);
@@ -52,25 +51,67 @@ describe("RiskFitPrompt", () => {
     expect(screen.getByRole("button", { name: "Confirm preferences" })).toBeDisabled();
   });
 
-  it("confirms the save even though the saved answer arrives before the form hears back", () => {
-    const { rerender } = render(<RiskFitPrompt />);
+  /** Answer, press Confirm, and return the function that lands the save. */
+  function confirmRisk() {
+    let land!: () => void;
+    mutateAsync.mockReturnValue(new Promise<void>((resolve) => (land = resolve)));
+    const button = screen.getByRole("button", { name: "Confirm preferences" });
     fireEvent.change(screen.getByLabelText("Risk tolerance"), { target: { value: "4" } });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm preferences" }));
-    const [body, options] = mutate.mock.calls[0];
-    expect(body).toMatchObject({ risk_tolerance: 4, concentration_limit: null });
+    button.focus();
+    fireEvent.click(button);
+    return async (rerender: () => void) => {
+      // The cached answer updates first, which removes the form …
+      prefs.data = { confirmed: true, risk_tolerance: 4 };
+      rerender();
+      // … and only then does the save report back.
+      await act(async () => land());
+    };
+  }
 
-    // The cache is updated first …
-    prefs.data = { confirmed: true, risk_tolerance: 4 };
-    rerender(<RiskFitPrompt />);
-    expect(screen.getByLabelText("Risk tolerance")).toBeInTheDocument();
-    // … and only then does the form's own success handler run.
-    act(() => options.onSuccess());
+  it("confirms the save even though the form is gone by the time it lands", async () => {
+    const view = render(<RiskFitPrompt />);
+    const land = confirmRisk();
+    expect(mutateAsync.mock.calls[0][0]).toMatchObject({ risk_tolerance: 4, concentration_limit: null });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    await land(() => view.rerender(<RiskFitPrompt />));
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("Risk Fit saved.");
     expect(status).toHaveFocus();
     expect(screen.queryByLabelText("Risk tolerance")).not.toBeInTheDocument();
     // No preference value reaches analytics.
     expect(track).toHaveBeenCalledWith("copilot_prefs_confirmed", {});
+  });
+
+  it("does not pull focus back from someone who has moved on", async () => {
+    const ui = (
+      <>
+        <RiskFitPrompt />
+        <input aria-label="elsewhere" />
+      </>
+    );
+    const view = render(ui);
+    const land = confirmRisk();
+    screen.getByLabelText("elsewhere").focus();
+    await land(() => view.rerender(ui));
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.getByLabelText("elsewhere")).toHaveFocus();
+  });
+
+  it("goes away when the question was answered somewhere else", () => {
+    const { rerender, container } = render(<RiskFitPrompt />);
+    prefs.data = { confirmed: true, risk_tolerance: 2 };
+    rerender(<RiskFitPrompt />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it.each([
+    ["#risk-fit", true],
+    ["", false],
+  ])("a link to '%s' puts the cursor on the question: %s", (hash, focused) => {
+    window.location.hash = hash;
+    render(<RiskFitPrompt />);
+    expect(document.activeElement === screen.getByLabelText("Risk tolerance")).toBe(focused);
+    window.location.hash = "";
   });
 
   it("keeps an answer in progress when a background refresh fails", () => {
@@ -81,11 +122,14 @@ describe("RiskFitPrompt", () => {
     expect(screen.getByLabelText("Risk tolerance")).toHaveValue("4");
   });
 
-  it("says the save failed, and never that it worked", () => {
+  it("says the save failed, and never that it worked", async () => {
     saveFailed.on = true;
+    mutateAsync.mockRejectedValue(new Error("down"));
     render(<RiskFitPrompt />);
     fireEvent.change(screen.getByLabelText("Risk tolerance"), { target: { value: "4" } });
-    fireEvent.click(screen.getByRole("button", { name: "Confirm preferences" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Confirm preferences" }));
+    });
     expect(screen.getByRole("alert")).toHaveTextContent("Could not save");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });

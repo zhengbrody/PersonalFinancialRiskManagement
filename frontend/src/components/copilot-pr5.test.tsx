@@ -74,7 +74,7 @@ const SECTIONED_ANSWER = {
 
 beforeEach(() => {
   prefsMock.mockReturnValue({ data: undefined, isLoading: false, isError: false });
-  saveMock.mockReturnValue({ mutate: vi.fn(), isPending: false, isError: false });
+  saveMock.mockReturnValue({ mutateAsync: vi.fn(), isPending: false, isError: false });
   clearMock.mockReturnValue({ mutate: vi.fn(), isPending: false });
   insightsMock.mockReturnValue({ data: undefined, isLoading: false, isError: false });
   window.sessionStorage?.clear?.();
@@ -132,22 +132,21 @@ describe("preferences card", () => {
   });
 
   it("confirms with the percent field converted to a 0-1 ratio", () => {
-    const mutate = vi.fn();
+    const mutateAsync = vi.fn().mockResolvedValue({});
     prefsMock.mockReturnValue({
       data: { confirmed: false },
       isLoading: false,
       isError: false,
     });
-    saveMock.mockReturnValue({ mutate, isPending: false, isError: false });
+    saveMock.mockReturnValue({ mutateAsync, isPending: false, isError: false });
     render(<CopilotPreferencesCard />);
     fireEvent.change(screen.getByLabelText("Risk tolerance"), { target: { value: "3" } });
     fireEvent.change(screen.getByLabelText("Single-name concentration limit percent"), {
       target: { value: "25" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Confirm preferences" }));
-    expect(mutate).toHaveBeenCalledWith(
+    expect(mutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({ risk_tolerance: 3, concentration_limit: 0.25 }),
-      expect.anything(),
     );
   });
 

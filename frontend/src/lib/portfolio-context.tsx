@@ -43,7 +43,7 @@ import { type PortfolioRow, useActivatePortfolio, useMyPortfolios } from "./quer
 // ["copilot-preferences"] (user-level memory, identical across books) and any
 // ticker/macro/public key (portfolio-independent).
 export const PORTFOLIO_SCOPED_RESET_KEYS: QueryKey[] = [
-  ["risk"], // score_active · last_snapshot · snapshot_history · simulate_actions · alerts · explain · score_changes (+ cheap public benchmarks refetch)
+  ["risk"], // score_active · last_snapshot · snapshot_history · simulate_actions · alerts · score_changes (+ cheap public benchmarks refetch)
   ["institutions", "smart_money"],
   ["copilot-insights"],
   ["options-analyze"],
@@ -69,6 +69,9 @@ export type PortfolioContextValue = {
   /** Atomically switch the active book. Respects unsaved-analysis guards
    *  unless `{ force: true }`; a blocked switch sets `pendingSwitchId`. */
   switchPortfolio: (portfolioId: string, opts?: { force?: boolean }) => Promise<void>;
+  /** Show a just-created book the server already made active as the active one,
+   *  here and in the account's other tabs. */
+  adoptActivePortfolio: (row: PortfolioRow) => Promise<void>;
   /** A switch a guard blocked, awaiting the user's Discard/Stay choice. */
   pendingSwitchId: string | null;
   confirmDiscardAndSwitch: () => Promise<void>;
@@ -81,9 +84,9 @@ export type PortfolioContextValue = {
 const PortfolioContext = createContext<PortfolioContextValue | undefined>(undefined);
 
 /** Reset every portfolio-scoped cache: cancel in-flight, drop cached data so no
- *  stale flash, then refresh the list. Shared by a local switch, a broadcast
- *  from another tab, and creating a book that becomes the active one. */
-export async function applyPortfolioSwitch(qc: QueryClient, userId: string | null): Promise<void> {
+ *  stale flash, then refresh the list. Shared by a local change of active book
+ *  and a broadcast from another tab. */
+async function applyPortfolioSwitch(qc: QueryClient, userId: string | null): Promise<void> {
   await Promise.all(
     PORTFOLIO_SCOPED_RESET_KEYS.map((key) => qc.cancelQueries({ queryKey: key })),
   );
@@ -119,6 +122,20 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     activeIdRef.current = activePortfolioId;
   }, [activePortfolioId]);
 
+  // Deleting the active book, or editing which one is active, changes the book
+  // without a switch. Its numbers must not linger under the new name either.
+  const shownRef = useRef<string | null>(null); // a change already handled
+  const previousIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const previous = previousIdRef.current;
+    const handled = shownRef.current === activePortfolioId;
+    previousIdRef.current = activePortfolioId;
+    shownRef.current = null;
+    if (previous && activePortfolioId && previous !== activePortfolioId && !handled) {
+      void applyPortfolioSwitch(qc, userId);
+    }
+  }, [activePortfolioId, qc, userId]);
+
   // The receiver's OWN channel — posting through it gives free self-exclusion
   // (BroadcastChannel never delivers a message to the object that sent it), so
   // the initiating tab can't re-process its own switch.
@@ -142,36 +159,47 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  /** The server has a new active book: show it at once (before the list
+   *  refetch confirms it), drop everything computed for the previous one, and
+   *  tell the account's OTHER tabs (self-excluded by BroadcastChannel). */
+  const showActive = useCallback(
+    async (portfolioId: string, update: (books: PortfolioRow[]) => PortfolioRow[]) => {
+      shownRef.current = portfolioId;
+      qc.setQueryData(
+        ["portfolios", "me", userId],
+        (old: { portfolios: PortfolioRow[] } | undefined) =>
+          old ? { ...old, portfolios: update(old.portfolios) } : old,
+      );
+      await applyPortfolioSwitch(qc, userId);
+      if (userId) {
+        channelRef.current?.postMessage({
+          type: "switch",
+          userId,
+          portfolioId,
+        } satisfies SwitchMessage);
+      }
+    },
+    [qc, userId],
+  );
+
+  const adoptActivePortfolio = useCallback(
+    (row: PortfolioRow) =>
+      showActive(row.id, (books) => [
+        row,
+        ...books.filter((p) => p.id !== row.id).map((p) => ({ ...p, is_default: false })),
+      ]),
+    [showActive],
+  );
+
   const doSwitch = useCallback(
     async (portfolioId: string) => {
       setPendingSwitchId(null);
       setSwitchingId(portfolioId);
       try {
         await activate.mutateAsync(portfolioId);
-        // Optimistic: flip is_default in the cached list so `current` (and the
-        // bar) update instantly, before the invalidate refetch confirms it.
-        qc.setQueryData(
-          ["portfolios", "me", userId],
-          (old: { portfolios: PortfolioRow[] } | undefined) =>
-            old
-              ? {
-                  ...old,
-                  portfolios: old.portfolios.map((p) => ({
-                    ...p,
-                    is_default: p.id === portfolioId,
-                  })),
-                }
-              : old,
+        await showActive(portfolioId, (books) =>
+          books.map((p) => ({ ...p, is_default: p.id === portfolioId })),
         );
-        await applyPortfolioSwitch(qc, userId);
-        // Notify the account's OTHER tabs (self-excluded by BroadcastChannel).
-        if (userId) {
-          channelRef.current?.postMessage({
-            type: "switch",
-            userId,
-            portfolioId,
-          } satisfies SwitchMessage);
-        }
         track("portfolio_switched", {}); // id/name/ticker NEVER sent
       } catch {
         // Switch failed → resync the list to server truth (no optimistic lie).
@@ -180,7 +208,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
         setSwitchingId(null);
       }
     },
-    [activate, qc, userId],
+    [activate, qc, userId, showActive],
   );
 
   const switchPortfolio = useCallback(
@@ -215,6 +243,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
         // The other tab already flipped is_default server-side; refetching the
         // list here updates `current`, and the reset clears this tab's stale
         // analysis so it re-fetches for the new book.
+        shownRef.current = msg.portfolioId;
         void applyPortfolioSwitch(qc, userId);
       }
     };
@@ -233,6 +262,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       hasPortfolios: list.length > 0,
       switchingId,
       switchPortfolio,
+      adoptActivePortfolio,
       pendingSwitchId,
       confirmDiscardAndSwitch,
       cancelSwitch,
@@ -246,6 +276,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       portfolios.isLoading,
       switchingId,
       switchPortfolio,
+      adoptActivePortfolio,
       pendingSwitchId,
       confirmDiscardAndSwitch,
       cancelSwitch,
@@ -276,6 +307,7 @@ const INERT: PortfolioContextValue = {
   hasPortfolios: false,
   switchingId: null,
   switchPortfolio: async () => {},
+  adoptActivePortfolio: async () => {},
   pendingSwitchId: null,
   confirmDiscardAndSwitch: async () => {},
   cancelSwitch: () => {},

@@ -2,7 +2,7 @@
  * saving the result as a plan. */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ScoreResponse } from "@/lib/schemas";
 
@@ -12,10 +12,10 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   apiFetch,
 }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
-const book = { id: "pf1" };
+const ctx = { current: { id: "pf1" } };
 const registerUnsavedGuard = () => () => {};
 vi.mock("@/lib/portfolio-context", () => ({
-  usePortfolioContext: () => ({ current: book, registerUnsavedGuard }),
+  usePortfolioContext: () => ({ ...ctx, registerUnsavedGuard }),
 }));
 vi.mock("@/lib/queries", () => ({
   useMyPortfolios: () => ({ data: undefined }),
@@ -23,17 +23,24 @@ vi.mock("@/lib/queries", () => ({
   useCopilotPreferences: () => ({ data: undefined, isLoading: false, isError: false }),
 }));
 vi.mock("@/components/whatif-compare", () => ({ WhatIfCompare: () => <div>compare</div> }));
-vi.mock("@/components/save-as-plan", () => ({ SaveAsPlan: () => <div>save-form</div> }));
+vi.mock("@/components/save-as-plan", () => ({ 
+  SaveAsPlan: ({ proposedChanges }: { proposedChanges: unknown }) => (
+    <div data-testid="save-form">{JSON.stringify(proposedChanges)}</div>
+  ),
+}));
 
 import { WhatIfLab } from "./whatif-lab";
 
+type Settle = { resolve: (v: unknown) => void; reject: (e: Error) => void };
 const BASELINE = { overall_score: 700, risk_preference: 2 } as ScoreResponse;
+
+const lab = (baseline = BASELINE) => (
+  <WhatIfLab baseline={baseline} saveContext={{ portfolioId: "pf1", source: "scenario" }} />
+);
 
 async function runWith(tolerance?: string) {
   const user = userEvent.setup();
-  render(
-    <WhatIfLab baseline={BASELINE} saveContext={{ portfolioId: "pf1", source: "scenario" }} />,
-  );
+  const view = render(lab());
   await user.click(screen.getByRole("button", { name: "Add row" }));
   await user.type(screen.getByLabelText("Ticker"), "spy");
   await user.type(screen.getByLabelText("Market value"), "1000");
@@ -42,9 +49,11 @@ async function runWith(tolerance?: string) {
   }
   await user.click(screen.getByRole("button", { name: "Run what-if" }));
   await screen.findByText("compare");
+  return { user, view };
 }
 
 beforeEach(() => {
+  ctx.current = { id: "pf1" };
   apiFetch.mockReset();
   apiFetch.mockImplementation(async (_path: string, init: { body: { risk_preference: number } }) => ({
     overall_score: 650,
@@ -65,5 +74,67 @@ describe("WhatIfLab risk tolerance", () => {
     expect(apiFetch.mock.calls[0][1].body.risk_preference).toBe(5);
     expect(screen.getByText(/different risk tolerance from your real score/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save as risk plan" })).not.toBeInTheDocument();
+  });
+
+  it("closes a save form that is already open when the real score's tolerance moves away", async () => {
+    const { user, view } = await runWith();
+    await user.click(screen.getByRole("button", { name: "Save as risk plan" }));
+    expect(screen.getByTestId("save-form")).toBeInTheDocument();
+    view.rerender(lab({ ...BASELINE, risk_preference: 4 }));
+    expect(screen.queryByTestId("save-form")).not.toBeInTheDocument();
+  });
+
+  it("forgets the chosen tolerance when the book changes", async () => {
+    const { user, view } = await runWith("5");
+    ctx.current = { id: "pf2" };
+    view.rerender(lab());
+    await user.click(screen.getByRole("button", { name: "Add row" }));
+    expect(screen.getByLabelText("Risk tolerance for this test")).toHaveValue("2");
+  });
+});
+
+describe("WhatIfLab results belong to the holdings that were scored", () => {
+  it("will not save holdings that were edited after the run, until it is run again", async () => {
+    const { user } = await runWith();
+    await user.click(screen.getByRole("button", { name: "Save as risk plan" }));
+    await user.click(screen.getByRole("button", { name: "+10%" }));
+    expect(screen.queryByTestId("save-form")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save as risk plan" })).not.toBeInTheDocument();
+    expect(screen.getByText(/You changed the holdings after this run/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Run what-if" }));
+    await user.click(await screen.findByRole("button", { name: "Save as risk plan" }));
+    expect(screen.getByTestId("save-form")).toHaveTextContent("1100");
+  });
+
+  it("holdings edited while a run is in flight count as edited", async () => {
+    const { user, view } = await runWith();
+    let land!: (v: unknown) => void;
+    apiFetch.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    await user.click(screen.getByRole("button", { name: "Run what-if" }));
+    await user.click(screen.getByRole("button", { name: "+10%" }));
+    await act(async () => land({ overall_score: 600, risk_preference: 2 }));
+    view.rerender(lab());
+    expect(screen.getByText(/You changed the holdings after this run/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["result", (land: Settle) => land.resolve({ overall_score: 600, risk_preference: 2 })],
+    ["failure", (land: Settle) => land.reject(new Error("down"))],
+  ])("drops a late %s from the book the user has left", async (_, settle) => {
+    const { user, view } = await runWith();
+    let land!: Settle;
+    apiFetch.mockReturnValue(new Promise((resolve, reject) => (land = { resolve, reject })));
+    await user.click(screen.getByRole("button", { name: "Run what-if" }));
+    ctx.current = { id: "pf2" };
+    view.rerender(lab());
+    // The new book can be tested straight away, and its run is its own.
+    apiFetch.mockReturnValue(new Promise(() => {}));
+    await user.click(screen.getByRole("button", { name: "Add row" }));
+    await user.click(screen.getByRole("button", { name: "Run what-if" }));
+    await act(async () => settle(land));
+    expect(screen.getByRole("button", { name: "Scoring…" })).toBeDisabled();
+    expect(screen.queryByText("compare")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Could not score/)).not.toBeInTheDocument();
   });
 });
