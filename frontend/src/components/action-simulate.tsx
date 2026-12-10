@@ -127,7 +127,7 @@ function LeverCard({ card }: { card: ActionCardT }) {
               </ul>
             )}
             <Link
-              href="#whatif"
+              href="/analyze?view=stress"
               className="inline-block text-xs font-medium text-primary hover:underline"
             >
               Open the what-if lab to adjust →

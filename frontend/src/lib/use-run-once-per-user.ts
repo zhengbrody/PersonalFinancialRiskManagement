@@ -5,8 +5,7 @@ import { useEffect, useRef } from "react";
  * user OBJECT, which Supabase recreates on every token refresh / tab refocus),
  * with a ref guard so a refresh/refocus doesn't re-fire while a genuine user
  * switch (sign out → in as someone else) does. Used by the pages that
- * auto-run an active-portfolio mutation on mount (dashboard, /risk,
- * /scenarios, /score).
+ * auto-run an active-portfolio mutation on mount.
  *
  * Pass `null`/`undefined` userId to skip (e.g. anonymous visitors).
  */

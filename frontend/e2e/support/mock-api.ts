@@ -18,7 +18,7 @@ import { E2E_USER } from "./auth";
 const envelope = (data: unknown) =>
   JSON.stringify({ data, error: null, meta: { request_id: "e2e-stub", elapsed_ms: 0 } });
 
-/** Drives the dashboard hero + /score. Matches scoreResponseSchema. */
+/** Drives the dashboard hero + the Analyze Overview. Matches scoreResponseSchema. */
 export const SCORE = {
   overall_score: 782,
   risk_preference: 3,

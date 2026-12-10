@@ -65,26 +65,26 @@ test.describe("real auth smoke (live Supabase + backend)", () => {
     test.setTimeout(120_000);
     await login(page);
 
-    // /score signed-in auto-scores the saved portfolio via the real backend
-    // (/risk/score_from_active) — the rendered 0–1000 score IS the proof of
-    // the real JWT → backend chain on a data route.
+    // The Analyze Overview auto-scores the saved portfolio via the real
+    // backend (/risk/score_from_active) — the rendered 0–1000 score IS the
+    // proof of the real JWT → backend chain on a data route.
     //
     // History: this test previously asserted the account email was visible on
     // /score. PR #140 (privacy) removed email from the top bar, and /score
     // renders it nowhere else — the assertion silently went stale and the
     // nightly burned red for 15 nights. Assert the product-meaningful signal
     // (a real score through the real backend), not incidental PII display.
-    await page.goto("/score");
-    await expect(page).toHaveURL(/\/score/);
+    // (It moved from /score in 2026-12: /score now sends signed-in users here.)
+    await page.goto("/analyze?view=overview");
 
     // SELF-SEEDING: the bot keeps a 1-share SPY portfolio as its fixture.
-    // Signed-in /score shows exactly one of two states: the score tile, or
-    // the "Set up your portfolio" empty state (itself proof of an authed
+    // The Overview shows exactly one of two states: the score, or the "No
+    // portfolio yet" empty state (itself proof of an authed
     // backend round-trip that returned zero rows). On the empty state,
     // create the fixture through the REAL backend with the REAL session
     // token — an authed WRITE is an even stronger smoke — then reload.
-    const emptyState = page.getByText("Set up your portfolio");
-    const scoreTile = page.getByTestId("score-page-overall");
+    const emptyState = page.getByText("No portfolio yet", { exact: true });
+    const scoreTile = page.getByTestId("analyze-overall-score");
     await expect(emptyState.or(scoreTile).first()).toBeVisible({ timeout: 30_000 });
 
     if (await emptyState.isVisible()) {

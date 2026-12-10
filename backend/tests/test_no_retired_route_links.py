@@ -1,5 +1,7 @@
 """Server-emitted links (Copilot insights, emails) must not point at pages
-that now only redirect. The frontend has the matching check for its own code."""
+that now only redirect. /score redirects too, for anyone signed in, and every
+server-emitted link is for a signed-in user. The frontend has the matching check for its own code.
+"""
 
 import re
 from pathlib import Path
@@ -7,11 +9,19 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1] / "app"
 # href="/risk", href="{site}/quant", href='/scenarios?x' ... but not
 # /risk-today, /api/v1/risk/..., or /portfolios/<id>/risk.
-RETIRED_LINK = re.compile(r"""href\s*=\s*["'](?:\{site\})?/(risk|scenarios|quant)(?=["'?#/])""")
+RETIRED_LINK = re.compile(
+    r"""href\s*=\s*["'](?:\{site\})?/(risk|scenarios|quant|score)(?=["'?#/])"""
+)
 
 
 def test_pattern_matches_links_and_only_links():
-    for hit in ['href="/risk"', 'href="{site}/risk"', "href='/quant?x=1'", 'href = "/scenarios/"']:
+    for hit in [
+        'href="/risk"',
+        'href="{site}/risk"',
+        "href='/quant?x=1'",
+        'href="/score"',
+        'href = "/scenarios/"',
+    ]:
         assert RETIRED_LINK.search(hit), hit
     for miss in [
         'href="/risk-today"',

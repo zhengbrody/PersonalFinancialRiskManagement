@@ -62,7 +62,7 @@ test.describe("broker import", () => {
     );
 
     // review step has not touched the form
-    await expect(page.getByLabel("Ticker 1")).toHaveValue("SPY");
+    await expect(page.getByLabel("Ticker 1")).toHaveValue("");
 
     // no page-level horizontal overflow (tables scroll inside their own box)
     expect(

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Concentration preview for the Health Score Overview — top name / top-5 /
+ * Concentration preview among the score details — top name / top-5 /
  * effective holdings / top sector, with an amber flag when one name >25% or one
  * sector >50% of the book. Pure display of the score response's `concentration`
  * block (cheap weights + sector roll-up, no extra fetch). The full sector +

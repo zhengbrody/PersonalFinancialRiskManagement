@@ -215,7 +215,7 @@ def _score_move_insight(rep, confidence, now) -> Optional[InsightOut]:
         as_of=now,
         missing_data=missing,
         suggested_next_analysis=InsightNextAnalysis(
-            label="Open the What-changed breakdown", href="/score"
+            label="Open the What-changed breakdown", href="/analyze?view=history"
         ),
     )
 
@@ -243,7 +243,7 @@ def _dimension_insight(rep, confidence, now) -> Optional[InsightOut]:
         confidence=confidence,
         as_of=now,
         suggested_next_analysis=InsightNextAnalysis(
-            label="Inspect the score drivers", href="/score"
+            label="Inspect the score drivers", href="/analyze?view=drivers"
         ),
     )
 
@@ -436,7 +436,8 @@ def _data_quality_insight(score, now) -> InsightOut:
         as_of=now,
         missing_data=reasons or ["data quality below the directional floor"],
         suggested_next_analysis=InsightNextAnalysis(
-            label="Check the data-confidence panel on your score", href="/score"
+            label="Check the data-confidence panel on your score",
+            href="/analyze?view=overview",
         ),
     )
 

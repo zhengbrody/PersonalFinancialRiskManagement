@@ -82,25 +82,26 @@ export function computePrimaryAction(i: TodayInputs): TodayAction {
       cta: "Review data coverage",
     };
   }
+  // The score comes first: it is usable straight away, measured against a
+  // labelled neutral baseline until Risk Fit is confirmed.
+  if (!i.hasScore) {
+    return {
+      kind: "review_score",
+      title: "See your Health Score",
+      description: "One number for how healthy your portfolio's risk looks, and what to look at first.",
+      href: "/analyze?view=overview",
+      cta: "See my score",
+    };
+  }
   if (!i.hasRiskFit) {
     return {
       kind: "confirm_risk_fit",
       title: "Set your Risk Fit",
       description:
-        "Confirm your horizon, liquidity needs, and risk limits before interpreting the score.",
-      // Phase 0A owns the profile UI. This stable anchor is the integration
-      // contract; the existing preferences card remains a safe fallback.
-      href: "/copilot#risk-fit",
+        "Your score assumes a balanced risk level. Tell us how much risk you are comfortable with so it is measured against yours.",
+      // The Overview asks for it inline, next to the score.
+      href: "/analyze?view=overview#risk-fit",
       cta: "Set Risk Fit",
-    };
-  }
-  if (!i.hasScore) {
-    return {
-      kind: "review_score",
-      title: "Review your Health Score",
-      description: "Start with the overall signal and check whether the underlying data is complete.",
-      href: "/analyze?view=overview",
-      cta: "Open overview",
     };
   }
   if (!i.hasDriverView) {
@@ -222,13 +223,8 @@ export function journeySteps(i: {
 }): { steps: JourneyStep[]; nextIndex: number; allDone: boolean } {
   const steps: JourneyStep[] = [
     { key: "portfolio", label: "Add your portfolio", done: i.hasPortfolio, href: "/portfolios/new" },
-    {
-      key: "risk-fit",
-      label: "Confirm your Risk Fit",
-      done: i.hasRiskFit,
-      href: "/copilot#risk-fit",
-    },
-    { key: "score", label: "Get your health score", done: i.hasScore, href: "/analyze?view=overview" },
+    { key: "score", label: "See your health score", done: i.hasScore, href: "/analyze?view=overview" },
+    { key: "risk-fit", label: "Set your Risk Fit", done: i.hasRiskFit, href: "/analyze?view=overview#risk-fit" },
     { key: "drivers", label: "See your risk drivers", done: i.hasDriverView, href: "/analyze?view=drivers" },
     { key: "stress", label: "Run a stress test", done: i.hasStressTest, href: "/analyze?view=stress" },
     // A FIRST plan is saved from a what-if in the Stress stage (the Plan stage

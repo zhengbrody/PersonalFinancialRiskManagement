@@ -13,13 +13,14 @@
  * lib/whatif + /risk/score; this is only the focused UI.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { WhatIfCompare } from "@/components/whatif-compare";
 import { SaveAsPlan } from "@/components/save-as-plan";
 import { apiFetch, ApiError } from "@/lib/api";
 import { track } from "@/lib/analytics";
 import { usePortfolioContext } from "@/lib/portfolio-context";
+import { RISK_TOLERANCES, isRiskFitConfirmed } from "@/lib/risk-fit";
 import {
   equityTickersFromHoldings,
   nonEquitySummary,
@@ -38,12 +39,10 @@ type HoldingRow = { ticker: string; market_value: string };
 
 export function WhatIfLab({
   baseline,
-  riskPreference,
   saveContext,
   onRunSuccess,
 }: {
   baseline: ScoreResponse | null;
-  riskPreference?: number;
   /** Fired after a sandbox re-score completes — a REAL stress interaction
    *  (used by the Analyze workspace to stamp the journey milestone). */
   onRunSuccess?: () => void;
@@ -55,6 +54,11 @@ export function WhatIfLab({
   const { current, registerUnsavedGuard } = usePortfolioContext();
   const [rows, setRows] = useState<HoldingRow[]>([]);
   const [sandbox, setSandbox] = useState<ScoreResponse | null>(null);
+  // The rows `sandbox` was scored from, so a plan never pairs one set of
+  // holdings with another's numbers.
+  const [scoredRows, setScoredRows] = useState<HoldingRow[] | null>(null);
+  // Which run (if any) may still report back; a switch makes it none.
+  const latestRun = useRef(0);
   const [showSave, setShowSave] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -62,15 +66,14 @@ export function WhatIfLab({
   const myPortfolios = useMyPortfolios();
   const preferences = useCopilotPreferences();
   const riskProfileReady =
-    riskPreference != null ||
     baseline?.risk_preference != null ||
     (!preferences.isLoading && !preferences.isError);
+  // This test's tolerance only; null = whatever the real score uses.
+  const [testTolerance, setTestTolerance] = useState<number | null>(null);
   const effectiveRiskPreference =
-    riskPreference ??
+    testTolerance ??
     baseline?.risk_preference ??
-    (preferences.data?.confirmed && preferences.data.risk_tolerance
-      ? preferences.data.risk_tolerance
-      : 3);
+    (isRiskFitConfirmed(preferences.data) ? preferences.data!.risk_tolerance! : 3);
   const activeBook = useMemo(
     () => myPortfolios.data?.portfolios.find((p) => p.id === current?.id) ?? current ?? undefined,
     [myPortfolios.data, current],
@@ -85,17 +88,31 @@ export function WhatIfLab({
   // mixed book's before→after isn't read as a whole-portfolio restatement.
   const excluded = useMemo(() => nonEquitySummary(activeBook?.holdings), [activeBook]);
 
+  const toleranceDiffers =
+    sandbox != null && baseline != null && sandbox.risk_preference !== baseline.risk_preference;
+  const cannotSave =
+    rows !== scoredRows
+      ? "You changed the holdings after this run. Run it again to save a plan."
+      : toleranceDiffers
+        ? // The difference is not only the holdings, so it is not the plan's impact.
+          "This test used a different risk tolerance from your real score, so part of the difference comes from that. Match it to save a plan."
+        : null;
+
   // Unsaved-analysis guard: a sandbox run that hasn't been saved is "dirty".
   useEffect(
     () => registerUnsavedGuard("whatif-lab", () => sandbox !== null),
     [registerUnsavedGuard, sandbox],
   );
-  // A portfolio switch invalidates the sandbox (it belonged to the prior book).
+  // A portfolio switch invalidates the sandbox (it belonged to the prior book),
+  // including a run that has not come back yet.
   useEffect(() => {
+    latestRun.current += 1;
+    setLoading(false);
     setRows([]);
     setSandbox(null);
     setShowSave(false);
     setError(null);
+    setTestTolerance(null);
   }, [current?.id]);
 
   function loadMyHoldings() {
@@ -119,6 +136,8 @@ export function WhatIfLab({
 
   async function run() {
     if (!riskProfileReady) return;
+    const thisRun = ++latestRun.current;
+    const stillWanted = () => thisRun === latestRun.current;
     setError(null);
     setLoading(true);
     try {
@@ -134,14 +153,16 @@ export function WhatIfLab({
         body: { holdings, risk_preference: effectiveRiskPreference },
         schema: scoreResponseSchema,
       });
+      if (!stillWanted()) return;
       setSandbox(data);
+      setScoredRows(rows);
       setShowSave(false); // a new run dismisses any open save form (no stale save)
       track("whatif_run");
       onRunSuccess?.();
     } catch (err) {
-      setError(err instanceof ApiError ? err : new ApiError(0, "unknown", String(err)));
+      if (stillWanted()) setError(err instanceof ApiError ? err : new ApiError(0, "unknown", String(err)));
     } finally {
-      setLoading(false);
+      if (stillWanted()) setLoading(false);
     }
   }
 
@@ -209,6 +230,20 @@ export function WhatIfLab({
               </button>
             </div>
           ))}
+          <label className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            Risk tolerance for this test
+            <select
+              className="min-h-9 rounded border border-border bg-background px-2 py-1 text-sm text-foreground"
+              value={effectiveRiskPreference}
+              onChange={(e) => setTestTolerance(Number(e.target.value))}
+            >
+              {RISK_TOLERANCES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </label>
           <Button type="button" size="sm" disabled={loading || !riskProfileReady} onClick={run}>
             {loading
               ? "Scoring…"
@@ -233,12 +268,13 @@ export function WhatIfLab({
               setShowSave(false);
             }}
           />
-          {saveContext && !showSave && (
+          {cannotSave && <p className="text-xs text-muted-foreground">{cannotSave}</p>}
+          {saveContext && !cannotSave && !showSave && (
             <Button type="button" size="sm" onClick={() => setShowSave(true)}>
               Save as risk plan
             </Button>
           )}
-          {saveContext && showSave && (
+          {saveContext && !cannotSave && showSave && (
             <SaveAsPlan
               portfolioId={saveContext.portfolioId}
               source={saveContext.source}

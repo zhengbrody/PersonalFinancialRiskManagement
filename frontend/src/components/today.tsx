@@ -37,6 +37,7 @@ import {
   useScoreChanges,
 } from "@/lib/queries";
 import type { ScoreChangeReport } from "@/lib/queries";
+import { isRiskFitConfirmed } from "@/lib/risk-fit";
 import { scoreChangeInput } from "@/lib/score-change-input";
 
 const SCORE_DROP_PTS = 25;
@@ -105,8 +106,7 @@ export function Today() {
   const hasScore = Boolean(journey.data?.first_score_at);
   const hasDriverView = Boolean(journey.data?.first_driver_viewed_at);
   const hasPlanReviewed = Boolean(journey.data?.first_plan_reviewed_at);
-  const hasRiskFit =
-    Boolean(riskFit.data?.confirmed) && riskFit.data?.risk_tolerance != null;
+  const hasRiskFit = isRiskFitConfirmed(riskFit.data);
 
   const inputs: TodayInputs = {
     hasPortfolio: hasPortfolios,

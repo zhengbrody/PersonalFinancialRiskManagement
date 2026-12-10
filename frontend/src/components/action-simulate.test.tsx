@@ -73,6 +73,7 @@ describe("ActionSimulate", () => {
     expect(screen.getByText(/Simulated portfolio \(nothing is traded\)/)).toBeInTheDocument();
     expect(screen.getByText("NVDA")).toBeInTheDocument();
     expect(screen.getByText("$25,000")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /what-if lab/ })).toHaveAttribute("href", "/analyze?view=stress");
   });
 
   it("falls back to the educational cards when there are no levers", () => {

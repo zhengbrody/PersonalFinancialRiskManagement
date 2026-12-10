@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Mini market-crash scenario for the Health Score Overview — a deterministic,
+ * Mini market-crash scenario among the score details — a deterministic,
  * first-order read computed ENTIRELY from numbers the score response already
  * returned (beta_to_benchmark, net_equity, var_95_daily). No extra fetch, no
  * AI, no invented figures. For the full per-holding sweep we link to the Risk

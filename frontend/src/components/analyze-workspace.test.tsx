@@ -66,12 +66,35 @@ const toolMounts = { factors: 0, replay: 0 };
 const sweepState: { data: unknown; isError: boolean } = { data: undefined, isError: false };
 const reportError = { on: false };
 let whatIfSuccess: (() => void) | undefined;
+const SCORE = {
+  overall_score: 720,
+  metrics: {},
+  data_confidence: null,
+  dimensions: { risk_match: { name: "Risk match", score: 2, status: "weak", detail: "" } },
+};
+const refetchScore = vi.fn();
+const scoreState = {
+  data: SCORE as unknown,
+  isFetching: false,
+  refetch: refetchScore,
+  isLoading: false,
+  isError: false,
+  error: new Error("x"),
+};
+const BOOKS = [
+  { id: "other", is_default: false, holdings: {} },
+  { id: "pf1", is_default: true, holdings: OPTION_HOLDINGS },
+];
+const booksState: { data: { portfolios: unknown[] } | undefined; isFetching: boolean } = {
+  data: { portfolios: BOOKS },
+  isFetching: false,
+};
 vi.mock("@/lib/queries", async (importOriginal) => ({
   // The real contract extraction runs, so the test covers which book it reads.
   activePortfolioOptionContracts: (
     await importOriginal<typeof import("@/lib/queries")>()
   ).activePortfolioOptionContracts,
-  useActiveScore: () => ({ data: { overall_score: 720, metrics: {}, data_confidence: null }, isLoading: false, isError: false }),
+  useActiveScore: () => scoreState,
   useLastSnapshot: () => ({ data: undefined }),
   useRiskExplain: () => ({ data: undefined, isLoading: false }),
   useRiskReport: () => ({
@@ -98,14 +121,7 @@ vi.mock("@/lib/queries", async (importOriginal) => ({
     reset: frontierReset,
     mutate: frontierMutate,
   }),
-  useMyPortfolios: () => ({
-    data: {
-      portfolios: [
-        { id: "other", is_default: false, holdings: {} },
-        { id: "pf1", is_default: true, holdings: OPTION_HOLDINGS },
-      ],
-    },
-  }),
+  useMyPortfolios: () => booksState,
   useHistoricalScenarios: () => ({ data: undefined, isPending: false, isError: false, reset: vi.fn(), mutate: historicalMutate }),
   useRecordMilestone: () => ({ mutate: recordMutate }),
 }));
@@ -117,7 +133,21 @@ vi.mock("@/components/score-gauge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/score-gauge")>()),
   ScoreGauge: () => <div>score-gauge</div>,
 }));
-vi.mock("@/components/risk-diagnosis", () => ({ RiskDiagnosis: () => <div>diagnosis</div> }));
+vi.mock("@/components/risk-diagnosis", () => ({
+  RiskDiagnosis: () => <div>diagnosis</div>,
+  ActionCards: () => <div>action-cards</div>,
+}));
+vi.mock("@/components/risk-alerts-card", () => ({
+  RiskAlertsCard: ({ input, source }: { input: unknown; source: string }) =>
+    input ? <div>what-to-watch:{source}</div> : null,
+}));
+vi.mock("@/components/risk-fit-prompt", () => ({ RiskFitPrompt: () => <div>risk-fit-prompt</div> }));
+vi.mock("@/components/score-details", () => ({ ScoreDetails: () => <div>score-details</div> }));
+vi.mock("@/components/score-drivers", () => ({ ScoreDrivers: () => <div>score-drivers</div> }));
+vi.mock("@/components/improve-score", () => ({ ImproveScore: () => <div>improve-score</div> }));
+vi.mock("@/components/share-risk-card-button", () => ({
+  ShareRiskCardButton: () => <div>share-button</div>,
+}));
 vi.mock("@/components/data-confidence", () => ({ DataConfidence: () => <div>confidence</div> }));
 vi.mock("@/components/risk-report", () => ({
   ReportSections: () => <div>report-sections</div>,
@@ -168,9 +198,16 @@ vi.mock("@/components/scenario-charts", () => ({
   MarketMoveSweep: () => <div>market-move-sweep</div>,
   EfficientFrontierChart: () => <div>frontier-chart</div>,
 }));
-vi.mock("@/components/metric-trend", () => ({ MetricTrend: () => <div>metric-trend</div> }));
+vi.mock("@/components/metric-trend", () => ({ MetricTrend: ({ metric }: { metric: string }) => <div>trend:{metric}</div> }));
 vi.mock("@/components/score-change-report", () => ({ ScoreChangeReport: () => <div>score-change</div> }));
-vi.mock("@/components/action-simulate", () => ({ ActionSimulate: () => <div>action-simulate</div> }));
+vi.mock("@/components/action-simulate", () => ({ 
+  ActionSimulate: ({ fallback }: { fallback?: React.ReactNode }) => (
+    <div>
+      <div>action-simulate</div>
+      {fallback}
+    </div>
+  ),
+ }));
 vi.mock("@/components/whatif-lab", () => ({
   WhatIfLab: ({ onRunSuccess }: { onRunSuccess?: () => void }) => {
     whatIfSuccess = onRunSuccess;
@@ -193,6 +230,8 @@ beforeEach(() => {
   sweepState.data = undefined;
   sweepState.isError = false;
   reportError.on = false;
+  Object.assign(scoreState, { data: SCORE, isLoading: false, isError: false });
+  Object.assign(booksState, { data: { portfolios: BOOKS }, isFetching: false });
   bookState.id = "pf1";
   bookState.isLoading = false;
   runOnceKey = undefined;
@@ -235,6 +274,124 @@ describe("AnalyzeWorkspace", () => {
     // Unvisited stages have NOT mounted yet (lazy).
     expect(screen.queryByText("report-sections")).not.toBeInTheDocument();
     expect(recordMutate).toHaveBeenCalledWith("first_score_at");
+  });
+
+  it("leads the Overview with the score, what it assumes, what to watch and where to look", () => {
+    render(<AnalyzeWorkspace />);
+    const order = [
+      screen.getByTestId("analyze-overall-score"),
+      screen.getByText("share-button"),
+      screen.getByText("risk-fit-prompt"),
+      screen.getByText("diagnosis"),
+      screen.getByText("what-to-watch:score"),
+      screen.getByText("Focus first"),
+      screen.getByText("score-details"),
+    ];
+    for (let i = 1; i < order.length; i++) {
+      expect(
+        order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
+  it("counts the first score a user sees here, not only on Today", async () => {
+    const { track } = await import("@/lib/analytics");
+    render(<AnalyzeWorkspace />);
+    expect(track).toHaveBeenCalledWith("score_viewed", { overall_score: 720 });
+  });
+
+  it("invites a user with no portfolio to add one, instead of showing an error", () => {
+    Object.assign(scoreState, { data: undefined, isError: true });
+    booksState.data = { portfolios: [] };
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("No portfolio yet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Create your first portfolio/ })).toHaveAttribute(
+      "href",
+      "/portfolios/new",
+    );
+    expect(screen.queryByText("error")).not.toBeInTheDocument();
+  });
+
+  it("does not claim there is no portfolio while the list is still catching up", () => {
+    Object.assign(scoreState, { data: undefined, isError: true });
+    Object.assign(booksState, { data: { portfolios: [] }, isFetching: true });
+    render(<AnalyzeWorkspace />);
+    expect(screen.queryByText("No portfolio yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("error")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["a book exists", { portfolios: BOOKS }],
+    ["the book list is unknown", undefined],
+  ])("shows the score error when %s", (_, data) => {
+    Object.assign(scoreState, { data: undefined, isError: true });
+    booksState.data = data;
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("error")).toBeInTheDocument();
+    expect(screen.queryByText("No portfolio yet")).not.toBeInTheDocument();
+  });
+
+  it("keeps the score on screen when it cannot be updated, says so, and offers a retry", async () => {
+    scoreState.isError = true;
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByTestId("analyze-overall-score")).toHaveTextContent("720");
+    expect(screen.getByText("score-details")).toBeInTheDocument();
+    expect(screen.queryByText("error")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("We could not update your score");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetchScore).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing about updating when the score is current", () => {
+    render(<AnalyzeWorkspace />);
+    expect(screen.queryByText(/could not update/)).not.toBeInTheDocument();
+  });
+
+  it("does not keep the score of a book that is gone", () => {
+    scoreState.isError = true;
+    booksState.data = { portfolios: [] };
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("No portfolio yet")).toBeInTheDocument();
+    expect(screen.queryByTestId("analyze-overall-score")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["loading", { isLoading: true, isError: false }],
+    ["unavailable", { isLoading: false, isError: true }],
+  ])("asks about Risk Fit even while the score is %s", (_, state) => {
+    Object.assign(scoreState, { data: undefined, ...state });
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("risk-fit-prompt")).toBeInTheDocument();
+  });
+
+  it("shows borrowing under the score", () => {
+    scoreState.data = { ...SCORE, metrics: { leverage: 1.5 } };
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("1.50× gross financing")).toBeInTheDocument();
+  });
+
+  it("explains the score's dimensions in Drivers, above the report", () => {
+    searchState.view = "drivers";
+    reportState.data = { any: "report" };
+    render(<AnalyzeWorkspace />);
+    expect(
+      screen.getByText("score-drivers").compareDocumentPosition(
+        screen.getByText("report-sections"),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("puts how to improve in Action Plan, with suggestions when no lever can be simulated", () => {
+    searchState.view = "plan";
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("improve-score")).toBeInTheDocument();
+    expect(screen.getByText("action-cards")).toBeInTheDocument();
+  });
+
+  it("shows total value over time in History", () => {
+    searchState.view = "history";
+    render(<AnalyzeWorkspace />);
+    expect(screen.getByText("trend:net_equity")).toBeInTheDocument();
   });
 
   it("switching a tab pushes the new view to the URL", async () => {

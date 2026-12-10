@@ -28,7 +28,6 @@ export function buildLevers(score: ScoreResponse): Lever[] {
 
   const vol = num(m.annual_volatility);
   const beta = num(m.beta_to_benchmark);
-  const dd = num(m.max_drawdown);
   const sharpe = num(m.sharpe_ratio);
   const leverage = num(m.leverage);
   const topName = num(c?.top_holding_weight) ?? 0;
@@ -72,15 +71,6 @@ export function buildLevers(score: ScoreResponse): Lever[] {
       q: "How do I lower my portfolio beta?",
     });
   }
-  if (dd != null && dd < -0.3) {
-    levers.push({
-      key: "drawdown",
-      sev: dd < -0.45 ? 3 : 2,
-      title: "Add a downside cushion",
-      detail: `A ${pct0(Math.abs(dd))} modelled drawdown is steep — a defensive sleeve (bonds, gold, cash) softens a selloff.`,
-      q: "How can I protect against a big drawdown?",
-    });
-  }
   if (sharpe != null && sharpe < 0.5) {
     levers.push({
       key: "sharpe",
@@ -104,7 +94,7 @@ export function buildLevers(score: ScoreResponse): Lever[] {
       key: "options",
       sev: 2,
       title: "Review your option exposure",
-      detail: `Your options carry risk flags (e.g. ${score.options.flags[0]}) — check coverage and collateral before they bite.`,
+      detail: `Your options carry risk flags (e.g. ${score.options.flags[0].code.replaceAll("_", " ")}) — check coverage and collateral before they bite.`,
       q: "What are the risks in my current option positions?",
     });
   }
@@ -142,9 +132,9 @@ export function ImproveScore({ score }: { score: ScoreResponse }) {
               <Link href="/portfolios" className="text-muted-foreground hover:underline">
                 Edit holdings
               </Link>
-              <a href="#whatif" className="text-muted-foreground hover:underline">
+              <Link href="/analyze?view=stress" className="text-muted-foreground hover:underline">
                 Try it in the What-if lab
-              </a>
+              </Link>
             </div>
           </div>
         ))}

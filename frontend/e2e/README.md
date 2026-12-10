@@ -42,7 +42,7 @@ validation). Override the port with `E2E_PORT` if `3100` is taken.
 
 `core-flow.spec.ts` (signed-in, seeded session):
 - **Dashboard** (`/`) renders the active **portfolio health score**.
-- **`/score`** auto-scores the saved portfolio and shows the score.
+- **`/analyze`** auto-scores the saved portfolio and shows the score.
 - **`/copilot`** sends a question and renders the **streamed (SSE)** answer.
 
 `public-smoke.spec.ts` (anonymous, no session):

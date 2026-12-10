@@ -3,7 +3,7 @@
 /**
  * "vs what?" — frames the user's own annualized stats against the S&P 500 and a
  * 60/40 blend (the public /risk/benchmarks endpoint). A lone metric is noise; a
- * metric next to its baseline is a judgement. Used on /score and /risk. Renders
+ * metric next to its baseline is a judgement. Used in the risk report. Renders
  * nothing if the benchmark fetch is empty (fail-soft), so it never blocks.
  */
 

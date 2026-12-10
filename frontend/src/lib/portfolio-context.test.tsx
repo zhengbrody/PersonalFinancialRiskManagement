@@ -171,4 +171,45 @@ describe("PortfolioContext switching", () => {
     const invalidatedKeys = invalidateSpy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
     expect(invalidatedKeys).toContain(JSON.stringify(["portfolios", "me", "u1"]));
   });
+
+  const onlyB = () => ({
+    portfolios: [{ id: "p2", name: "Book B", is_default: true, holdings: {} }],
+  });
+  const riskResets = (spy: { mock: { calls: unknown[][] } }) =>
+    spy.mock.calls.filter((c) => JSON.stringify(c[0]).includes('["risk"]')).length;
+
+  it("drops the previous book's numbers when the active book changes without a switch", async () => {
+    const resetSpy = vi.spyOn(QueryClient.prototype, "resetQueries");
+    const ui = (
+      <PortfolioProvider>
+        <Probe />
+      </PortfolioProvider>
+    );
+    const { rerender } = renderWithQuery(ui);
+    expect(riskResets(resetSpy)).toBe(0); // learning which book is active is not a change
+    portfoliosState.data = onlyB(); // Book A was deleted
+    rerender(
+      <PortfolioProvider>
+        <Probe />
+      </PortfolioProvider>,
+    );
+    await waitFor(() => expect(riskResets(resetSpy)).toBe(1));
+  });
+
+  it("resets once for a switch, not again when the list catches up", async () => {
+    const resetSpy = vi.spyOn(QueryClient.prototype, "resetQueries");
+    activateMutateAsync.mockImplementation(async () => {
+      await new Promise((done) => setTimeout(done)); // the server takes a moment
+      portfoliosState.data = onlyB();
+    });
+    renderWithQuery(
+      <PortfolioProvider>
+        <Probe />
+      </PortfolioProvider>,
+    );
+    await userEvent.click(screen.getByText("switch-b"));
+    await waitFor(() => expect(screen.getByTestId("current").textContent).toBe("Book B"));
+    await new Promise((done) => setTimeout(done, 20)); // time for a second reset, if there were one
+    expect(riskResets(resetSpy)).toBe(1);
+  });
 });

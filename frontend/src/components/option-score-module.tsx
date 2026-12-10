@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * "Options are affecting this score" — a concise, deterministic module on the
- * Health Score page. Shows the capped penalty the option book applied (base −
+ * "Options are affecting this score" — a concise, deterministic module among
+ * the score details. Shows the capped penalty the option book applied (base −
  * penalty) and the top-2 drivers, sourced verbatim from the score response's
  * `options` block (computed in Python — no LLM). Hidden when the book has no
  * options or took no penalty.

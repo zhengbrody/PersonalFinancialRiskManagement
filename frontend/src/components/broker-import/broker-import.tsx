@@ -93,9 +93,12 @@ export function BrokerImport({
   existingRows,
   submitLabel,
   onApply,
+  onTypeInstead,
 }: {
   /** New-user creation: lead with the import card. */
   emphasize?: boolean;
+  /** When set, typing holdings by hand is offered as an equal second choice. */
+  onTypeInstead?: () => void;
   existingRows: ImportRow[];
   /** The form's submit button label, quoted in the "not saved yet" copy. */
   submitLabel: string;
@@ -197,44 +200,63 @@ export function BrokerImport({
       {picker}
 
       {!result && (
-        <div
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            void onFile(e.dataTransfer.files?.[0]);
-          }}
-          data-testid="broker-import-dropzone"
-          className={`rounded-lg border border-dashed p-4 transition-colors ${
-            dragging
-              ? "border-primary bg-primary/10"
-              : emphasize
-                ? "border-primary/40 bg-primary/5"
-                : "border-border bg-muted/20"
-          }`}
-        >
-          <p className="text-sm font-medium">Import from your broker</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Drop a CSV export here or choose a file — an account-activity export (Robinhood) or a
-            holdings export with Symbol / Quantity / Avg Cost columns. You review everything before
-            it is added. Or add tickers by hand below.
-          </p>
-          <Button
-            type="button"
-            variant={emphasize ? "default" : "outline"}
-            size={emphasize ? "default" : "sm"}
-            className="mt-3 w-full sm:w-auto"
-            onClick={() => fileRef.current?.click()}
+        <div className={onTypeInstead ? "grid gap-3 sm:grid-cols-2" : undefined}>
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              void onFile(e.dataTransfer.files?.[0]);
+            }}
+            data-testid="broker-import-dropzone"
+            className={`rounded-lg border border-dashed p-4 transition-colors ${
+              dragging
+                ? "border-primary bg-primary/10"
+                : emphasize
+                  ? "border-primary/40 bg-primary/5"
+                  : "border-border bg-muted/20"
+            }`}
           >
-            Choose a file
-          </Button>
-          <p className="mt-2 text-[11px] text-muted-foreground">
-            The file is read on this device, in your browser. It is not uploaded.
-          </p>
+            <p className="text-sm font-medium">Import from your broker</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Drop a CSV export here or choose a file — an account-activity export (Robinhood) or a
+              holdings export with Symbol / Quantity / Avg Cost columns. You review everything before
+              it is added.{onTypeInstead ? "" : " Or add tickers by hand below."}
+            </p>
+            <Button
+              type="button"
+              variant={emphasize ? "default" : "outline"}
+              size={emphasize ? "default" : "sm"}
+              className="mt-3 w-full sm:w-auto"
+              onClick={() => fileRef.current?.click()}
+            >
+              Choose a file
+            </Button>
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              The file is read on this device, in your browser. It is not uploaded.
+            </p>
+          </div>
+          {onTypeInstead && (
+            <div className="rounded-lg border border-border bg-muted/20 p-4">
+              <p className="text-sm font-medium">Type your holdings</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                One line per stock or fund: its ticker (the short code, like SPY) and how many shares
+                you own. What you paid is optional.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-3 w-full sm:w-auto"
+                onClick={onTypeInstead}
+              >
+                Type them in
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
