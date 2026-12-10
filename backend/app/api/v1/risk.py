@@ -675,6 +675,14 @@ def _account_value_metrics(
     }
 
 
+def _recently_priced(frame: pd.DataFrame, ticker: str) -> bool:
+    """Whether the last close is positive and from the past week."""
+    closes = frame[ticker].dropna() if ticker in frame.columns else None
+    if closes is None or closes.empty or closes.iloc[-1] <= 0:
+        return False
+    return pd.Timestamp.now() - pd.Timestamp(closes.index[-1]) <= pd.Timedelta(days=7)
+
+
 def account_net_equity(context) -> float | None:
     """A portfolio's net equity at current prices, or None unless every holding
     was priced: a partial total must not pass for the account's value."""
@@ -691,9 +699,14 @@ def account_net_equity(context) -> float | None:
         shares = _finite_float((holdings[ticker] or {}).get("shares"))
         if shares is None or shares < 0:
             return None
-        if shares > 0 and (ticker not in frame.columns or frame[ticker].dropna().empty):
+        if shares > 0 and not _recently_priced(frame, ticker):
             return None
-    option_value = _complete_option_market_value(holdings, _option_results_from_holdings(holdings))
+    option_rows = _option_results_from_holdings(holdings)
+    # A modelled price stands in when the market's is missing: fine for a risk
+    # estimate, not for what the account is worth.
+    if any(row.get("source") == "theoretical_fallback" for row in option_rows or []):
+        return None
+    option_value = _complete_option_market_value(holdings, option_rows)
     if option_value is None:
         return None
     return _account_value_metrics(

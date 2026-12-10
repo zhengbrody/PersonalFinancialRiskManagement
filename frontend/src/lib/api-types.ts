@@ -2398,7 +2398,7 @@ export interface components {
         };
         /**
          * AccountReturnOut
-         * @description Money-weighted account return. Every figure is null unless ``available``;
+         * @description Today's value against the money put in. Every result is null unless ``available``;
          *     ``reasons`` then says what stands in the way.
          */
         AccountReturnOut: {
@@ -2406,22 +2406,26 @@ export interface components {
             annualized_return: number | null;
             /** Available */
             available: boolean;
+            /** Deposited */
+            deposited: number;
             /** Gain */
             gain: number | null;
+            /** Includes Free Shares */
+            includes_free_shares: boolean;
             /** Ledger Cash */
             ledger_cash: number;
             /** Mismatched */
             mismatched: string[];
-            /** Net Contributions */
-            net_contributions: number;
-            /** Period Return */
-            period_return: number | null;
             /** Reasons */
-            reasons: ("no_deposits" | "shares_transferred" | "cash_not_stated" | "holdings_differ" | "cash_differs" | "not_priced" | "no_equity" | "too_short" | "no_single_answer")[];
+            reasons: ("no_deposits" | "shares_transferred" | "cash_not_stated" | "holdings_differ" | "cash_differs" | "not_priced")[];
+            /** Return On Deposits */
+            return_on_deposits: number | null;
             /** Saved Cash */
             saved_cash: number;
             /** Since */
             since: string | null;
+            /** Withdrawn */
+            withdrawn: number;
         };
         /** ActionCard */
         ActionCard: {
@@ -7969,7 +7973,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "history_starts_mid_position" | "cost_unknown" | "quantity_unknown";
+            reason: "history_starts_mid_position" | "cost_unknown" | "quantity_unknown" | "holdings_differ";
         };
         /** RealizedPnlOut */
         RealizedPnlOut: {

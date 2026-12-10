@@ -733,12 +733,12 @@ def _risk_adjusted_detail(metrics: "PortfolioMetrics") -> str:
     if metrics.leverage > 1.0:
         return (
             f"Sharpe {metrics.sharpe_ratio:.2f} (leverage-invariant asset-mix); "
-            f"today's mix would have returned {metrics.gross_annual_return:.1%} a year "
+            f"today's mix averaged {metrics.gross_annual_return:.1%} a year "
             f"over the price history used. Margin {metrics.leverage:.2f}× costs "
             f"~{metrics.margin_cost_annual:.1%}/yr, leaving {metrics.annual_return:.1%}."
         )
     return (
-        f"Sharpe {metrics.sharpe_ratio:.2f}; today's mix would have returned "
+        f"Sharpe {metrics.sharpe_ratio:.2f}; today's mix averaged "
         f"{metrics.annual_return:.1%} a year over the price history used."
     )
 

@@ -137,7 +137,9 @@ class RealizedExclusionOut(BaseModel):
     """A security whose closed trades are in no total, and why."""
 
     name: str
-    reason: Literal["history_starts_mid_position", "cost_unknown", "quantity_unknown"]
+    reason: Literal[
+        "history_starts_mid_position", "cost_unknown", "quantity_unknown", "holdings_differ"
+    ]
 
 
 class RealizedPnlOut(BaseModel):
@@ -152,14 +154,11 @@ AccountReturnReason = Literal[
     "holdings_differ",
     "cash_differs",
     "not_priced",
-    "no_equity",
-    "too_short",
-    "no_single_answer",
 ]
 
 
 class AccountReturnOut(BaseModel):
-    """Money-weighted account return. Every figure is null unless ``available``;
+    """Today's value against the money put in. Every result is null unless ``available``;
     ``reasons`` then says what stands in the way."""
 
     available: bool
@@ -169,10 +168,13 @@ class AccountReturnOut(BaseModel):
     ledger_cash: float
     saved_cash: float
     since: Optional[date]
-    net_contributions: float
+    deposited: float
+    withdrawn: float
+    includes_free_shares: bool
     gain: Optional[float]
-    period_return: Optional[float]
-    # Only when the history spans a year or more.
+    # gain / deposited
+    return_on_deposits: Optional[float]
+    # Only when the average deposited dollar has been there a year or more.
     annualized_return: Optional[float]
 
 

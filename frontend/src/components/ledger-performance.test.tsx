@@ -13,9 +13,11 @@ const ACCOUNT = {
   ledger_cash: 100,
   saved_cash: 100,
   since: "2024-01-05",
-  net_contributions: 10000,
+  deposited: 10000,
+  withdrawn: 0,
+  includes_free_shares: false,
   gain: 1234,
-  period_return: 0.1234,
+  return_on_deposits: 0.1234,
   annualized_return: 0.061,
 };
 const REALIZED = {
@@ -26,7 +28,7 @@ const REALIZED = {
   excluded: [] as { name: string; reason: string }[],
 };
 const withheld = (over: object) => ({
-  ...ACCOUNT, available: false, gain: null, period_return: null, annualized_return: null, ...over,
+  ...ACCOUNT, available: false, gain: null, return_on_deposits: null, annualized_return: null, ...over,
 }); // prettier-ignore
 
 function show(account: object = ACCOUNT, realized: object = REALIZED) {
@@ -44,16 +46,20 @@ describe("LedgerPerformanceCard", () => {
     show();
     expect(screen.getByText("+$1,234")).toBeInTheDocument();
     expect(screen.getByText("(+12.3%)")).toBeInTheDocument();
-    const line = screen.getByText(/since 2024-01-05/);
-    expect(line).toHaveTextContent("after $10,000 of your own money put in · about +6.1% a year");
-    expect(screen.getByText(/assumes your saved history covers the whole life/)).toBeInTheDocument();
+    expect(screen.getByText(/you put in/)).toHaveTextContent(
+      "on $10,000 you put in since 2024-01-05 · about +6.1% a year",
+    );
+    const note = screen.getByText(/Assumes your saved history covers the whole life/);
+    expect(note).not.toHaveTextContent("for free");
   });
 
-  it("shows a loss as a loss, and money taken out as that", () => {
-    show({ ...ACCOUNT, gain: -50, period_return: -0.005, net_contributions: -200 });
+  it("shows a loss as a loss, and discloses withdrawals and free shares", () => {
+    show({ ...ACCOUNT, gain: -50, return_on_deposits: -0.005, withdrawn: 200,
+      includes_free_shares: true }); // prettier-ignore
     expect(screen.getByText("−$50")).toBeInTheDocument();
     expect(screen.getByText("(−0.5%)")).toBeInTheDocument();
-    expect(screen.getByText(/since/)).toHaveTextContent("after $200 of your own money taken out");
+    expect(screen.getByText(/you put in/)).toHaveTextContent("($200 taken out along the way)");
+    expect(screen.getByText(/Assumes/)).toHaveTextContent("and shares you received for free");
   });
 
   it("does not give a yearly figure for a part year", () => {
@@ -66,11 +72,9 @@ describe("LedgerPerformanceCard", () => {
     ["shares_transferred", /Shares were moved in or out/],
     ["cash_not_stated", /do not state an amount/],
     ["holdings_differ", /don't match for A, B, C, D, E and 1 more/],
-    ["cash_differs", /ends with −\$40 in cash, but this portfolio says \$250/],
-    ["not_priced", /could not be priced/],
-    ["no_equity", /owes as much as it holds/],
-    ["too_short", /less than a month/],
-    ["no_single_answer", /one clear answer/],
+    ["cash_differs", /ends with −\$40 in cash, but this portfolio says \$250.*Check both against your broker/],
+    ["not_priced", /reliable current price/],
+    ["something_new", /not complete enough/],
   ])("%s: says why there is no return, and shows no number for it", (reason, text) => {
     show(
       withheld({
@@ -97,7 +101,7 @@ describe("LedgerPerformanceCard", () => {
 
   it("names what was left out of the gains", () => {
     show(ACCOUNT, { ...REALIZED, excluded: [{ name: "TSLA", reason: "cost_unknown" }] });
-    expect(screen.getByText(/Not included/)).toHaveTextContent("received: TSLA.");
+    expect(screen.getByText(/Not included/)).toHaveTextContent("about them: TSLA.");
   });
 
   it("tells nothing sold apart from sales that could not be worked out", () => {

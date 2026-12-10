@@ -84,9 +84,11 @@ const performanceSchema = z.looseObject({
     ledger_cash: z.number(),
     saved_cash: z.number(),
     since: z.string().nullable(),
-    net_contributions: z.number(),
+    deposited: z.number(),
+    withdrawn: z.number(),
+    includes_free_shares: z.boolean(),
     gain: z.number().nullable(),
-    period_return: z.number().nullable(),
+    return_on_deposits: z.number().nullable(),
     annualized_return: z.number().nullable(),
   }),
 });

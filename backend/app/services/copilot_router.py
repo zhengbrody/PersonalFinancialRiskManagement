@@ -627,7 +627,7 @@ def _score_evidence(score) -> list[EvidenceItem]:
         [
             _ev("Health score", f"{score.overall_score}/1000", "engine"),
             _ev(
-                "Today's mix, past price return per year (not the account's gain or loss)",
+                "Today's mix, average past return per year (not the account's gain or loss)",
                 _pct(m.annual_return),
                 "engine",
             ),

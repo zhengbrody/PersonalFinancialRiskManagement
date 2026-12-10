@@ -136,7 +136,7 @@
         "type": "object"
       },
       "AccountReturnOut": {
-        "description": "Money-weighted account return. Every figure is null unless ``available``;\n``reasons`` then says what stands in the way.",
+        "description": "Today's value against the money put in. Every result is null unless ``available``;\n``reasons`` then says what stands in the way.",
         "properties": {
           "annualized_return": {
             "anyOf": [
@@ -153,6 +153,10 @@
             "title": "Available",
             "type": "boolean"
           },
+          "deposited": {
+            "title": "Deposited",
+            "type": "number"
+          },
           "gain": {
             "anyOf": [
               {
@@ -163,6 +167,10 @@
               }
             ],
             "title": "Gain"
+          },
+          "includes_free_shares": {
+            "title": "Includes Free Shares",
+            "type": "boolean"
           },
           "ledger_cash": {
             "title": "Ledger Cash",
@@ -175,21 +183,6 @@
             "title": "Mismatched",
             "type": "array"
           },
-          "net_contributions": {
-            "title": "Net Contributions",
-            "type": "number"
-          },
-          "period_return": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Period Return"
-          },
           "reasons": {
             "items": {
               "enum": [
@@ -198,15 +191,23 @@
                 "cash_not_stated",
                 "holdings_differ",
                 "cash_differs",
-                "not_priced",
-                "no_equity",
-                "too_short",
-                "no_single_answer"
+                "not_priced"
               ],
               "type": "string"
             },
             "title": "Reasons",
             "type": "array"
+          },
+          "return_on_deposits": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return On Deposits"
           },
           "saved_cash": {
             "title": "Saved Cash",
@@ -223,6 +224,10 @@
               }
             ],
             "title": "Since"
+          },
+          "withdrawn": {
+            "title": "Withdrawn",
+            "type": "number"
           }
         },
         "required": [
@@ -232,9 +237,11 @@
           "ledger_cash",
           "saved_cash",
           "since",
-          "net_contributions",
+          "deposited",
+          "withdrawn",
+          "includes_free_shares",
           "gain",
-          "period_return",
+          "return_on_deposits",
           "annualized_return"
         ],
         "title": "AccountReturnOut",
@@ -16668,7 +16675,8 @@
             "enum": [
               "history_starts_mid_position",
               "cost_unknown",
-              "quantity_unknown"
+              "quantity_unknown",
+              "holdings_differ"
             ],
             "title": "Reason",
             "type": "string"

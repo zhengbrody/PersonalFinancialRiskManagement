@@ -112,7 +112,7 @@ test.describe("analyze workspace", () => {
         realized: { years: [{ year: 2025, stocks: 420, options: -80, total: 340 }],
           excluded: [{ name: "ZETA", reason: "cost_unknown" }] },
         account: { available: true, reasons: [], mismatched: [], ledger_cash: 0, saved_cash: 0,
-          since: "2025-01-02", net_contributions: 10000, gain: 1234, period_return: 0.1234,
+          since: "2025-01-02", deposited: 10000, withdrawn: 0, includes_free_shares: false, gain: 1234, return_on_deposits: 0.1234,
           annualized_return: null },
       })),
     ); // prettier-ignore

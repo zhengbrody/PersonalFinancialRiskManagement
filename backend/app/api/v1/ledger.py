@@ -153,26 +153,26 @@ def ledger_performance_endpoint(
     started = time.perf_counter()
     try:
         row = get_portfolio(str(portfolio_id), access_token=user.access_token)
-        events = ledger.list_events(user.access_token, str(portfolio_id)) if row else []
+        result = None
+        if row is not None:
+            context = portfolio_context(row)
+            state = performance.replay(ledger.list_events(user.access_token, str(portfolio_id)))
+            today = datetime.now(timezone.utc).date()
+            mismatched = performance.mismatches(state, context.holdings, today)
+            result = {
+                "realized": performance.realized_pnl(state, mismatched),
+                "account": performance.account_return(
+                    state,
+                    mismatched=mismatched,
+                    saved_cash=round(context.cash_balance - context.margin_loan, 2),
+                    price_account=lambda: account_net_equity(context),
+                    today=today,
+                ),
+            }
     except Exception as exc:
         raise _fault(exc, "performance") from None
-    if row is None:
+    if result is None:
         raise not_found("Portfolio not found.")
-
-    context = portfolio_context(row)
-    state = performance.replay(events)
-    result = {
-        "realized": performance.realized_pnl(state),
-        "account": performance.account_return(
-            state,
-            holdings=context.holdings,
-            cash_balance=context.cash_balance,
-            margin_loan=context.margin_loan,
-            # Without saved events there is nothing to price the account for.
-            net_equity=account_net_equity(context) if events else None,
-            today=datetime.now(timezone.utc).date(),
-        ),
-    }
     return ok(
         LedgerPerformanceOut.model_validate(result).model_dump(mode="json"),
         request=request,

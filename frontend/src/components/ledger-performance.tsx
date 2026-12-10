@@ -9,7 +9,6 @@
  */
 
 import type { ReactNode } from "react";
-import Link from "next/link";
 import {
   Card,
   CardContent,
@@ -59,7 +58,7 @@ export function LedgerPerformanceCard({ portfolioId }: { portfolioId: string }) 
 }
 
 function AccountReturn({ account }: { account: Account }) {
-  const { gain, period_return: total, annualized_return: yearly, since } = account;
+  const { gain, return_on_deposits: total, annualized_return: yearly, since } = account;
   if (!account.available || gain == null || total == null) {
     return (
       <section className="space-y-2">
@@ -78,17 +77,22 @@ function AccountReturn({ account }: { account: Account }) {
         {signedMoney(gain)} <span className="text-base">({signedPct(total)})</span>
       </p>
       <p className="text-sm text-muted-foreground">
-        since {since}, after {money(account.net_contributions)} of your own money{" "}
-        {account.net_contributions < 0 ? "taken out" : "put in"}
+        on {money(account.deposited)} you put in since {since}
+        {account.withdrawn > 0 && <> ({money(account.withdrawn)} taken out along the way)</>}
         {yearly != null && <> · about {signedPct(yearly)} a year</>}
       </p>
       <p className="text-xs text-muted-foreground">
-        The percentage accounts for when you added or took out money. It includes gains you have
-        not sold yet, and assumes your saved history covers the whole life of the account.
+        Includes gains you have not sold yet
+        {account.includes_free_shares && " and shares you received for free"}. Assumes your saved
+        history covers the whole life of the account.
       </p>
     </section>
   );
 }
+
+// Never "edit this to match": making the two agree does not make either right.
+const CHECK_BROKER =
+  "Check both against your broker. Crypto, futures, account transfers and mergers are not read from the file, so an account with those may not match.";
 
 /** What stands in the way of a return, and what would fix it. */
 function explain(reason: string, account: Account): ReactNode {
@@ -102,34 +106,21 @@ function explain(reason: string, account: Account): ReactNode {
     case "holdings_differ":
       return (
         <>
-          Your saved history and your holdings don&apos;t match for {shortList(account.mismatched)}.
-          Import the missing activity, or{" "}
-          <Link href="/portfolios" className="font-medium text-primary hover:underline">
-            update your holdings
-          </Link>
-          .
+          Your saved history and your holdings don&apos;t match for {shortList(account.mismatched)}.{" "}
+          {CHECK_BROKER}
         </>
       );
     case "cash_differs":
       return (
         <>
           Your saved history ends with {balance(account.ledger_cash)} in cash, but this portfolio
-          says {balance(account.saved_cash)} (a margin loan counts as negative). Import the missing
-          activity, or{" "}
-          <Link href="/portfolios" className="font-medium text-primary hover:underline">
-            update your cash
-          </Link>
-          .
+          says {balance(account.saved_cash)} (a margin loan counts as negative). {CHECK_BROKER}
         </>
       );
     case "not_priced":
-      return "Some holdings could not be priced right now.";
-    case "no_equity":
-      return "The account currently owes as much as it holds.";
-    case "too_short":
-      return "The history covers less than a month.";
+      return "Not every holding has a reliable current price.";
     default:
-      return "The deposits and withdrawals do not give one clear answer.";
+      return "The saved history is not complete enough.";
   }
 }
 
@@ -177,11 +168,12 @@ function RealizedGains({ realized }: { realized: Realized }) {
       )}
       {excluded.length > 0 && (
         <p className="text-sm text-muted-foreground">
-          Not included, because the saved history does not show what was paid or received:{" "}
+          Not included, because the saved history is missing something about them:{" "}
           {shortList(excluded.map((row) => row.name))}.
         </p>
       )}
       <p className="text-xs text-muted-foreground">
+        Covers only your saved history: anything bought before it starts can make these wrong.
         Oldest shares are counted as sold first. Dividends and interest are not included. This is
         not a tax figure — use your broker&apos;s tax form for that.
       </p>

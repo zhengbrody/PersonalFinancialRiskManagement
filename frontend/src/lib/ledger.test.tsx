@@ -138,7 +138,7 @@ const PERFORMANCE = {
   realized: { years: [], excluded: [] },
   account: {
     available: false, reasons: ["no_deposits"], mismatched: [], ledger_cash: 0, saved_cash: 0,
-    since: null, net_contributions: 0, gain: null, period_return: null, annualized_return: null,
+    since: null, deposited: 0, withdrawn: 0, includes_free_shares: false, gain: null, return_on_deposits: null, annualized_return: null,
   },
 }; // prettier-ignore
 

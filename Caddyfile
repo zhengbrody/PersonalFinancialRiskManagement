@@ -149,8 +149,7 @@
 	# backend/Dockerfile. Backend endpoints are fast; default timeouts
 	# (a few minutes) are more than enough.
 	handle /api/v1/* {
-		# Refuse an oversized body here, before it reaches the backend's
-		# memory. The largest legitimate one, a 10,000-transaction import,
+		# Cut off an oversized body at the proxy. The largest legitimate one, a 10,000-transaction import,
 		# is about 2.5 MB.
 		request_body {
 			max_size 5MB

@@ -416,5 +416,5 @@ def test_the_return_detail_does_not_read_as_the_accounts_own_result(leverage):
             margin_cost_annual=0.02,
         )
     )
-    assert "today's mix would have returned" in detail
+    assert "today's mix averaged" in detail
     assert "-11.5%" in detail
