@@ -6467,8 +6467,8 @@ export interface components {
         /**
          * MarginBuffer
          * @description How much equity cushion sits above the maintenance-margin line.
-         *     ``maintenance_requirement`` uses a conservative 25% of gross assets (Reg-T
-         *     style); a real broker requirement varies by security. ``status`` is a
+         *     ``maintenance_requirement`` is a generic 25% of holdings (cash carries no
+         *     requirement); a real broker requirement varies by security. ``status`` is a
          *     deterministic band, not a margin call prediction.
          */
         MarginBuffer: {
@@ -6490,6 +6490,26 @@ export interface components {
              * @enum {string}
              */
             status?: "none" | "comfortable" | "tight" | "call_risk" | "n/a";
+        };
+        /**
+         * MarginDistanceOut
+         * @description How far holdings could fall before a margin call, on a generic 25%
+         *     maintenance requirement. Same estimate and bands as ``MarginBuffer``.
+         */
+        MarginDistanceOut: {
+            /** Bad Month Decline Pct */
+            bad_month_decline_pct?: number | null;
+            /** Bad Month Reaches Line */
+            bad_month_reaches_line?: boolean | null;
+            /** Decline To Call Pct */
+            decline_to_call_pct?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "none" | "covered_by_cash" | "comfortable" | "tight" | "call_risk" | "below_line" | "unavailable";
+            /** Unavailable Reason */
+            unavailable_reason?: ("options" | "unpriced_holdings") | null;
         };
         /** MarginOut */
         MarginOut: {
@@ -8740,6 +8760,21 @@ export interface components {
             var_95_1d?: number | null;
         };
         /**
+         * RiskOutlookOut
+         * @description Beginner-readable "what could it cost me" block (non-scoring).
+         */
+        RiskOutlookOut: {
+            /** Basis Value */
+            basis_value?: number | null;
+            margin: components["schemas"]["MarginDistanceOut"];
+            /** Notes */
+            notes?: string[];
+            /** Swings */
+            swings?: components["schemas"]["SwingOut"][];
+            /** Swings Unavailable Reason */
+            swings_unavailable_reason?: ("unpriced_holdings" | "thin_equity" | "low_confidence") | null;
+        };
+        /**
          * RiskPlanCreate
          * @description Create a plan against a portfolio the caller owns (RLS enforces the
          *     ownership on write; this only shape-checks the payload).
@@ -9586,6 +9621,7 @@ export interface components {
             /** Reason Codes */
             reason_codes?: components["schemas"]["ReasonCodeOut"][];
             risk_fit?: components["schemas"]["RiskFitOut"] | null;
+            risk_outlook?: components["schemas"]["RiskOutlookOut"] | null;
             /** Risk Preference */
             risk_preference: number;
             /**
@@ -10079,6 +10115,27 @@ export interface components {
             next_step: string;
             /** Reason */
             reason: string;
+        };
+        /**
+         * SwingOut
+         * @description Estimated account move over one horizon, as positive magnitudes on
+         *     ``RiskOutlookOut.basis_value``. Typical = about 2 in 3 of the time, either
+         *     direction. Bad = a loss exceeded about 1 time in 20.
+         */
+        SwingOut: {
+            /** Bad Pct */
+            bad_pct: number;
+            /** Bad Usd */
+            bad_usd: number;
+            /**
+             * Horizon Days
+             * @enum {integer}
+             */
+            horizon_days: 1 | 5 | 21;
+            /** Typical Pct */
+            typical_pct: number;
+            /** Typical Usd */
+            typical_usd: number;
         };
         /** TailMetric */
         TailMetric: {

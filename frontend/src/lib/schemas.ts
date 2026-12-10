@@ -255,6 +255,40 @@ export const dataConfidenceSchema = z.looseObject({
 });
 export type DataConfidence = z.infer<typeof dataConfidenceSchema>;
 
+/** "What could a bad period cost, and how far is a margin call?" (non-scoring) */
+export const riskOutlookSchema = z.looseObject({
+  basis_value: z.number().nullish(),
+  swings: z.array(
+    z.looseObject({
+      horizon_days: z.union([z.literal(1), z.literal(5), z.literal(21)]),
+      typical_pct: z.number(),
+      typical_usd: z.number(),
+      bad_pct: z.number(),
+      bad_usd: z.number(),
+    }),
+  ),
+  swings_unavailable_reason: z
+    .enum(["unpriced_holdings", "thin_equity", "low_confidence"])
+    .nullish(),
+  margin: z.looseObject({
+    status: z.enum([
+      "none",
+      "covered_by_cash",
+      "comfortable",
+      "tight",
+      "call_risk",
+      "below_line",
+      "unavailable",
+    ]),
+    unavailable_reason: z.enum(["options", "unpriced_holdings"]).nullish(),
+    decline_to_call_pct: z.number().nullish(),
+    bad_month_decline_pct: z.number().nullish(),
+    bad_month_reaches_line: z.boolean().nullish(),
+  }),
+  notes: z.array(z.string()),
+});
+export type RiskOutlook = z.infer<typeof riskOutlookSchema>;
+
 export const scoreResponseSchema = z.looseObject({
   overall_score: z.number(),
   risk_preference: z.number(),
@@ -279,6 +313,7 @@ export const scoreResponseSchema = z.looseObject({
   // the score page show "what's dragging it" without the full report).
   concentration: concentrationSchema.nullish(),
   financing_resilience: financingResilienceSchema.nullish(),
+  risk_outlook: riskOutlookSchema.nullish(),
   // Deterministic explainability + stabilization. base_overall is the score
   // BEFORE confidence dampening (== overall_score at full data); drivers rank
   // dimensions by points-cost; reason_codes are the structured penalties.

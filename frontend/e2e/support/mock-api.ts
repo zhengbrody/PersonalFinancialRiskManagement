@@ -19,7 +19,7 @@ const envelope = (data: unknown) =>
   JSON.stringify({ data, error: null, meta: { request_id: "e2e-stub", elapsed_ms: 0 } });
 
 /** Drives the dashboard hero + /score. Matches scoreResponseSchema. */
-const SCORE = {
+export const SCORE = {
   overall_score: 782,
   risk_preference: 3,
   risk_target: { label: "Balanced growth", annual_volatility: 0.14, beta: 0.8 },

@@ -65,6 +65,7 @@ from ...schemas.risk import (
     ReasonCodeOut,
     ReportFromActiveRequest,
     RiskFitOut,
+    RiskOutlookOut,
     RiskReportOut,
     RollingVolatilityOut,
     RollingVolPoint,
@@ -936,6 +937,20 @@ def score_from_active_endpoint(
 
     response = _with_risk_profile(response, source=resolved_profile.source)
     response = _with_financing_context(response, financing)
+    priced = {p.ticker.upper() for p in positions_input}
+    response = response.model_copy(
+        update={
+            "risk_outlook": _risk_outlook_out(
+                response,
+                option_value=option_market_value or 0.0,
+                has_options=_option_holding_count(holdings) > 0,
+                has_unpriced=any(
+                    tk.upper() not in priced and (holdings.get(tk) or {}).get("shares")
+                    for tk in tickers
+                ),
+            )
+        }
+    )
 
     # Record a daily snapshot (deduped, fail-soft) AFTER the final score is known,
     # so day-over-day deltas + the "what changed" engine compare against the score
@@ -1337,6 +1352,35 @@ def _financing_resilience_out(
         return FinancingResilienceOut.model_validate(result.as_dict())
     except Exception:  # pragma: no cover - defensive
         _log.warning("financing_resilience.failed", exc_info=True)
+        return None
+
+
+def _risk_outlook_out(
+    response: ScoreResponse, *, option_value: float, has_options: bool, has_unpriced: bool
+) -> RiskOutlookOut | None:
+    """Outlook block for a finished score; ``None`` rather than a failed score.
+
+    ``option_value`` is the signed option value already inside the account
+    totals; it comes back out because the score's volatility excludes options.
+    """
+    from ...services.risk_outlook import build_risk_outlook
+
+    try:
+        m = response.metrics
+        return build_risk_outlook(
+            annual_volatility=m.annual_volatility,
+            leverage=m.leverage,
+            data_supported=bool(
+                response.data_confidence and response.data_confidence.directional_allowed
+            ),
+            securities=m.total_value - m.cash_balance - option_value,
+            equity_ex_options=m.net_equity - option_value,
+            margin_loan=m.margin_loan,
+            has_options=has_options,
+            has_unpriced=has_unpriced,
+        )
+    except Exception as exc:  # noqa: BLE001 - never sink the score
+        _log.warning("risk_outlook.failed err=%s", type(exc).__name__)
         return None
 
 
@@ -2437,6 +2481,7 @@ def compute_active_report(
                     net_equity=net_equity,
                     gross_assets=total_value,
                     margin_loan=margin_loan,
+                    cash_balance=cash_balance,
                 ),
             }
         )

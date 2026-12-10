@@ -247,8 +247,8 @@ class LossFigure(BaseModel):
 
 class MarginBuffer(BaseModel):
     """How much equity cushion sits above the maintenance-margin line.
-    ``maintenance_requirement`` uses a conservative 25% of gross assets (Reg-T
-    style); a real broker requirement varies by security. ``status`` is a
+    ``maintenance_requirement`` is a generic 25% of holdings (cash carries no
+    requirement); a real broker requirement varies by security. ``status`` is a
     deterministic band, not a margin call prediction."""
 
     net_equity: Optional[float] = None
@@ -627,6 +627,52 @@ class RiskFitOut(BaseModel):
     reason_codes: list[str] = Field(default_factory=list)
 
 
+SwingUnavailableReason = Literal["unpriced_holdings", "thin_equity", "low_confidence"]
+
+
+class SwingOut(BaseModel):
+    """Estimated account move over one horizon, as positive magnitudes on
+    ``RiskOutlookOut.basis_value``. Typical = about 2 in 3 of the time, either
+    direction. Bad = a loss exceeded about 1 time in 20."""
+
+    horizon_days: Literal[1, 5, 21]  # trading days
+    typical_pct: float
+    typical_usd: float
+    bad_pct: float
+    bad_usd: float
+
+
+class MarginDistanceOut(BaseModel):
+    """How far holdings could fall before a margin call, on a generic 25%
+    maintenance requirement. Same estimate and bands as ``MarginBuffer``."""
+
+    status: Literal[
+        "none",
+        "covered_by_cash",
+        "comfortable",
+        "tight",
+        "call_risk",
+        "below_line",
+        "unavailable",
+    ]
+    unavailable_reason: Optional[Literal["options", "unpriced_holdings"]] = None
+    decline_to_call_pct: Optional[float] = None
+    # The bad month restated as a fall in the holdings, so it compares directly
+    # with decline_to_call_pct (leverage makes the equity loss larger).
+    bad_month_decline_pct: Optional[float] = None
+    bad_month_reaches_line: Optional[bool] = None
+
+
+class RiskOutlookOut(BaseModel):
+    """Beginner-readable "what could it cost me" block (non-scoring)."""
+
+    basis_value: Optional[float] = None  # equity the swings are measured on
+    swings: list[SwingOut] = Field(default_factory=list)
+    swings_unavailable_reason: Optional[SwingUnavailableReason] = None
+    margin: MarginDistanceOut
+    notes: list[str] = Field(default_factory=list)
+
+
 class ScoreResponse(BaseModel):
     overall_score: int
     risk_preference: int
@@ -649,6 +695,8 @@ class ScoreResponse(BaseModel):
     # cash-equivalent holdings could offset a loan without rewarding the same
     # low-risk asset twice in the 0..1000 Health Score.
     financing_resilience: Optional[FinancingResilienceOut] = None
+    # Saved portfolios only; None when it could not be assembled.
+    risk_outlook: Optional[RiskOutlookOut] = None
     # Deterministic explainability + stabilization (additive). `base_overall` is
     # the score BEFORE confidence dampening (== overall_score at full data);
     # `drivers` ranks the dimensions by points-cost; `reason_codes` are the
