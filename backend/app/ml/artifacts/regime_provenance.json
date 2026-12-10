@@ -1,11 +1,11 @@
 {
   "schema": 1,
   "model_version": "regime-v1.1.0",
-  "trained_at": "2026-11-30T18:00:56.513726+00:00",
-  "source_commit": "cc08c2f716b36e0aba2f09148ed733a728f79044",
-  "run_id": "46479397373",
-  "run_url": "https://github.com/zhengbrody/PersonalFinancialRiskManagement/actions/runs/46479397373",
-  "recorded_at": "2026-11-30T18:01:10.828586+00:00",
+  "trained_at": "2026-12-07T18:06:42.120737+00:00",
+  "source_commit": "42c98bdc01713cd3dc228d2804d9701c7a91e3c4",
+  "run_id": "47886519040",
+  "run_url": "https://github.com/zhengbrody/PersonalFinancialRiskManagement/actions/runs/47886519040",
+  "recorded_at": "2026-12-07T18:06:55.590561+00:00",
   "gates": {
     "passed": true,
     "checks": {
@@ -14,18 +14,18 @@
       "test_model_card": true
     },
     "observed": {
-      "elevated_risk_auc": 0.736,
+      "elevated_risk_auc": 0.744,
       "holdout_size": 706
     },
     "informational": {
-      "holdout_accuracy": 0.5142,
+      "holdout_accuracy": 0.5127,
       "baseline_accuracy": 0.5071
     }
   },
   "artifacts": {
-    "regime_model.joblib": "f95b5ec718834e5cd7222ce1d218885baf3d83c1d18513c833d5b052bc5dd38d",
-    "regime_meta.json": "4bf8a30b6c0c17034f7f626d157d7173bbc44a045ae01d65bc0488207e5b7a12",
-    "regime_reference.json": "8e7ba877ab6a2c2d21e2ffd4cebe70e47db38727f9848ce16fcba2f8cf6e7284",
-    "validation_report.json": "45b104c7ff7ab09fe8221c550e76c2c097d46955e513699f85d055b37f2d8b98"
+    "regime_model.joblib": "92c6b9ba5990fc6f1f626ee2fe891b1547a6b4065e2877834940c0f799489ada",
+    "regime_meta.json": "4232f957185a5ebca08334ae85ac49f65def8ec9ff5fe27ac306157ddd7d134c",
+    "regime_reference.json": "afe24d4022bce434fdb7c33db90e421c3f9c36e0782a769b862a8253efa8a0e3",
+    "validation_report.json": "1ed2b38e558319503cd2560d99b08d6f2d8046dcba0e7cc213b7162f871f4ce2"
   }
 }
