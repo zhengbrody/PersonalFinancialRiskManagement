@@ -128,13 +128,25 @@ describe("WhatIfLab results belong to the holdings that were scored", () => {
     await user.click(screen.getByRole("button", { name: "Run what-if" }));
     ctx.current = { id: "pf2" };
     view.rerender(lab());
-    // The new book can be tested straight away, and its run is its own.
+    await act(async () => settle(land));
+    expect(screen.queryByText("compare")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Could not score/)).not.toBeInTheDocument();
+    // … and the new book can be tested straight away.
+    await user.click(screen.getByRole("button", { name: "Add row" }));
+    expect(screen.getByRole("button", { name: "Run what-if" })).toBeEnabled();
+  });
+
+  it("a late answer does not end the new book's own run", async () => {
+    const { user, view } = await runWith();
+    let land!: Settle;
+    apiFetch.mockReturnValue(new Promise((resolve, reject) => (land = { resolve, reject })));
+    await user.click(screen.getByRole("button", { name: "Run what-if" }));
+    ctx.current = { id: "pf2" };
+    view.rerender(lab());
     apiFetch.mockReturnValue(new Promise(() => {}));
     await user.click(screen.getByRole("button", { name: "Add row" }));
     await user.click(screen.getByRole("button", { name: "Run what-if" }));
-    await act(async () => settle(land));
+    await act(async () => land.reject(new Error("down")));
     expect(screen.getByRole("button", { name: "Scoring…" })).toBeDisabled();
-    expect(screen.queryByText("compare")).not.toBeInTheDocument();
-    expect(screen.queryByText(/Could not score/)).not.toBeInTheDocument();
   });
 });
