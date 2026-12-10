@@ -124,7 +124,7 @@ def test_material_move_emits_attributed_insight(wired):
     assert labels["Health-score change (since last snapshot)"] == "-40 pts"
     assert "Market-driven" in labels  # attribution rides as evidence
     assert ins.suggested_next_analysis is not None
-    assert ins.suggested_next_analysis.href == "/score"
+    assert ins.suggested_next_analysis.href == "/analyze?view=history"
     assert all(e.id and e.tool for e in ins.evidence)
 
 
@@ -191,6 +191,7 @@ def test_thin_data_yields_only_data_quality_insight(wired):
     wired(score=bad, prev=_prev_snapshot(overall=760))
     out = ci.build_insights(USER)
     assert [i.kind for i in out.insights] == ["data_quality"]
+    assert out.insights[0].suggested_next_analysis.href == "/analyze?view=overview"
     dq = out.insights[0]
     assert "missing_price_data" in dq.missing_data
     assert dq.suggested_next_analysis is not None
@@ -335,6 +336,7 @@ def test_dimension_drag_id_anchors_to_the_prior_snapshot_not_today(wired):
     prev["risk_metrics"]["dimensions"]["risk_adjusted_return"] = 9.0  # → big single-dim drag
     wired(score=_score(overall=700), prev=prev)
     drags = [i for i in ci.build_insights(USER).insights if i.kind == "dimension_drag"]
+    assert [d.suggested_next_analysis.href for d in drags] == ["/analyze?view=drivers"]
     assert len(drags) == 1
     # anchored to the fixture's prior-snapshot day, never the wall clock
     assert drags[0].id.endswith(":2026-07-13")

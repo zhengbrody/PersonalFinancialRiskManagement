@@ -9,7 +9,7 @@ function makeScore(over: {
   metrics?: Record<string, number>;
   concentration?: Record<string, unknown> | null;
   target?: Record<string, unknown>;
-  options?: { flags: string[] } | null;
+  options?: { flags: { code: string }[] } | null;
 }): ScoreResponse {
   return {
     overall_score: 600,
@@ -63,6 +63,13 @@ describe("buildLevers (deterministic)", () => {
 });
 
 describe("ImproveScore", () => {
+  it("names an option flag in words", () => {
+    const lever = buildLevers(
+      makeScore({ options: { flags: [{ code: "short_gamma" }] } }),
+    ).find((l) => l.key === "options");
+    expect(lever?.detail).toContain("e.g. short gamma");
+  });
+
   it("renders levers with a prefilled Ask-Copilot deep link; nothing for a healthy book", () => {
     const { rerender, container } = render(
       <ImproveScore
@@ -74,6 +81,8 @@ describe("ImproveScore", () => {
     expect(screen.getByText(/How to improve this score/i)).toBeInTheDocument();
     const ask = screen.getAllByRole("link", { name: /ask copilot/i })[0];
     expect(ask.getAttribute("href")).toMatch(/^\/copilot\?q=/);
+    // The lab lives on another screen than this card.
+    expect(screen.getByRole("link", { name: /What-if lab/ })).toHaveAttribute("href", "/analyze?view=stress");
 
     rerender(<ImproveScore score={makeScore({})} />);
     expect(container).toBeEmptyDOMElement(); // healthy → renders nothing

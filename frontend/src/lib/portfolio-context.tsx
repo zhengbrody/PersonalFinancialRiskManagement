@@ -81,9 +81,9 @@ export type PortfolioContextValue = {
 const PortfolioContext = createContext<PortfolioContextValue | undefined>(undefined);
 
 /** Reset every portfolio-scoped cache: cancel in-flight, drop cached data so no
- *  stale flash, then refresh the list. Shared by a local switch and a
- *  broadcast from another tab. */
-async function applyPortfolioSwitch(qc: QueryClient, userId: string | null): Promise<void> {
+ *  stale flash, then refresh the list. Shared by a local switch, a broadcast
+ *  from another tab, and creating a book that becomes the active one. */
+export async function applyPortfolioSwitch(qc: QueryClient, userId: string | null): Promise<void> {
   await Promise.all(
     PORTFOLIO_SCOPED_RESET_KEYS.map((key) => qc.cancelQueries({ queryKey: key })),
   );

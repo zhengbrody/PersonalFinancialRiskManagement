@@ -16,10 +16,13 @@ import userEvent from "@testing-library/user-event";
 import { renderWithQuery } from "@/test-utils";
 
 // Anonymous by default → the public manual sandbox (these tests cover that
-// path). Signed-in auto-scoring of saved Holdings is exercised elsewhere.
+// path). Signed-in visitors are sent to the Analyze workspace.
+const auth: { user: { id: string } | null; configured: boolean } = { user: null, configured: true };
 vi.mock("@/lib/auth-context", () => ({
-  useAuth: () => ({ user: null, configured: true, loading: false, accessToken: null }),
+  useAuth: () => ({ ...auth, loading: false, accessToken: auth.user ? "jwt" : null }),
 }));
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 
 import ScorePage from "./page";
 
@@ -38,12 +41,29 @@ function mockEnvelope(
 }
 
 afterEach(() => {
+  Object.assign(auth, { user: null, configured: true });
+  replace.mockClear();
   vi.restoreAllMocks();
 });
 
 describe("ScorePage", () => {
+  it("sends a signed-in user to their own score, without showing the sandbox", () => {
+    auth.user = { id: "u1" };
+    renderWithQuery(<ScorePage />);
+    expect(replace).toHaveBeenCalledWith("/analyze?view=overview");
+    expect(screen.queryByRole("button", { name: /run score/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps the sandbox on a build without accounts", () => {
+    Object.assign(auth, { user: { id: "u1" }, configured: false });
+    renderWithQuery(<ScorePage />);
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /run score/i })).toBeInTheDocument();
+  });
+
   it("renders the empty state by default", () => {
     renderWithQuery(<ScorePage />);
+    expect(replace).not.toHaveBeenCalled();
     expect(
       screen.getByRole("heading", { name: /score any portfolio/i }),
     ).toBeInTheDocument();

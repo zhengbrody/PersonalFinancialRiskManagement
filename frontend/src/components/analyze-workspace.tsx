@@ -31,7 +31,14 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScoreGauge, scoreBand } from "@/components/score-gauge";
-import { RiskDiagnosis } from "@/components/risk-diagnosis";
+import { ActionCards, RiskDiagnosis } from "@/components/risk-diagnosis";
+import { RiskAlertsCard } from "@/components/risk-alerts-card";
+import { RiskFitPrompt } from "@/components/risk-fit-prompt";
+import { ScoreDetails } from "@/components/score-details";
+import { ScoreDrivers } from "@/components/score-drivers";
+import { ScoreHeroMeta } from "@/components/score-metrics";
+import { ImproveScore } from "@/components/improve-score";
+import { ShareRiskCardButton } from "@/components/share-risk-card-button";
 import { DataConfidence } from "@/components/data-confidence";
 import {
   ReportSections,
@@ -59,7 +66,9 @@ import { track } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth-context";
 import { authHref } from "@/lib/auth-redirect";
 import { usePortfolioContext } from "@/lib/portfolio-context";
-import { explainInputFromScore } from "@/lib/risk-explain-input";
+import { alertsInputFromScore } from "@/lib/risk-alerts-input";
+import { useScoreExplain } from "@/lib/use-score-explain";
+import { useScoreViewed } from "@/lib/use-score-viewed";
 import {
   runKeyForActivePortfolio,
   useRunOncePerUser,
@@ -70,10 +79,8 @@ import {
   useActiveScore,
   useEfficientFrontier,
   useHistoricalScenarios,
-  useLastSnapshot,
   useMyPortfolios,
   useRecordMilestone,
-  useRiskExplain,
   useRiskReport,
   useScenarios,
 } from "@/lib/queries";
@@ -306,14 +313,14 @@ function StagePanel({
 
 function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
   const score = useActiveScore();
-  const snapshot = useLastSnapshot();
+  const books = useMyPortfolios();
   const firedRef = useRef(false);
-  const explainInput = useMemo(
-    () =>
-      score.data ? explainInputFromScore(score.data, snapshot.data) : null,
-    [score.data, snapshot.data],
+  const explain = useScoreExplain(score.data);
+  const alertsInput = useMemo(
+    () => (score.data ? alertsInputFromScore(score.data) : null),
+    [score.data],
   );
-  const explain = useRiskExplain(explainInput);
+  useScoreViewed(score.data);
 
   useEffect(() => {
     if (score.data && !firedRef.current) {
@@ -323,50 +330,59 @@ function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
   }, [score.data, onFirstLoad]);
 
   if (score.isLoading) return <Skeleton className="h-64 w-full" />;
-  if (score.isError) return <RiskErrorPanel error={score.error as Error} />;
   const s = score.data;
-  if (!s) return <NoPortfolio />;
+  if (!s && books.data?.portfolios.length === 0) {
+    // A list that is refetching may be about to show the book just created.
+    return books.isFetching ? <Skeleton className="h-64 w-full" /> : <NoPortfolio />;
+  }
+  if (score.isError) return <RiskErrorPanel error={score.error as Error} />;
+  if (!s) return <Skeleton className="h-64 w-full" />;
   const weakest = weakestDimension(s);
   return (
     <div className="space-y-4">
       <RiskSnapshot metrics={s.metrics} />
       <RiskOutlookCard outlook={s.risk_outlook} />
       <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          {/* The headline number leads, then the band — same shape as the
-              /score hero. ScoreGauge only draws the band + marker, so the
-              caller always renders the score itself. */}
-          <CardContent className="space-y-3 py-6">
-            <p className="text-sm font-medium text-muted-foreground">
-              Portfolio health score
-            </p>
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span
-                data-testid="analyze-overall-score"
-                className="text-6xl font-semibold tracking-tight text-foreground tabular-nums"
-              >
-                {Math.round(s.overall_score)}
-              </span>
-              <span className="text-base text-muted-foreground">/ 1000</span>
-              <span
-                className={`text-sm font-semibold uppercase tracking-wide ${scoreBand(s.overall_score).text}`}
-              >
-                {scoreBand(s.overall_score).label}
-              </span>
-            </div>
-            <ScoreGauge score={s.overall_score} />
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              Higher means healthier on this model. This is a risk assessment,
-              not a return forecast.
-            </p>
-          </CardContent>
-        </Card>
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3">
+          <Card>
+            {/* The headline number leads, then the band. ScoreGauge only draws
+                the band + marker, so the caller always renders the score. */}
+            <CardContent className="space-y-3 py-6">
+              <p className="text-sm font-medium text-muted-foreground">
+                Portfolio health score
+              </p>
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span
+                  data-testid="analyze-overall-score"
+                  className="text-6xl font-semibold tracking-tight text-foreground tabular-nums"
+                >
+                  {Math.round(s.overall_score)}
+                </span>
+                <span className="text-base text-muted-foreground">/ 1000</span>
+                <span
+                  className={`text-sm font-semibold uppercase tracking-wide ${scoreBand(s.overall_score).text}`}
+                >
+                  {scoreBand(s.overall_score).label}
+                </span>
+              </div>
+              <ScoreGauge score={s.overall_score} />
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Higher means healthier on this model. This is a risk assessment,
+                not a return forecast.
+              </p>
+              <ScoreHeroMeta result={s} />
+              <ShareRiskCardButton />
+            </CardContent>
+          </Card>
+          <RiskFitPrompt />
+        </div>
+        <div className="min-w-0 space-y-3">
           <RiskDiagnosis
             explain={explain.data}
             loading={explain.isLoading}
             source="score"
           />
+          <RiskAlertsCard input={alertsInput} source="score" />
           {weakest && (
             <Card>
               <CardHeader className="pb-2">
@@ -389,6 +405,7 @@ function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
         </div>
       </div>
       <DataConfidence confidence={s.data_confidence} />
+      <ScoreDetails score={s} />
     </div>
   );
 }
@@ -397,6 +414,7 @@ function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
 
 function DriversStage({ onFirstLoad }: { onFirstLoad: () => void }) {
   const report = useRiskReport();
+  const score = useActiveScore();
   const { user } = useAuth();
   const { activePortfolioId, isLoading: bookLoading } = usePortfolioContext();
   const firedRef = useRef(false);
@@ -439,6 +457,8 @@ function DriversStage({ onFirstLoad }: { onFirstLoad: () => void }) {
           {report.isError ? "Try the risk report again" : "Re-run risk report"}
         </Button>
       </div>
+      {/* Why the score is what it is, before the full risk report. */}
+      {score.data && <ScoreDrivers score={score.data} />}
       {report.isError ? (
         <RiskErrorPanel error={report.error as Error} />
       ) : (
@@ -693,14 +713,18 @@ function DeeperStressTools() {
 function PlanStage() {
   const score = useActiveScore();
   const { activePortfolioId } = usePortfolioContext();
+  const explain = useScoreExplain(score.data);
   return (
     <div className="space-y-6">
+      {score.data && <ImproveScore score={score.data} />}
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base">What to consider</CardTitle>
         </CardHeader>
         <CardContent>
-          <ActionSimulate />
+          <ActionSimulate
+            fallback={<ActionCards explain={explain.data} loading={explain.isLoading} />}
+          />
         </CardContent>
       </Card>
       <Card>
@@ -725,6 +749,11 @@ function HistoryStage() {
   const { activePortfolioId } = usePortfolioContext();
   return (
     <div className="space-y-6">
+      <MetricTrend
+        metric="net_equity"
+        title="Total value over time"
+        kind="usd"
+      />
       <MetricTrend
         metric="overall_score"
         title="Health score over time"

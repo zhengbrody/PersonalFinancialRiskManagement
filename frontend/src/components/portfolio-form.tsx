@@ -10,7 +10,8 @@
  * never reports `NaN` during typing.
  */
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { track } from "@/lib/analytics";
@@ -208,6 +209,7 @@ export function PortfolioForm({
   onSubmit,
   onCancel,
   emphasizeCsv = false,
+  guided = false,
 }: {
   initial: PortfolioFormValues;
   submitLabel: string;
@@ -216,13 +218,18 @@ export function PortfolioForm({
   /** `history` is the import's transactions, present only when the user opted in. */
   onSubmit: (values: PortfolioFormValues, history: PendingHistory | null) => void;
   onCancel?: () => void;
-  /** New-user creation: lead with a prominent broker-import card. */
+  /** New-user creation: lead with two clear choices, import a file or type. */
   emphasizeCsv?: boolean;
+  /** A user's first portfolio: fold everything a first score does not need. */
+  guided?: boolean;
 }) {
   const [values, setValues] = useState<PortfolioFormValues>(initial);
   // Transactions the user chose to save with the last import. Held here, sent
   // by the page only after the portfolio itself has saved.
   const [history, setHistory] = useState<PendingHistory | null>(null);
+  // An import cannot state cash or margin, so those fields open for review.
+  const [accountOpen, setAccountOpen] = useState(false);
+  const firstHoldingRef = useRef<HTMLInputElement>(null);
   // Live prices for the entered tickers → show implied market value / P&L per
   // row, so a wrong avg cost (e.g. a current price imported as cost) is obvious
   // at entry time. Public endpoint, keyed only on the ticker set.
@@ -246,6 +253,7 @@ export function PortfolioForm({
     }));
     // The latest import decides: importing again without the tick clears it.
     setHistory(applied.history);
+    setAccountOpen(true);
     track("csv_imported", { holdings_band: holdingsBand(applied.added) });
   }
 
@@ -289,6 +297,38 @@ export function PortfolioForm({
         : r.ticker.trim() !== "" && Number(r.shares) > 0,
     );
 
+  const accountFields = (
+    <>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <CapitalInput
+          label="Net contributed capital"
+          value={values.contributed_capital}
+          onChange={(v) =>
+            setValues((prev) => ({ ...prev, contributed_capital: v }))
+          }
+        />
+        <CapitalInput
+          label="Settled cash (not buying power)"
+          value={values.cash_balance}
+          onChange={(v) =>
+            setValues((prev) => ({ ...prev, cash_balance: v }))
+          }
+        />
+        <CapitalInput
+          label="Margin loan"
+          value={values.margin_loan}
+          onChange={(v) => setValues((prev) => ({ ...prev, margin_loan: v }))}
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Net contributed capital = settled deposits and contribution-like credits minus settled
+        withdrawals. Do not include margin borrowing. This drives lifetime account P&amp;L; it is
+        not a YTD starting balance. Cash means the settled cash balance only—broker buying power
+        often includes margin capacity and must not be entered as cash.
+      </p>
+    </>
+  );
+
   return (
     <form
       onSubmit={(e) => {
@@ -322,6 +362,15 @@ export function PortfolioForm({
           existingRows={values.rows}
           submitLabel={submitLabel}
           onApply={onImportApplied}
+          onTypeInstead={
+            emphasizeCsv
+              ? () => {
+                  // The row has to exist before it can take focus.
+                  if (values.rows.length === 0) flushSync(addRow);
+                  firstHoldingRef.current?.focus();
+                }
+              : undefined
+          }
         />
         {history && (
           <div
@@ -353,6 +402,9 @@ export function PortfolioForm({
             <HoldingRow
               key={i}
               index={i}
+              inputRef={i === 0 ? firstHoldingRef : undefined}
+              // The financing role only explains a margin loan.
+              showFinancingRole={!guided || Number(values.margin_loan) > 0}
               row={row}
               price={priceOf(row.ticker)}
               onChange={(patch) => updateRow(i, patch)}
@@ -363,43 +415,40 @@ export function PortfolioForm({
       </div>
 
       {/* ── capital + flags ────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <CapitalInput
-          label="Net contributed capital"
-          value={values.contributed_capital}
-          onChange={(v) =>
-            setValues((prev) => ({ ...prev, contributed_capital: v }))
-          }
-        />
-        <CapitalInput
-          label="Settled cash (not buying power)"
-          value={values.cash_balance}
-          onChange={(v) =>
-            setValues((prev) => ({ ...prev, cash_balance: v }))
-          }
-        />
-        <CapitalInput
-          label="Margin loan"
-          value={values.margin_loan}
-          onChange={(v) => setValues((prev) => ({ ...prev, margin_loan: v }))}
-        />
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Net contributed capital = settled deposits and contribution-like credits minus settled
-        withdrawals. Do not include margin borrowing. This drives lifetime account P&amp;L; it is
-        not a YTD starting balance. Cash means the settled cash balance only—broker buying power
-        often includes margin capacity and must not be entered as cash.
-      </p>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={values.is_default}
-          onChange={(e) =>
-            setValues((prev) => ({ ...prev, is_default: e.target.checked }))
-          }
-        />
-        Set as default (used by inline Score)
-      </label>
+      {guided ? (
+        <details className="rounded-md border border-border px-3" open={accountOpen}>
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">
+            Cash and borrowing{" "}
+            <span className="font-normal text-muted-foreground">
+              if you owe your broker money (margin), add it or your risk will look too low
+            </span>
+          </summary>
+          <div className="space-y-3 pb-3">{accountFields}</div>
+        </details>
+      ) : (
+        accountFields
+      )}
+      {/* A first portfolio is always the active one, so there is nothing to choose. */}
+      {!guided && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={values.is_default}
+            onChange={(e) =>
+              setValues((prev) => ({ ...prev, is_default: e.target.checked }))
+            }
+          />
+          Make this my active portfolio (the one every page analyzes)
+        </label>
+      )}
+
+      {guided && !busy && !canSubmit && (
+        <p className="text-sm text-muted-foreground">
+          {values.name.trim() === ""
+            ? "Give your portfolio a name to continue."
+            : "Add at least one ticker and its number of shares to continue."}
+        </p>
+      )}
 
       {/* ── error + actions ────────────────────────────────── */}
       {errorMessage && (
@@ -435,12 +484,16 @@ export function PortfolioForm({
  */
 function HoldingRow({
   index,
+  inputRef,
+  showFinancingRole,
   row,
   price,
   onChange,
   onRemove,
 }: {
   index: number;
+  inputRef?: React.Ref<HTMLInputElement>;
+  showFinancingRole: boolean;
   row: Row;
   price: number | undefined;
   onChange: (patch: Partial<Row>) => void;
@@ -473,6 +526,7 @@ function HoldingRow({
           <option value="option">Option</option>
         </select>
         <Input
+          ref={inputRef}
           aria-label={isOption ? `Underlying ${i + 1}` : `Ticker ${i + 1}`}
           placeholder={isOption ? "AAPL" : "SPY"}
           className="min-w-[5rem] flex-1 font-mono"
@@ -558,28 +612,30 @@ function HoldingRow({
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2 px-1 pt-1 text-[11px] text-muted-foreground">
-            <label htmlFor={`liquidity-class-${i}`}>Financing role</label>
-            <select
-              id={`liquidity-class-${i}`}
-              aria-label={`Financing role ${i + 1}`}
-              className="h-7 rounded-md border border-input bg-background px-2 text-xs"
-              value={row.liquidity_class ?? "auto"}
-              onChange={(e) =>
-                onChange({
-                  liquidity_class:
-                    e.target.value === "risk_asset" || e.target.value === "cash_equivalent"
-                      ? e.target.value
-                      : "auto",
-                })
-              }
-            >
-              <option value="auto">Auto</option>
-              <option value="risk_asset">Risk asset</option>
-              <option value="cash_equivalent">Cash equivalent</option>
-            </select>
-            <span>Used only for margin-offset explanation; score still uses market history.</span>
-          </div>
+          {showFinancingRole && (
+            <div className="flex flex-wrap items-center gap-2 px-1 pt-1 text-[11px] text-muted-foreground">
+              <label htmlFor={`liquidity-class-${i}`}>Financing role</label>
+              <select
+                id={`liquidity-class-${i}`}
+                aria-label={`Financing role ${i + 1}`}
+                className="h-7 rounded-md border border-input bg-background px-2 text-xs"
+                value={row.liquidity_class ?? "auto"}
+                onChange={(e) =>
+                  onChange({
+                    liquidity_class:
+                      e.target.value === "risk_asset" || e.target.value === "cash_equivalent"
+                        ? e.target.value
+                        : "auto",
+                  })
+                }
+              >
+                <option value="auto">Auto</option>
+                <option value="risk_asset">Risk asset</option>
+                <option value="cash_equivalent">Cash equivalent</option>
+              </select>
+              <span>Used only for margin-offset explanation; score still uses market history.</span>
+            </div>
+          )}
           <ImpliedPnl row={row} price={price} />
         </>
       )}

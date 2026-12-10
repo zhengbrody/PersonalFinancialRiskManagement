@@ -170,8 +170,14 @@ describe("Today", () => {
 
   it("does not accept an empty confirmed preference as completed Risk Fit", () => {
     state.riskFit = { data: { confirmed: true, risk_tolerance: null }, isLoading: false, isError: false, refetch: vi.fn() } as never;
+    render(<Today />);
+    expect(screen.getByRole("link", { name: "Set Risk Fit" })).toBeInTheDocument();
+  });
+
+  it("points a brand-new user at their score before Risk Fit", () => {
+    state.riskFit = { data: { confirmed: false, risk_tolerance: null }, isLoading: false, isError: false, refetch: vi.fn() } as never;
     state.journey = { data: { ...state.journey.data, first_score_at: null }, isLoading: false, isError: false, refetch: vi.fn() } as never;
     render(<Today />);
-    expect(screen.getByText("Set your Risk Fit")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See my score" })).toHaveAttribute("href", "/analyze?view=overview");
   });
 });

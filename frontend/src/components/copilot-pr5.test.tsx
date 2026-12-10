@@ -151,6 +151,16 @@ describe("preferences card", () => {
     );
   });
 
+  it("shows the optional preferences without a click when one is stored", () => {
+    prefsMock.mockReturnValue({
+      data: { confirmed: true, risk_tolerance: 3, margin_limit: 1.5 },
+      isLoading: false,
+      isError: false,
+    });
+    render(<CopilotPreferencesCard />);
+    expect(screen.getByLabelText("Margin leverage limit")).toBeVisible();
+  });
+
   it("clearing requires a second explicit confirmation", () => {
     const clearMutate = vi.fn();
     prefsMock.mockReturnValue({

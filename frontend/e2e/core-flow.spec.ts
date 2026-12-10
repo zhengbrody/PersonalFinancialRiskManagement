@@ -1,5 +1,5 @@
 /**
- * Core auth-gated journey: signed-in → dashboard score → /score → copilot Q&A.
+ * Core auth-gated journey: signed-in → dashboard score → Analyze → copilot Q&A.
  *
  * This is exactly the path that's painful to unit-test (deep useActiveScore /
  * useRiskExplain / useLastSnapshot / copilot trees). Here it's driven
@@ -20,10 +20,10 @@ test.describe("auth-gated core flow", () => {
     await expect(page.getByTestId("dashboard-active-score")).toHaveText("782");
   });
 
-  test("score page shows the signed-in health score", async ({ page }) => {
-    await page.goto("/score");
-    // The signed-in /score auto-scores the saved portfolio (no manual run needed).
-    await expect(page.getByTestId("score-page-overall")).toHaveText("782");
+  test("Analyze shows the signed-in health score", async ({ page }) => {
+    await page.goto("/analyze?view=overview");
+    // The saved portfolio is scored automatically (no manual run needed).
+    await expect(page.getByTestId("analyze-overall-score")).toHaveText("782");
   });
 
   test("copilot returns a grounded answer in the single conversation", async ({ page }) => {

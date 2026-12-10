@@ -7,6 +7,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Card,
   CardContent,
@@ -23,6 +24,7 @@ import {
 import { holdingsBand } from "@/lib/analytics-events";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { applyPortfolioSwitch } from "@/lib/portfolio-context";
 import { useCreatePortfolio, useMyPortfolios } from "@/lib/queries";
 import {
   PortfolioForm,
@@ -30,53 +32,23 @@ import {
 } from "@/components/portfolio-form";
 import { clearAnonHoldings, loadAnonHoldings } from "@/lib/public-risk";
 
-type FormInitial = typeof BLANK;
-
-const BLANK = {
-  name: "",
-  rows: [
-    { ticker: "SPY", shares: "", avg_cost: "" },
-    { ticker: "BND", shares: "", avg_cost: "" },
-  ],
-  margin_loan: "0",
-  contributed_capital: "0",
-  cash_balance: "0",
-  is_default: false,
-};
+const BLANK_ROWS = [
+  { ticker: "", shares: "", avg_cost: "" },
+  { ticker: "", shares: "", avg_cost: "" },
+];
 
 export default function NewPortfolioPage() {
   const router = useRouter();
   const { user, loading: authLoading, configured } = useAuth();
-  const mutation = useCreatePortfolio();
-  const historySave = useImportedHistorySave();
-  // Reliable portfolio state (not browser history) decides where Cancel goes:
-  // an existing user returns to their list; a zero-portfolio onboarding user
-  // has no list to return to (the empty list would just bounce them back here),
-  // so they go home — the dashboard's onboarding guide, which never redirects.
   const portfoliosQuery = useMyPortfolios();
-  const hasExistingPortfolios =
-    (portfoliosQuery.data?.portfolios.length ?? 0) > 0;
-  const [serverError, setServerError] = useState<string | null>(null);
-  // Handoff from the anonymous risk check: prefill (post-mount, SSR-safe) —
-  // nothing is written to the database until the user reviews and saves.
-  const [anonPrefill, setAnonPrefill] = useState<FormInitial | null>(null);
-  useEffect(() => {
-    const anon = loadAnonHoldings();
-    if (anon.length > 0) {
-      setAnonPrefill({
-        ...BLANK,
-        rows: anon.map((r) => ({ ticker: r.ticker, shares: r.shares, avg_cost: "" })),
-        is_default: true,
-      });
-    }
-  }, []);
 
   useEffect(() => {
     if (!configured) return;
     if (!authLoading && !user) router.replace("/login?next=%2Fportfolios%2Fnew");
   }, [user, authLoading, configured, router]);
 
-  if (!configured || authLoading || !user) {
+  // The form opens differently for a first portfolio, so wait until we know.
+  if (!configured || authLoading || !user || portfoliosQuery.isLoading) {
     return (
       <div className="space-y-6">
         <Skeleton className="h-8 w-48" />
@@ -85,46 +57,79 @@ export default function NewPortfolioPage() {
     );
   }
 
+  // On a failed read we do not know, so we do not claim it is their first.
+  const isFirst = portfoliosQuery.data?.portfolios.length === 0;
+  return <CreatePortfolio userId={user.id} isFirst={isFirst} />;
+}
+
+function CreatePortfolio({ userId, isFirst }: { userId: string; isFirst: boolean }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const mutation = useCreatePortfolio();
+  const historySave = useImportedHistorySave();
+  // Saving refreshes the portfolio list; the page must not change shape under
+  // someone who is still reading a message on it.
+  const [firstRun] = useState(isFirst);
+  const [serverError, setServerError] = useState<string | null>(null);
+  // Handoff from the anonymous risk check: prefill (post-mount, SSR-safe) —
+  // nothing is written to the database until the user reviews and saves.
+  const [anonRows, setAnonRows] = useState<typeof BLANK_ROWS | null>(null);
+  useEffect(() => {
+    const anon = loadAnonHoldings();
+    if (anon.length > 0) {
+      setAnonRows(anon.map((r) => ({ ticker: r.ticker, shares: r.shares, avg_cost: "" })));
+    }
+  }, []);
+
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <header className="space-y-1">
         <p className="text-xs font-medium uppercase tracking-widest text-primary">
-          Add your holdings
+          {firstRun ? "Get started" : "Add your holdings"}
         </p>
         <h1 className="text-3xl font-semibold tracking-tight">
-          New portfolio
+          {firstRun ? "Add your holdings" : "New portfolio"}
         </h1>
         <p className="text-sm text-muted-foreground">
-          Add your tickers and shares, or import a broker CSV — you&apos;ll get a
-          Health Score the moment you save.
+          {firstRun
+            ? "Tell us what you own and you will see your Health Score: one number for how healthy your portfolio's risk looks, and what to look at first. You can change everything later, and nothing is ever traded."
+            : "Add your tickers and shares, or import a broker CSV — you'll get a Health Score the moment you save."}
         </p>
       </header>
 
       <Card>
         <CardHeader>
-          <CardTitle>Holdings</CardTitle>
+          <CardTitle>{firstRun ? "What do you own?" : "Holdings"}</CardTitle>
           <CardDescription>
             You can add or edit holdings any time after creation.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <HistoryNotSaved state={historySave} />
-          {anonPrefill && (
+          {anonRows && (
             <p className="mb-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
               Prefilled from your no-signup risk check — review and press Create to
               save it (nothing is stored until you do).
             </p>
           )}
           <PortfolioForm
-            key={anonPrefill ? "anon-prefill" : "blank"}
-            initial={anonPrefill ?? BLANK}
-            emphasizeCsv={!anonPrefill}
+            key={anonRows ? "anon-prefill" : "blank"}
+            initial={{
+              name: firstRun ? "My portfolio" : "",
+              rows: anonRows ?? BLANK_ROWS,
+              margin_loan: "0",
+              contributed_capital: "0",
+              cash_balance: "0",
+              is_default: anonRows !== null,
+            }}
+            emphasizeCsv={!anonRows}
+            guided={firstRun}
             submitLabel="Create portfolio"
             busy={mutation.isPending || historySave.saving || historySave.unsaved !== null}
             errorMessage={serverError}
-            onCancel={() =>
-              router.push(hasExistingPortfolios ? "/portfolios" : "/")
-            }
+            // A first-time user has no list to go back to (an empty one sends
+            // them straight back here), so they go home instead.
+            onCancel={() => router.push(firstRun ? "/" : "/portfolios")}
             onSubmit={async (values, history) => {
               setServerError(null);
               try {
@@ -138,19 +143,22 @@ export default function NewPortfolioPage() {
                 track("journey_step_completed", { step: "portfolio" }); // stage enum only
                 clearAnonHoldings(); // the handoff is complete
                 // Navigate from the AUTHORITATIVE create response, never the
-                // submitted form. The backend auto-promotes a user's FIRST
-                // portfolio to default, so a first/only book (and any book the
-                // user explicitly marks default) comes back is_default:true and
-                // IS the active book → land on Today, whose deterministic guide
-                // sends the user through Risk Fit → score → drivers → an
-                // explicit test. An existing user's
-                // additional NON-default book must NOT land on /score, which
-                // scores their *old* default; send them to the list where the
-                // new portfolio is visible. We never flip an existing default.
+                // submitted form. The backend makes a user's FIRST portfolio
+                // the active one, so it comes back is_default:true → straight
+                // to its score. An extra non-default book must not land there,
+                // because the Overview scores the OTHER, active book; send the
+                // user to the list where the new one is visible.
+                if (row.is_default) {
+                  // It is the active book now: drop anything computed for the
+                  // previous one so its score cannot show under this name.
+                  await applyPortfolioSwitch(queryClient, userId);
+                }
                 // The portfolio exists now. Save the opted-in transactions
                 // before leaving; if that fails we stay and say so.
                 await historySave.saveThen(row.id, history, () =>
-                  router.replace(row.is_default ? "/" : "/portfolios"),
+                  router.replace(
+                    row.is_default ? "/analyze?view=overview" : "/portfolios",
+                  ),
                 );
               } catch (err) {
                 setServerError(

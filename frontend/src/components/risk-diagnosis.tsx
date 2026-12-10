@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * AI risk diagnosis renderer — shared by the Health Score cockpit + the Risk
+ * AI risk diagnosis renderer — shared by the Analyze Overview + the Risk
  * Report executive summary. Presentational: it takes the `useRiskExplain` query
  * state and renders a skeleton → the diagnosis. severity + every number come
  * from the backend (deterministic); this component never computes risk.

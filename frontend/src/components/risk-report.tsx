@@ -55,6 +55,7 @@ import {
   type Scenarios,
   type StressAssetLoss,
 } from "@/lib/queries";
+import { alertsInputFromReport } from "@/lib/risk-alerts-input";
 import { explainInputFromReport } from "@/lib/risk-explain-input";
 
 /**
@@ -69,26 +70,7 @@ export function ReportSections({ report }: { report: RiskReport }) {
 
   // Proactive risk-alert input from the report we already have (report-level
   // concentration + stress are the richest signals).
-  const alertsInput = useMemo(
-    () => ({
-      annual_volatility: report.annual_volatility,
-      max_drawdown: report.max_drawdown,
-      component_var_pct: report.component_var_pct,
-      concentration: report.concentration
-        ? {
-            top_holding_ticker: report.concentration.top_holding_ticker ?? null,
-            top_holding_weight: report.concentration.top_holding_weight ?? null,
-            top5_weight: report.concentration.top5_weight ?? null,
-            top_sector: report.concentration.top_sector ?? null,
-            top_sector_weight: report.concentration.top_sector_weight ?? null,
-          }
-        : null,
-      stress_loss: report.stress_loss,
-      stress_market_shock: report.stress_market_shock,
-      stress_asset_losses: report.stress_asset_losses,
-    }),
-    [report],
-  );
+  const alertsInput = useMemo(() => alertsInputFromReport(report), [report]);
 
   // Fire the −30%…+30% sweep once so the Scenario Explorer has data without a
   // click. Holdings don't change within a mount, so a re-run of the report

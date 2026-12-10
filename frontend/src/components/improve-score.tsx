@@ -104,7 +104,7 @@ export function buildLevers(score: ScoreResponse): Lever[] {
       key: "options",
       sev: 2,
       title: "Review your option exposure",
-      detail: `Your options carry risk flags (e.g. ${score.options.flags[0]}) — check coverage and collateral before they bite.`,
+      detail: `Your options carry risk flags (e.g. ${score.options.flags[0].code.replaceAll("_", " ")}) — check coverage and collateral before they bite.`,
       q: "What are the risks in my current option positions?",
     });
   }
@@ -142,9 +142,9 @@ export function ImproveScore({ score }: { score: ScoreResponse }) {
               <Link href="/portfolios" className="text-muted-foreground hover:underline">
                 Edit holdings
               </Link>
-              <a href="#whatif" className="text-muted-foreground hover:underline">
+              <Link href="/analyze?view=stress" className="text-muted-foreground hover:underline">
                 Try it in the What-if lab
-              </a>
+              </Link>
             </div>
           </div>
         ))}

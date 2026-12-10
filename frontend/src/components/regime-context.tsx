@@ -118,7 +118,7 @@ export function RegimeContext() {
   );
 }
 
-/** Compact one-liner for /score + /risk — the same model, as a context chip. */
+/** Compact one-liner for /score + the risk report — the same model, as a context chip. */
 export function RegimeContextLine() {
   const { view } = useRegimeState();
   if (!view) return null;

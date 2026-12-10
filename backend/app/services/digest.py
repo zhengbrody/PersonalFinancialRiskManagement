@@ -400,7 +400,7 @@ def build_digest(
            text-decoration:none;font-size:14px;font-weight:600;">Open Risk Desk →</a></td>
       <td style="width:10px;"></td>
       <td style="border-radius:8px;border:1px solid #C9D2DB;">
-        <a href="{site}/score" style="display:inline-block;padding:11px 18px;color:{_INK};
+        <a href="{site}/analyze?view=overview" style="display:inline-block;padding:11px 18px;color:{_INK};
            text-decoration:none;font-size:14px;">Update score</a></td>
     </tr>
   </table>

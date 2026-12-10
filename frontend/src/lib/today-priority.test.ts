@@ -28,12 +28,18 @@ describe("computePrimaryAction — fixed priority order", () => {
   it("stale data outranks a due review", () => {
     expect(computePrimaryAction({ ...base, dataStale: true, dueReviewCount: 3 }).kind).toBe("fix_data");
   });
-  it("Risk Fit, score and drivers follow the activation order", () => {
-    expect(computePrimaryAction({ ...base, hasRiskFit: false }).kind).toBe("confirm_risk_fit");
-    expect(computePrimaryAction({ ...base, hasScore: false }).kind).toBe("review_score");
-    expect(computePrimaryAction({ ...base, hasDriverView: false }).kind).toBe(
-      "first_driver_view",
-    );
+  it("score, then Risk Fit, then drivers: the score does not wait for Risk Fit", () => {
+    const fresh = { ...base, hasScore: false, hasRiskFit: false, hasDriverView: false };
+    expect(computePrimaryAction(fresh)).toMatchObject({
+      kind: "review_score",
+      href: "/analyze?view=overview",
+    });
+    const scored = { ...fresh, hasScore: true };
+    expect(computePrimaryAction(scored)).toMatchObject({
+      kind: "confirm_risk_fit",
+      href: "/analyze?view=overview", // asked inline, next to the score
+    });
+    expect(computePrimaryAction({ ...scored, hasRiskFit: true }).kind).toBe("first_driver_view");
   });
   it("due review outranks a material insight", () => {
     expect(
@@ -78,6 +84,11 @@ describe("journeySteps", () => {
     expect(r.steps[3].done).toBe(false);
     expect(r.nextIndex).toBe(3);
     expect(r.allDone).toBe(false);
+  });
+  it("lists the score before Risk Fit, so a new user's next step is the score", () => {
+    const r = journeySteps({ hasPortfolio: true, hasRiskFit: false, hasScore: false, hasDriverView: false, hasStressTest: false, hasPlan: false, hasPlanReviewed: false });
+    expect(r.steps.map((s) => s.key)).toEqual(["portfolio", "score", "risk-fit", "drivers", "stress", "plan", "review"]);
+    expect(r.steps[r.nextIndex].key).toBe("score");
   });
   it("has seven steps ending with 'Review a saved plan'", () => {
     const r = journeySteps({ hasPortfolio: true, hasRiskFit: true, hasScore: true, hasDriverView: true, hasStressTest: true, hasPlan: true, hasPlanReviewed: false });
