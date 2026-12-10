@@ -10,10 +10,13 @@ vi.mock("@/lib/auth-context", () => ({
 }));
 
 import {
+  eventsToCsv,
   isTransactionHistoryEnabled,
   useDeleteLedgerBatch,
   useImportLedger,
+  useExportLedger,
   useLedgerOverview,
+  useLedgerPerformance,
 } from "./ledger";
 
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -38,6 +41,10 @@ beforeEach(() => {
       ? { batch_id: "b1", rows_received: 1, rows_stored: 1, rows_duplicate: 0 }
       : String(input).includes("/batches/")
         ? { deleted: true }
+        : String(input).endsWith("/events")
+          ? { events: [DEPOSIT] }
+        : String(input).endsWith("/performance")
+          ? PERFORMANCE
         : { batches: [], years: [], events: 0, first_on: null, last_on: null };
     return new Response(JSON.stringify({ data, error: null, meta: { request_id: "r" } }), {
       status: 200,
@@ -120,5 +127,63 @@ describe("ledger", () => {
     expect(calls.at(-2)?.method === "DELETE" || calls.at(-1)?.method === "DELETE").toBe(true);
     expect(calls.some((c) => c.url.endsWith("/transactions/batches/b1"))).toBe(true);
     await waitFor(() => expect(reads()).toBe(3));
+  });
+});
+
+const DEPOSIT = {
+  occurred_on: "2025-01-02", kind: "deposit", ticker: null, quantity: null, price: null,
+  amount: 100.5, option_type: null, strike: null, expiry: null,
+}; // prettier-ignore
+const PERFORMANCE = {
+  realized: { years: [], excluded: [] },
+  account: {
+    available: false, reasons: ["no_deposits"], mismatched: [], ledger_cash: 0, saved_cash: 0,
+    since: null, deposited: 0, withdrawn: 0, includes_free_shares: false, gain: null, return_on_deposits: null, annualized_return: null,
+  },
+}; // prettier-ignore
+
+describe("performance and export", () => {
+  it("asks the server for performance and refetches it when an import is deleted", async () => {
+    const qc = client();
+    const perf = renderHook(() => useLedgerPerformance("pf1"), { wrapper: wrapper(qc) });
+    await waitFor(() => expect(perf.result.current.data?.account.reasons).toEqual(["no_deposits"]));
+    expect(calls[0]).toMatchObject({ method: "GET", auth: "Bearer jwt" });
+    expect(calls[0].url).toMatch(/\/portfolios\/pf1\/transactions\/performance$/);
+
+    const del = renderHook(() => useDeleteLedgerBatch(), { wrapper: wrapper(qc) });
+    await del.result.current.mutateAsync({ portfolioId: "pf1", batchId: "b1" });
+    await waitFor(() =>
+      expect(calls.filter((c) => c.url.endsWith("/performance"))).toHaveLength(2),
+    );
+  });
+
+  it("writes every column, keeps numbers as numbers, and cannot produce a formula", () => {
+    const csv = eventsToCsv([
+      DEPOSIT,
+      { ...DEPOSIT, kind: "fee", amount: -5 },
+      { ...DEPOSIT, kind: "buy", ticker: "=HYPERLINK(1)" },
+    ]);
+    expect(csv.split("\n")).toEqual([
+      "occurred_on,kind,ticker,quantity,price,amount,option_type,strike,expiry",
+      "2025-01-02,deposit,,,,100.5,,,",
+      "2025-01-02,fee,,,,-5,,,",
+      "2025-01-02,buy,'=HYPERLINK(1),,,100.5,,,",
+      "",
+    ]);
+  });
+
+  it("downloads the file the server's events make", async () => {
+    const texts: BlobPart[] = [];
+    vi.stubGlobal("URL", Object.assign(URL, {
+      createObjectURL: () => "blob:x", revokeObjectURL: () => {},
+    })); // prettier-ignore
+    vi.spyOn(globalThis, "Blob").mockImplementation(function (parts?: BlobPart[]) {
+      texts.push(...(parts ?? []));
+      return {} as Blob;
+    } as never);
+    const exporting = renderHook(() => useExportLedger(), { wrapper: wrapper() });
+    await exporting.result.current.mutateAsync("pf1");
+    expect(calls[0].url).toMatch(/\/portfolios\/pf1\/transactions\/events$/);
+    expect(texts).toEqual([eventsToCsv([DEPOSIT])]);
   });
 });

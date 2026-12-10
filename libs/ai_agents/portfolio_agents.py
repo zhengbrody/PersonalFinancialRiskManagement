@@ -489,7 +489,7 @@ class PortfolioAnalyzerAgent:
             "context": build_agent_context(score, positions_list),
             "tool_results": {
                 "overall_score": score.overall_score,
-                "annual_return": metric.annual_return,
+                "current_mix_past_return_per_year": metric.annual_return,
                 "annual_volatility": metric.annual_volatility,
                 "sharpe_ratio": metric.sharpe_ratio,
                 "max_drawdown": metric.max_drawdown,

@@ -358,6 +358,8 @@ _SYSTEM_PROMPT = (
     "HARD RULES:\n"
     "- Do NOT invent numbers. Only cite numbers that appear in the input JSON.\n"
     "- Do NOT change the severity or the primary driver.\n"
+    "- Do NOT say the user, account or portfolio has made or lost money. Nothing "
+    "in the input says how the account has actually performed.\n"
     "- Do NOT give individualised financial advice or trade orders; keep it "
     "educational.\n"
     "- Be concise: short bullets, no preamble.\n\n"
@@ -408,7 +410,12 @@ def _skeleton_to_prompt(payload: RiskExplainInput, skeleton: Skeleton) -> str:
                 "findings": [f.title for f in skeleton.findings],
                 "candidate_actions": [a.model_dump() for a in skeleton.candidate_actions],
                 "watch_items": skeleton.watch_items,
-                "raw_metrics": payload.metrics.model_dump(exclude_none=True),
+                "raw_metrics": payload.metrics.model_dump(
+                    # A hypothetical return of today's mix, which reads as the
+                    # account's own result. No finding uses it.
+                    exclude={"annual_return"},
+                    exclude_none=True,
+                ),
                 "overall_score": payload.overall_score,
             },
             default=str,

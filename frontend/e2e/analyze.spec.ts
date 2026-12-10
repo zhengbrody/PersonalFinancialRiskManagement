@@ -92,6 +92,49 @@ test.describe("analyze workspace", () => {
     expect(overflow).toBeLessThanOrEqual(1);
   });
 
+  test("saved transactions show the account's real return and can be downloaded", async ({ page }) => {
+    const json = (data: unknown) => ({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ data, error: null, meta: { request_id: "e2e" } }),
+    });
+    const year = { year: 2025, deposits: 10000, withdrawals: 0, net_contributions: 10000,
+      dividends: 12, interest: 0, margin_interest: 0, fees: 0, events: 3 }; // prettier-ignore
+    await page.route("**/api/v1/portfolios/*/transactions", (route) =>
+      route.fulfill(json({
+        batches: [{ id: "b1", source: "robinhood_activity", date_from: "2025-01-02",
+          date_to: "2025-11-01", rows_received: 3, rows_stored: 3, created_at: "2025-11-02T00:00:00Z" }],
+        years: [year], events: 3, first_on: "2025-01-02", last_on: "2025-11-01",
+      })),
+    ); // prettier-ignore
+    await page.route("**/api/v1/portfolios/*/transactions/performance", (route) =>
+      route.fulfill(json({
+        realized: { years: [{ year: 2025, stocks: 420, options: -80, total: 340 }],
+          excluded: [{ name: "ZETA", reason: "cost_unknown" }] },
+        account: { available: true, reasons: [], mismatched: [], ledger_cash: 0, saved_cash: 0,
+          since: "2025-01-02", deposited: 10000, withdrawn: 0, includes_free_shares: false, gain: 1234, return_on_deposits: 0.1234,
+          annualized_return: null },
+      })),
+    ); // prettier-ignore
+    await page.route("**/api/v1/portfolios/*/transactions/events", (route) =>
+      route.fulfill(json({ events: [{ occurred_on: "2025-01-02", kind: "deposit", amount: 10000 }] })),
+    );
+
+    await page.goto("/analyze?view=history");
+    const card = page.getByTestId("ledger-performance");
+    await expect(card.getByText("+$1,234")).toBeVisible();
+    await expect(card.getByText(/Not included/)).toContainText("ZETA");
+
+    // The layout viewport grows to fit overflowing content on mobile, so
+    // compare with the device's own width.
+    const width = page.viewportSize()!.width;
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
+
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download as CSV" }).click();
+    expect((await download).suggestedFilename()).toBe("mindmarket-transactions.csv");
+  });
+
   test("stress tools open on request; backtest and attribution live in History", async ({ page }) => {
     let factorCalls = 0;
     await page.route("**/api/v1/risk/factor_stress", (route) => {

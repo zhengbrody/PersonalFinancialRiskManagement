@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from backend.app.services import options_analytics as oa
 
 # A comfortably-future expiry so time_to_expiry_years() stays > 0 as the clock
@@ -370,3 +372,16 @@ def test_analyze_route_includes_scenario_grid(test_client, mint_token, monkeypat
     assert sc["repriced"] == 1
     assert len(sc["grid"]) == 180 and len(sc["top_positions"]) == 1
     assert sc["as_of"] == "2026-06-13"
+
+
+@pytest.mark.parametrize("strike,mark", [(150.0, 3.0), (152.5, None)])
+def test_a_neighbouring_strike_is_never_priced_as_the_users_contract(monkeypatch, strike, mark):
+    import pandas as pd
+
+    from backend.app.services.options_analytics import _default_chain_row
+
+    calls = pd.DataFrame({"strike": [145.0, 150.0, 155.0], "lastPrice": [5.0, 3.0, 1.0]})
+    ticker = SimpleNamespace(option_chain=lambda expiry: SimpleNamespace(calls=calls, puts=None))
+    monkeypatch.setattr("yfinance.Ticker", lambda symbol: ticker)
+    row = _default_chain_row("AAPL", "2030-06-21", "call", strike)
+    assert (row and row["last_price"]) == mark

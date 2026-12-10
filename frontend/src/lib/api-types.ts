@@ -1405,6 +1405,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portfolios/{portfolio_id}/transactions/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every saved transaction (for export) */
+        get: operations["ledger_events_endpoint_api_v1_portfolios__portfolio_id__transactions_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/portfolios/{portfolio_id}/transactions/import": {
         parameters: {
             query?: never;
@@ -1416,6 +1433,23 @@ export interface paths {
         put?: never;
         /** Save an import's transactions (idempotent) */
         post: operations["import_transactions_endpoint_api_v1_portfolios__portfolio_id__transactions_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portfolios/{portfolio_id}/transactions/performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Realized P&L and account return from the saved transactions */
+        get: operations["ledger_performance_endpoint_api_v1_portfolios__portfolio_id__transactions_performance_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2361,6 +2395,37 @@ export interface components {
             net_equity: number;
             /** Option Value */
             option_value: number | null;
+        };
+        /**
+         * AccountReturnOut
+         * @description Today's value against the money put in. Every result is null unless ``available``;
+         *     ``reasons`` then says what stands in the way.
+         */
+        AccountReturnOut: {
+            /** Annualized Return */
+            annualized_return: number | null;
+            /** Available */
+            available: boolean;
+            /** Deposited */
+            deposited: number;
+            /** Gain */
+            gain: number | null;
+            /** Includes Free Shares */
+            includes_free_shares: boolean;
+            /** Ledger Cash */
+            ledger_cash: number;
+            /** Mismatched */
+            mismatched: string[];
+            /** Reasons */
+            reasons: ("no_deposits" | "shares_transferred" | "cash_not_stated" | "holdings_differ" | "cash_differs" | "not_priced")[];
+            /** Return On Deposits */
+            return_on_deposits: number | null;
+            /** Saved Cash */
+            saved_cash: number;
+            /** Since */
+            since: string | null;
+            /** Withdrawn */
+            withdrawn: number;
         };
         /** ActionCard */
         ActionCard: {
@@ -4459,6 +4524,14 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** Envelope[LedgerEventsOut] */
+        Envelope_LedgerEventsOut_: {
+            data?: components["schemas"]["LedgerEventsOut"] | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
         /** Envelope[LedgerImportOut] */
         Envelope_LedgerImportOut_: {
             data?: components["schemas"]["LedgerImportOut"] | null;
@@ -4470,6 +4543,14 @@ export interface components {
         /** Envelope[LedgerOverviewOut] */
         Envelope_LedgerOverviewOut_: {
             data?: components["schemas"]["LedgerOverviewOut"] | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** Envelope[LedgerPerformanceOut] */
+        Envelope_LedgerPerformanceOut_: {
+            data?: components["schemas"]["LedgerPerformanceOut"] | null;
             error?: components["schemas"]["ErrorOut"] | null;
             meta: components["schemas"]["MetaOut"];
         } & {
@@ -6275,6 +6356,38 @@ export interface components {
             /** Ticker */
             ticker?: string | null;
         };
+        /** LedgerEventOut */
+        LedgerEventOut: {
+            /** Amount */
+            amount: number | null;
+            /** Expiry */
+            expiry: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "buy" | "sell" | "option_buy_to_open" | "option_sell_to_close" | "option_sell_to_open" | "option_buy_to_close" | "option_expired" | "option_assigned" | "option_exercised" | "dividend" | "interest" | "margin_interest" | "fee" | "deposit" | "withdrawal" | "shares_transferred_in" | "shares_transferred_out" | "split" | "share_grant";
+            /**
+             * Occurred On
+             * Format: date
+             */
+            occurred_on: string;
+            /** Option Type */
+            option_type: ("call" | "put") | null;
+            /** Price */
+            price: number | null;
+            /** Quantity */
+            quantity: number | null;
+            /** Strike */
+            strike: number | null;
+            /** Ticker */
+            ticker: string | null;
+        };
+        /** LedgerEventsOut */
+        LedgerEventsOut: {
+            /** Events */
+            events: components["schemas"]["LedgerEventOut"][];
+        };
         /** LedgerImportIn */
         LedgerImportIn: {
             /** Events */
@@ -6308,6 +6421,11 @@ export interface components {
             last_on: string | null;
             /** Years */
             years: components["schemas"]["LedgerYearOut"][];
+        };
+        /** LedgerPerformanceOut */
+        LedgerPerformanceOut: {
+            account: components["schemas"]["AccountReturnOut"];
+            realized: components["schemas"]["RealizedPnlOut"];
         };
         /**
          * LedgerYearOut
@@ -7843,6 +7961,37 @@ export interface components {
             model_return_pct: number;
             /** Return Pct */
             return_pct: number;
+        };
+        /**
+         * RealizedExclusionOut
+         * @description A security whose closed trades are in no total, and why.
+         */
+        RealizedExclusionOut: {
+            /** Name */
+            name: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "history_starts_mid_position" | "cost_unknown" | "quantity_unknown" | "holdings_differ";
+        };
+        /** RealizedPnlOut */
+        RealizedPnlOut: {
+            /** Excluded */
+            excluded: components["schemas"]["RealizedExclusionOut"][];
+            /** Years */
+            years: components["schemas"]["RealizedYearOut"][];
+        };
+        /** RealizedYearOut */
+        RealizedYearOut: {
+            /** Options */
+            options: number;
+            /** Stocks */
+            stocks: number;
+            /** Total */
+            total: number;
+            /** Year */
+            year: number;
         };
         /**
          * ReasonCodeOut
@@ -12927,6 +13076,37 @@ export interface operations {
             };
         };
     };
+    ledger_events_endpoint_api_v1_portfolios__portfolio_id__transactions_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_LedgerEventsOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     import_transactions_endpoint_api_v1_portfolios__portfolio_id__transactions_import_post: {
         parameters: {
             query?: never;
@@ -12949,6 +13129,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_LedgerImportOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ledger_performance_endpoint_api_v1_portfolios__portfolio_id__transactions_performance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_LedgerPerformanceOut_"];
                 };
             };
             /** @description Validation Error */

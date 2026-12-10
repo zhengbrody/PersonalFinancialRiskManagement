@@ -399,3 +399,22 @@ def test_data_quality_is_worst_link():
     assert m.data_coverage < 0.5
     assert m.data_quality < 0.5  # capped by coverage despite the full history
     assert m.confidence == "low"
+
+
+@pytest.mark.parametrize("leverage", [1.0, 1.5])
+def test_the_return_detail_does_not_read_as_the_accounts_own_result(leverage):
+    from types import SimpleNamespace
+
+    from libs.mindmarket_core.portfolio_scoring import _risk_adjusted_detail
+
+    detail = _risk_adjusted_detail(
+        SimpleNamespace(
+            sharpe_ratio=-0.4,
+            annual_return=-0.115,
+            gross_annual_return=-0.08,
+            leverage=leverage,
+            margin_cost_annual=0.02,
+        )
+    )
+    assert "today's mix averaged" in detail
+    assert "-11.5%" in detail

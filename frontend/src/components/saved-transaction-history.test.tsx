@@ -19,7 +19,14 @@ vi.mock("@/lib/ledger", () => ({
     return overview;
   },
   useDeleteLedgerBatch: () => deletion,
+  useExportLedger: () => exporting,
 }));
+vi.mock("@/components/ledger-performance", () => ({
+  LedgerPerformanceCard: ({ portfolioId }: { portfolioId: string }) => (
+    <div data-testid="performance">{portfolioId}</div>
+  ),
+}));
+const exporting = { mutate: vi.fn(), isPending: false, isError: false };
 const readFor: (string | null)[] = [];
 
 import { SavedTransactionHistory } from "./saved-transaction-history";
@@ -60,6 +67,7 @@ describe("SavedTransactionHistory", () => {
     expect(row.getByText("−$200.00")).toBeInTheDocument();
     expect(row.getByText("$1,300.00")).toBeInTheDocument();
     expect(row.getByText("−$12.50")).toBeInTheDocument();
+    expect(screen.getByTestId("performance")).toHaveTextContent("pf1");
     // Says what these numbers are not.
     expect(screen.getByText(/are not a return calculation/)).toBeInTheDocument();
   });
@@ -84,6 +92,7 @@ describe("SavedTransactionHistory", () => {
     expect(screen.getByText(/No transaction history is saved for this portfolio/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Holdings" })).toHaveAttribute("href", "/portfolios");
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("performance")).not.toBeInTheDocument();
   });
 
   it("deletes an import only after a second, explicit confirmation", async () => {
@@ -99,6 +108,15 @@ describe("SavedTransactionHistory", () => {
     await userEvent.click(screen.getByRole("button", { name: "Delete this import" }));
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(deletion.mutate).toHaveBeenCalledWith({ portfolioId: "pf1", batchId: "b1" });
+  });
+
+  it("downloads this portfolio's transactions, and says when it could not", async () => {
+    exporting.isError = true;
+    render(<SavedTransactionHistory portfolioId="pf1" />);
+    await userEvent.click(screen.getByRole("button", { name: "Download as CSV" }));
+    expect(exporting.mutate).toHaveBeenCalledWith("pf1");
+    expect(screen.getByRole("alert")).toHaveTextContent("did not work");
+    exporting.isError = false;
   });
 
   it("does not claim a delete it could not confirm", () => {

@@ -285,7 +285,7 @@ const privacy: LegalDoc = {
           kind: "list",
           items: [
             "Export: Portfolios page → “Export CSV / JSON” on any portfolio. The file is generated in your browser from data already loaded — no export request touches our servers or any third party.",
-            "Saved transaction history: delete it import by import in Analyze → History; deleting a portfolio deletes its saved history. It cannot be exported yet.",
+            "Saved transaction history: download it as CSV, or delete it import by import, in Analyze → History; deleting a portfolio deletes its saved history.",
             "Deletion: Settings → Danger zone → type the confirmation phrase. This immediately deletes your auth account and cascades your profile, portfolios, saved transaction history, score history, usage records, and email preferences.",
             "Backups: encrypted database backups are retained for up to 90 days; deleted data disappears from them as they rotate.",
             "Weekly digest: OFF by default. You can opt in from Settings, and every email carries a one-click unsubscribe that works without logging in.",

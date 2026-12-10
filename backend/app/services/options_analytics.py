@@ -91,9 +91,9 @@ def _default_chain_row(
 ) -> Optional[dict[str, Any]]:
     """Fetch the matching contract row from yfinance's option chain.
 
-    Returns the row whose strike is closest to ``strike`` (brokers/users round
-    strikes slightly differently), or ``None`` if the chain can't be fetched
-    (bad expiry, rate-limited, network). Never raises.
+    Returns ``None`` if the chain can't be fetched (bad expiry, rate-limited,
+    network) or does not list that strike: a neighbouring strike is a different
+    contract with a different price. Never raises.
     """
     try:
         import yfinance as yf
@@ -103,7 +103,10 @@ def _default_chain_row(
         df = chain.calls if option_type == "call" else chain.puts
         if df is None or len(df) == 0:
             return None
-        idx = (df["strike"] - float(strike)).abs().idxmin()
+        distance = (df["strike"] - float(strike)).abs()
+        idx = distance.idxmin()
+        if distance[idx] > 0.01:
+            return None
         row = df.loc[idx]
 
         def _f(key: str) -> Optional[float]:

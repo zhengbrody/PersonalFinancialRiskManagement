@@ -312,6 +312,8 @@ function invalidatePortfoliosKey(qc: ReturnType<typeof useQueryClient>) {
   // Holdings changed → every risk-derived cache (score, snapshots, benchmarks
   // context) is now stale; drop them so the next view recomputes fresh.
   qc.invalidateQueries({ queryKey: ["risk"] });
+  // …and so does the account's return, which is measured against them.
+  qc.invalidateQueries({ queryKey: ["ledger"] });
 }
 
 export function useCreatePortfolio() {

@@ -32,6 +32,8 @@ const FORMULA_TRIGGERS = ["=", "+", "-", "@", "\t", "\r"];
 export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
   let text = String(value);
+  // A number is never a formula; quoting "-5" would turn it into text.
+  if (typeof value === "number") return text;
   if (text.length > 0 && FORMULA_TRIGGERS.includes(text[0])) {
     text = `'${text}`;
   }
