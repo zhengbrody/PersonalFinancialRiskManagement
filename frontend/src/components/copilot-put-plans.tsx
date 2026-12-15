@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { apiFetch } from "@/lib/api";
 import { putResultSchema, type PutResult } from "@/lib/copilot-put";
 import { planReviewSchema, usePlanSessionReview } from "@/lib/use-plan-session-review";

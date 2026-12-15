@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 const httpsUrl = z.string().url().refine(value => {
   const url = new URL(value);
   return url.protocol === "https:" && !url.username && !url.password;

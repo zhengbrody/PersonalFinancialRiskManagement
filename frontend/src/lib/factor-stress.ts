@@ -4,7 +4,7 @@
  * this file only validates the shape and exposes the query hook.
  */
 import { useQuery } from "@tanstack/react-query";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { apiFetch } from "./api";
 import { useAuth } from "./auth-context";
 

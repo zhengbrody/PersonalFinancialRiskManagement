@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api";

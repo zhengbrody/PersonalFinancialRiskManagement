@@ -3,7 +3,7 @@
  * Every number is computed by the backend; this file validates shape only.
  */
 import { useQuery } from "@tanstack/react-query";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { apiFetch } from "./api";
 import { useAuth } from "./auth-context";
 

@@ -18,9 +18,7 @@
  * keep only the public side here.
  */
 
-// Global Zod config (jitless) must load before the first parse.
-import "./zod-config";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 const publicSchema = z.object({
   /**
