@@ -33,33 +33,25 @@ router = APIRouter(prefix="/api/v1/market", tags=["market"])
 
 _logger = logging.getLogger(__name__)
 
-_SENTIMENT_MODEL = "claude-haiku-4-5-20251001"
 
-
-def _record_sentiment_cost(user_id: str, sentiments: list) -> None:
-    """Log the actual token cost of a sentiment scan (Haiku × N tickers).
-    Never raises."""
+def _record_sentiment_cost(user_id: str, sentiments: list, llm: object) -> None:
+    """Log the token cost of a sentiment scan (one short call per scored
+    ticker). Never raises."""
     try:
         import json
 
-        from libs.billing.costs import estimate_cost_usd, estimate_tokens
-        from libs.billing.usage import record_event
+        from libs.billing.costs import estimate_tokens
+
+        from ...services.ai_telemetry import record_ai_call
 
         # Rough: a short prompt+verdict per scored ticker.
         scored = [s for s in sentiments if s.get("headline_count")]
-        tokens_in = 300 * max(1, len(scored))
-        tokens_out = estimate_tokens(json.dumps(sentiments, default=str))
-        cost = estimate_cost_usd(
-            "anthropic", _SENTIMENT_MODEL, tokens_in=tokens_in, tokens_out=tokens_out
-        )
-        record_event(
+        record_ai_call(
             user_id,
             "analysis",
-            provider="anthropic",
-            model=_SENTIMENT_MODEL,
-            tokens_in=tokens_in,
-            tokens_out=tokens_out,
-            cost_usd=cost,
+            llm=llm,
+            tokens_in=300 * max(1, len(scored)),
+            tokens_out=estimate_tokens(json.dumps(sentiments, default=str)),
         )
     except Exception:  # noqa: BLE001
         _logger.warning("market.sentiment.cost_record_failed")
@@ -171,7 +163,7 @@ def portfolio_sentiment(request: Request, user: AuthedUser = Depends(require_use
     llm = get_llm_callable(with_tools=False)
     rows = market_sentiment.score_portfolio_sentiment(tickers, llm_callable=llm)
     if llm is not None:
-        _record_sentiment_cost(user.id, rows)
+        _record_sentiment_cost(user.id, rows, llm)
 
     payload = SentimentResponse(
         sentiments=[SentimentRow(**r) for r in rows],

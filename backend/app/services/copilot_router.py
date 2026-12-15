@@ -1808,6 +1808,14 @@ def _flat_from_sections(sections: list[CopilotAnswerSection], lang: str) -> str:
     return "\n\n".join(parts)
 
 
+def _model_name(llm_callable) -> str | None:
+    """The model that phrased the answer, as the callable reports it."""
+    from .llm_client import served_by
+
+    served = served_by(llm_callable)
+    return served[1] if served else None
+
+
 def answer(
     message: str,
     *,
@@ -1932,7 +1940,7 @@ def answer(
         answer_markdown=_flat_from_sections(sections, lang),
         evidence=evidence,
         data_only=data_only,
-        model=None if data_only else "claude-sonnet-4-6",
+        model=None if data_only else _model_name(llm_callable),
         conviction=dc.conviction_cap,
         data_confidence=dc,
         sections=sections,

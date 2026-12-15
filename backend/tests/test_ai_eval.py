@@ -54,7 +54,7 @@ def test_eval_signals_bundle_is_scalar_and_privacy_safe():
 
 
 def test_record_ai_call_merges_eval_metadata(monkeypatch):
-    from backend.app.services import ai_telemetry
+    from backend.app.services import ai_telemetry, llm_client
 
     captured = {}
 
@@ -62,12 +62,12 @@ def test_record_ai_call_merges_eval_metadata(monkeypatch):
         captured.update(kw)
 
     monkeypatch.setattr("libs.billing.usage.record_event", _fake_record_event)
-    monkeypatch.setattr("libs.billing.costs.estimate_cost_usd", lambda *a, **k: 0.001)
 
+    llm = llm_client._metered("anthropic", lambda **k: "", ["claude-haiku-4-5-20251001"])
     ai_telemetry.record_ai_call(
         "u-1",
         "chat",
-        model="claude-haiku",
+        llm=llm,
         tokens_in=100,
         tokens_out=50,
         latency_ms=123.4,

@@ -83,7 +83,8 @@ def test_explain_second_identical_call_skips_llm(test_client, mint_token, monkey
         return _EXPLAIN_JSON
 
     monkeypatch.setattr(llm_client, "get_llm_callable", lambda *a, **k: fake_callable)
-    monkeypatch.setattr("backend.app.api.v1.risk._record_explain_cost", lambda *a, **k: None)
+    monkeypatch.setattr("libs.billing.usage.record_event", lambda *a, **k: None)
+    monkeypatch.setattr("libs.billing.usage.check_spend_limit", lambda *a, **k: {})
 
     first = test_client.post("/api/v1/risk/explain", json=_EXPLAIN_BODY, headers=_auth(mint_token))
     second = test_client.post("/api/v1/risk/explain", json=_EXPLAIN_BODY, headers=_auth(mint_token))
@@ -103,7 +104,8 @@ def test_explain_template_output_is_not_cached(test_client, mint_token, monkeypa
 
     # Key recovers → the same input must reach the real model, not the cache.
     monkeypatch.setattr(llm_client, "get_llm_callable", lambda *a, **k: (lambda **_: _EXPLAIN_JSON))
-    monkeypatch.setattr("backend.app.api.v1.risk._record_explain_cost", lambda *a, **k: None)
+    monkeypatch.setattr("libs.billing.usage.record_event", lambda *a, **k: None)
+    monkeypatch.setattr("libs.billing.usage.check_spend_limit", lambda *a, **k: {})
     r2 = test_client.post("/api/v1/risk/explain", json=_EXPLAIN_BODY, headers=_auth(mint_token))
     assert r2.json()["data"]["ai_generated"] is True
 

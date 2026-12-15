@@ -39,7 +39,6 @@ from ...services._common import iso_now, safe
 router = APIRouter(prefix="/api/v1/research", tags=["research"])
 
 _log = logging.getLogger(__name__)
-_VERDICT_MODEL = "claude-sonnet-4-6"
 
 
 @router.get(
@@ -456,13 +455,18 @@ def research_thesis(
         _log.warning("research.thesis.failed ticker=%s err=%s", tk, type(exc).__name__)
         raise unprocessable(f"Could not build a thesis for {tk!r}.") from exc
 
+    from ...services.llm_client import served_by
+
+    if served_by(llm) is not None:  # paid for, even if the output was discarded
+        _record_thesis_cost(user.id, out, started, llm, input_hash_value=cache_key)
     if llm is not None and out.ai_generated:
-        _record_thesis_cost(user.id, out, started, input_hash_value=cache_key)
         verdict_cache.put(cache_key, out.model_dump())
     return ok({"thesis": out.model_dump()}, request=request, started_at=started)
 
 
-def _record_thesis_cost(user_id: str, thesis, started: float, *, input_hash_value: str) -> None:
+def _record_thesis_cost(
+    user_id: str, thesis, started: float, llm: object, *, input_hash_value: str
+) -> None:
     from libs.billing.costs import estimate_tokens
 
     from ...services.ai_telemetry import record_ai_call
@@ -471,7 +475,7 @@ def _record_thesis_cost(user_id: str, thesis, started: float, *, input_hash_valu
     record_ai_call(
         user_id,
         "analysis",
-        model=_VERDICT_MODEL,
+        llm=llm,
         tokens_in=1500,  # evidence + system prompt (rough)
         tokens_out=estimate_tokens(body),
         latency_ms=(time.perf_counter() - started) * 1000,
@@ -557,9 +561,12 @@ def verdict(
     llm = get_llm_callable(with_tools=False)
     result = rf.build_verdict(fp, llm_callable=llm)
 
-    # Record ACTUAL cost + full telemetry — only when a real model ran.
+    from ...services.llm_client import served_by
+
+    # Record cost + telemetry whenever a model ran, kept or discarded.
+    if served_by(llm) is not None:
+        _record_verdict_cost(user.id, fp, result, started, llm)
     if llm is not None and not result.data_only:
-        _record_verdict_cost(user.id, fp, result, started)
         verdict_cache.put(cache_key, result.model_dump())
 
     return ok(
@@ -569,7 +576,7 @@ def verdict(
     )
 
 
-def _record_verdict_cost(user_id: str, fp: FactPack, verdict, started: float) -> None:
+def _record_verdict_cost(user_id: str, fp: FactPack, verdict, started: float, llm: object) -> None:
     from libs.billing.costs import estimate_tokens
 
     from ...services.ai_telemetry import input_hash, record_ai_call
@@ -580,7 +587,7 @@ def _record_verdict_cost(user_id: str, fp: FactPack, verdict, started: float) ->
     record_ai_call(
         user_id,
         "analysis",
-        model=_VERDICT_MODEL,
+        llm=llm,
         tokens_in=tokens_in,
         tokens_out=tokens_out,
         latency_ms=(time.perf_counter() - started) * 1000,

@@ -2814,33 +2814,6 @@ def scenarios_endpoint(
 # always renders. Per the owner decision this is FREE (no credit gate); we
 # still record the actual cost for the owner usage dashboard.
 
-_EXPLAIN_MODEL = "claude-haiku-4-5-20251001"
-
-
-def _record_explain_cost(user_id: str, body: RiskExplainInput, out) -> None:
-    """Log the actual token cost of a diagnosis (visibility only — not gated).
-    Never raises."""
-    try:
-        from libs.billing.costs import estimate_cost_usd, estimate_tokens
-        from libs.billing.usage import record_event
-
-        tokens_in = estimate_tokens(json.dumps(body.model_dump(), default=str)) + 900
-        tokens_out = estimate_tokens(json.dumps(out.model_dump(), default=str))
-        cost = estimate_cost_usd(
-            "anthropic", _EXPLAIN_MODEL, tokens_in=tokens_in, tokens_out=tokens_out
-        )
-        record_event(
-            user_id,
-            "risk_explain",
-            provider="anthropic",
-            model=_EXPLAIN_MODEL,
-            tokens_in=tokens_in,
-            tokens_out=tokens_out,
-            cost_usd=cost,
-        )
-    except Exception:  # noqa: BLE001
-        _log.warning("risk.explain.cost_record_failed")
-
 
 @router.post(
     "/explain",
@@ -2868,11 +2841,17 @@ def explain_endpoint(
 
     # with_tools=False → plain Haiku/Sonnet by size; explain uses small
     # max_tokens so it routes to Haiku. None → deterministic template.
-    llm = get_llm_callable(with_tools=False)
+    from ...services.ai_telemetry import record_explanation, within_spend_limit
+    from ...services.llm_client import served_by
+
+    llm = get_llm_callable(with_tools=False) if within_spend_limit(user.id, user.email) else None
     out = risk_explain.explain(body, llm_callable=llm)
 
+    # A call the provider answered was paid for, whether or not its output
+    # survived parsing.
+    if served_by(llm) is not None:
+        record_explanation(user.id, "risk_explain", llm=llm, request=body, response=out)
     if out.ai_generated:
-        _record_explain_cost(user.id, body, out)
         # Only real AI output is cached — the deterministic template is
         # cheap and caching it would mask a recovered LLM key.
         explain_cache.put(cache_key, out.model_dump())

@@ -384,3 +384,97 @@ def test_stream_empty_yield_falls_back_to_template(
     assert 'data: {"text": ""}' not in body  # not an empty delta
     # nothing streamed from the model → labeled as the deterministic fallback
     assert '"ai_generated": false' in body
+
+
+# ── cost records name the callable the request used ────────────────
+
+
+def _capture_events(monkeypatch):
+    import libs.billing.usage as usage
+
+    rows: list[dict] = []
+    monkeypatch.setattr(
+        usage, "record_event", lambda uid, kind, **kw: rows.append({"kind": kind, **kw})
+    )
+    return rows
+
+
+def test_chat_cost_names_the_model_that_ran(
+    test_client,
+    mint_token,
+    fake_active_portfolio,
+    fake_price_history,
+    fake_quota,
+    fake_llm,
+    monkeypatch,
+):
+    import backend.app.services.llm_client as llm_mod
+
+    fake_active_portfolio.set({"SPY": {"shares": 100, "avg_cost": 400.0}})
+    fake_price_history.set(_make_history(["SPY"]))
+    rows = _capture_events(monkeypatch)
+    used: list[str] = []
+
+    def call(prompt, system, max_tokens, temperature):
+        used.append("deepseek-v4-flash")
+        return "Your portfolio looks well diversified."
+
+    fake_llm["callable"] = llm_mod._metered("deepseek", call, used)
+    resp = test_client.post(
+        "/api/v1/copilot/chat",
+        json={"message": "how am I doing?"},
+        headers={"Authorization": f"Bearer {mint_token()}"},
+    )
+    assert resp.status_code == 200, resp.json()
+    (row,) = rows
+    assert row["kind"] == "chat" and row["model"] == "deepseek-v4-flash" and row["cost_usd"] > 0
+
+
+def test_a_template_chat_turn_is_recorded_at_zero_cost(
+    test_client,
+    mint_token,
+    fake_active_portfolio,
+    fake_price_history,
+    fake_quota,
+    fake_llm,
+    monkeypatch,
+):
+    fake_active_portfolio.set({"SPY": {"shares": 100, "avg_cost": 400.0}})
+    fake_price_history.set(_make_history(["SPY"]))
+    rows = _capture_events(monkeypatch)
+    resp = test_client.post(
+        "/api/v1/copilot/chat",
+        json={"message": "how am I doing?"},
+        headers={"Authorization": f"Bearer {mint_token()}"},
+    )
+    assert resp.status_code == 200, resp.json()
+    (row,) = rows
+    assert row["model"] == "none" and row["cost_usd"] == 0.0 and row["tokens_out"] == 0
+
+
+def test_stream_cost_names_the_model_that_ran(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_quota, monkeypatch
+):
+    import backend.app.api.v1.copilot as copilot_mod
+    import backend.app.services.llm_client as llm_mod
+
+    fake_active_portfolio.set({"SPY": {"shares": 100, "avg_cost": 400.0}})
+    fake_price_history.set(_make_history(["SPY"]))
+    rows = _capture_events(monkeypatch)
+    used: list[str] = []
+
+    def stream(prompt, system, max_tokens, temperature):
+        used.append("deepseek-v4-flash")
+        yield "Hello"
+
+    monkeypatch.setattr(
+        copilot_mod, "get_answer_streamer", lambda: llm_mod._metered("deepseek", stream, used)
+    )
+    resp = test_client.post(
+        "/api/v1/copilot/chat/stream",
+        json={"message": "how risky am I?"},
+        headers={"Authorization": f"Bearer {mint_token()}"},
+    )
+    assert resp.status_code == 200 and "Hello" in resp.text
+    (row,) = rows
+    assert row["kind"] == "chat" and row["model"] == "deepseek-v4-flash"

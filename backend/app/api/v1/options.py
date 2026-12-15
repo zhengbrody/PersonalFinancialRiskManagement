@@ -83,8 +83,8 @@ def option_explain_endpoint(
     import json
 
     from ...services.ai_cache import explain_cache
-    from ...services.ai_telemetry import input_hash
-    from ...services.llm_client import get_llm_callable
+    from ...services.ai_telemetry import input_hash, record_explanation, within_spend_limit
+    from ...services.llm_client import get_llm_callable, served_by
 
     started = time.perf_counter()
     cache_key = "opt:" + input_hash(json.dumps(body.model_dump(), default=str, sort_keys=True))
@@ -92,8 +92,10 @@ def option_explain_endpoint(
     if cached is not None:
         return ok(cached, request=request, started_at=started)
 
-    llm = get_llm_callable(with_tools=False)
+    llm = get_llm_callable(with_tools=False) if within_spend_limit(user.id, user.email) else None
     out = options_explain.explain(body, llm_callable=llm)
+    if served_by(llm) is not None:
+        record_explanation(user.id, "options_explain", llm=llm, request=body, response=out)
     if out.ai_generated:
         explain_cache.put(cache_key, out.model_dump())
     return ok(out.model_dump(), request=request, started_at=started)
