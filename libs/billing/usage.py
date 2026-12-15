@@ -73,6 +73,13 @@ ESTIMATED_COST_USD: dict[str, float] = {
 }
 
 
+# Kinds recorded for the owner's cost view only. They never count against a
+# user's budget: the explanations are free by product decision, and the top-up
+# row is a marker, not usage. Each must also be admitted by the
+# usage_events.kind CHECK (supabase/migrations/0022).
+UNCHARGED_KINDS = frozenset({"risk_explain", "options_explain", "anthropic_topup"})
+
+
 def usd_to_credits(usd: Optional[float]) -> int:
     """Round a USD amount UP to whole credits (partial credits count)."""
     import math
@@ -83,6 +90,9 @@ def usd_to_credits(usd: Optional[float]) -> int:
 def get_user_cost_since(user_id: str, since_iso: str) -> float:
     """Summed usage_events.cost_usd for THIS user since a timestamp.
 
+    Kinds in ``UNCHARGED_KINDS`` are left out: they are logged for the owner,
+    not billed to the user.
+
     Distinct from ``get_cost_since`` which, under the service-role client, is
     platform-WIDE (it backs the global spend guardrail). Credit budgets are
     per-user, so we always filter by ``user_id`` here. Returns ``inf`` on a
@@ -92,7 +102,7 @@ def get_user_cost_since(user_id: str, since_iso: str) -> float:
         sb, _ = _cost_client()
         resp = (
             sb.table("usage_events")
-            .select("cost_usd")
+            .select("kind,cost_usd")
             .eq("user_id", user_id)
             .gte("created_at", since_iso)
             .limit(10_000)
@@ -100,6 +110,8 @@ def get_user_cost_since(user_id: str, since_iso: str) -> float:
         )
         total = 0.0
         for row in resp.data or []:
+            if row.get("kind") in UNCHARGED_KINDS:
+                continue
             try:
                 total += float(row.get("cost_usd") or 0.0)
             except (TypeError, ValueError):
@@ -640,7 +652,14 @@ def record_event(
         # Caller's fallback: rely on app logs to detect this.
         import logging
 
-        logging.getLogger(__name__).warning("usage.record_failed kind=%s err=%s", kind, e)
+        # Type and SQLSTATE only: the database's own message quotes the
+        # rejected row, which carries the user id.
+        logging.getLogger(__name__).warning(
+            "usage.record_failed kind=%s err=%s code=%s",
+            kind,
+            type(e).__name__,
+            getattr(e, "code", None),
+        )
 
 
 def set_anthropic_topup(user_id: str, balance: float) -> None:

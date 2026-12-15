@@ -59,30 +59,22 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-_CHAT_MODEL = "claude-sonnet-4-6"
-
-
-def _record_chat_cost(user_id: str, answer_text: str) -> None:
-    """Record the ACTUAL token cost of a chat turn so credits deplete and the
-    owner dashboard reflects real spend. Output dominates cost; input is a
-    fixed context proxy (positions + score + grounding). Never raises."""
+def _record_chat_cost(user_id: str, answer_text: str, llm: object) -> None:
+    """Record the token cost of a chat turn so credits deplete and the owner
+    dashboard reflects real spend. Output dominates cost; input is a fixed
+    context proxy (positions + score + grounding). A turn a template wrote
+    (``llm`` reached no provider) is recorded at zero cost. Never raises."""
     try:
-        from libs.billing.costs import estimate_cost_usd, estimate_tokens
-        from libs.billing.usage import record_event
+        from libs.billing.costs import estimate_tokens
 
-        tokens_out = estimate_tokens(answer_text)
-        tokens_in = 1500  # context proxy; output dominates the bill
-        cost = estimate_cost_usd(
-            "anthropic", _CHAT_MODEL, tokens_in=tokens_in, tokens_out=tokens_out
-        )
-        record_event(
+        from ...services.ai_telemetry import record_ai_call
+
+        record_ai_call(
             user_id,
             "chat",
-            provider="anthropic",
-            model=_CHAT_MODEL,
-            tokens_in=tokens_in,
-            tokens_out=tokens_out,
-            cost_usd=cost,
+            llm=llm,
+            tokens_in=1500,  # context proxy; output dominates the bill
+            tokens_out=estimate_tokens(answer_text),
         )
     except Exception:  # noqa: BLE001
         _log.warning("copilot.cost_record_failed")
@@ -140,7 +132,7 @@ def copilot_chat_endpoint(
     resp = route_message(body.message, score, positions, llm_callable=llm)
 
     # Record the ACTUAL cost so credits deplete + the dashboard is accurate.
-    _record_chat_cost(user.id, resp.response_markdown or "")
+    _record_chat_cost(user.id, resp.response_markdown or "", llm)
 
     payload = ChatResponse(**resp.model_dump()).model_dump()
     return ok(payload, request=request, started_at=started)
@@ -243,8 +235,11 @@ def copilot_ask_endpoint(
     if scope is not None:
         copilot_scope.verify_scope(user.access_token, body.expected_portfolio_id, scope)
 
+    from ...services.llm_client import served_by
+
+    if served_by(llm) is not None:  # paid for, even if no section survived the gate
+        _record_ask_cost(user.id, result, started, llm)
     if llm is not None and not result.data_only:
-        _record_ask_cost(user.id, result, started)
         ask_cache.put(cache_key, result.model_dump())
 
     return ok(
@@ -326,17 +321,17 @@ def _attach_task(payload, task_env, task_open, body, user, scope):
     return payload
 
 
-def _record_ask_cost(user_id: str, result, started: float) -> None:
+def _record_ask_cost(user_id: str, result, started: float, llm: object) -> None:
     """Best-effort telemetry — never raises (an already-computed, already-paid
     answer must not become a 500 because bookkeeping hiccupped; same contract
     as _record_chat_cost)."""
     try:
-        _record_ask_cost_inner(user_id, result, started)
+        _record_ask_cost_inner(user_id, result, started, llm)
     except Exception as exc:  # noqa: BLE001
         _log.warning("copilot.ask.telemetry_failed err=%s", type(exc).__name__)
 
 
-def _record_ask_cost_inner(user_id: str, result, started: float) -> None:
+def _record_ask_cost_inner(user_id: str, result, started: float, llm: object) -> None:
     from libs.billing.costs import estimate_tokens
 
     from ...services.ai_eval import eval_signals
@@ -354,7 +349,7 @@ def _record_ask_cost_inner(user_id: str, result, started: float) -> None:
     record_ai_call(
         user_id,
         "chat",
-        model=_CHAT_MODEL,
+        llm=llm,
         tokens_in=estimate_tokens(ev_text) + 600,
         tokens_out=estimate_tokens(result.answer_markdown or ""),
         latency_ms=(time.perf_counter() - started) * 1000,
@@ -447,8 +442,8 @@ def copilot_chat_stream_endpoint(
                     "risk_levers": risk_levers,
                 },
             )
-            # Template path is cheap, but still meter it for an honest ledger.
-            _record_chat_cost(user.id, resp.response_markdown or "")
+            # No model ran: the ledger gets the turn, at zero cost.
+            _record_chat_cost(user.id, resp.response_markdown or "", None)
             return
 
         system, prompt = plan["system"], plan["prompt"]
@@ -488,7 +483,7 @@ def copilot_chat_stream_endpoint(
         )
 
         # Meter the ACTUAL answer (accumulated deltas) so credits deplete.
-        _record_chat_cost(user.id, "".join(parts))
+        _record_chat_cost(user.id, "".join(parts), streamer)
 
     return StreamingResponse(
         gen(),

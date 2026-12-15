@@ -169,3 +169,26 @@ def test_sentiment_empty_portfolio(test_client, mint_token, monkeypatch):
     resp = test_client.post("/api/v1/market/sentiment", headers=_auth(mint_token))
     assert resp.status_code == 200
     assert resp.json()["data"]["sentiments"] == []
+
+
+def test_sentiment_cost_is_recorded_against_the_model_that_ran(
+    test_client, mint_token, fake_active, fake_headlines, allow_credits, monkeypatch
+):
+    import libs.billing.usage as usage
+    from backend.app.services import llm_client
+
+    rows = []
+    monkeypatch.setattr(usage, "record_event", lambda uid, kind, **kw: rows.append((kind, kw)))
+    used: list[str] = []
+
+    def call(*, prompt, system, max_tokens, temperature):
+        used.append("deepseek-v4-flash")
+        return json.dumps({"score": 60, "label": "Bullish", "narrative": "ok"})
+
+    served = llm_client._metered("deepseek", call, used)
+    monkeypatch.setattr(llm_client, "get_llm_callable", lambda *a, **k: served)
+    assert (
+        test_client.post("/api/v1/market/sentiment", headers=_auth(mint_token)).status_code == 200
+    )
+    ((kind, row),) = rows
+    assert kind == "analysis" and row["model"] == "deepseek-v4-flash" and row["cost_usd"] > 0

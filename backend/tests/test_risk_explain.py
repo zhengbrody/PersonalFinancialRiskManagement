@@ -256,7 +256,8 @@ def test_explain_endpoint_llm_path(test_client, mint_token, monkeypatch):
 
     monkeypatch.setattr(llm_client, "get_llm_callable", lambda *a, **k: fake_callable)
     # silence the cost recorder (no Supabase in tests)
-    monkeypatch.setattr("backend.app.api.v1.risk._record_explain_cost", lambda *a, **k: None)
+    monkeypatch.setattr("libs.billing.usage.record_event", lambda *a, **k: None)
+    monkeypatch.setattr("libs.billing.usage.check_spend_limit", lambda *a, **k: {})
     resp = test_client.post(
         "/api/v1/risk/explain",
         json=_payload().model_dump(),

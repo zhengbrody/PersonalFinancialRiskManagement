@@ -93,6 +93,31 @@ def _get_deepseek_client():
     return _deepseek_client
 
 
+def _metered(provider: str, fn, used: list[str]):
+    """Tag a callable with who serves it and the models it has actually called.
+
+    The list is owned by one callable, and a callable is built per request, so
+    it is request-local. An entry is appended once the provider has accepted
+    a call (returned, or opened its stream), never before: the list records
+    spend, not intent.
+    """
+    fn.provider = provider
+    fn.models_used = used
+    return fn
+
+
+def served_by(llm) -> Optional[tuple[str, str]]:
+    """``(provider, model)`` of the last call ``llm`` completed, or ``None``
+    when it never reached a provider (no key, every call failed, a test double).
+    Cost records read this instead of naming a model themselves: the model is
+    chosen here, by configuration and by request size, and nowhere else."""
+    provider = getattr(llm, "provider", None)
+    models = getattr(llm, "models_used", None)
+    if not provider or not models:
+        return None
+    return provider, models[-1]
+
+
 def _get_client():
     """Backward-compatible alias used by older tests for the Anthropic path."""
     return _get_anthropic_client()
@@ -110,6 +135,7 @@ def _text_of(resp) -> str:
 
 def _make_plain_callable(client) -> Callable[[str, str, int, float], str]:
     """Build the original no-tools callable (Haiku/Sonnet by max_tokens)."""
+    used: list[str] = []
 
     def _call(prompt: str, system: str, max_tokens: int, temperature: float) -> str:
         model = _HAIKU_MODEL if max_tokens <= _HAIKU_MAX_TOKENS else _SONNET_MODEL
@@ -120,9 +146,10 @@ def _make_plain_callable(client) -> Callable[[str, str, int, float], str]:
             system=system,
             messages=[{"role": "user", "content": prompt}],
         )
+        used.append(model)
         return resp.content[0].text
 
-    return _call
+    return _metered("anthropic", _call, used)
 
 
 def _make_deepseek_plain_callable(client) -> Callable[[str, str, int, float], str]:
@@ -130,6 +157,7 @@ def _make_deepseek_plain_callable(client) -> Callable[[str, str, int, float], st
     settings = get_settings()
     model = settings.deepseek_model
     reasoning_effort = (settings.deepseek_reasoning_effort or "").strip()
+    used: list[str] = []
 
     def _call(prompt: str, system: str, max_tokens: int, temperature: float) -> str:
         messages = []
@@ -149,11 +177,12 @@ def _make_deepseek_plain_callable(client) -> Callable[[str, str, int, float], st
             messages=messages,
             **extra,
         )
+        used.append(model)
         choice = (getattr(resp, "choices", None) or [None])[0]
         message = getattr(choice, "message", None)
         return (getattr(message, "content", "") or "").strip()
 
-    return _call
+    return _metered("deepseek", _call, used)
 
 
 def _make_tool_using_callable(client) -> Callable[[str, str, int, float], str]:
@@ -172,6 +201,7 @@ def _make_tool_using_callable(client) -> Callable[[str, str, int, float], str]:
     from .copilot_tools import TOOL_SPECS, execute_tool
 
     plain = _make_plain_callable(client)
+    used: list[str] = plain.models_used  # type: ignore[attr-defined]
 
     def _call(prompt: str, system: str, max_tokens: int, temperature: float) -> str:
         try:
@@ -193,6 +223,7 @@ def _make_tool_using_callable(client) -> Callable[[str, str, int, float], str]:
                 if not last_turn:
                     kwargs["tools"] = TOOL_SPECS
                 resp = client.messages.create(**kwargs)
+                used.append(_SONNET_MODEL)
                 if last_turn or getattr(resp, "stop_reason", None) != "tool_use":
                     break
 
@@ -223,7 +254,7 @@ def _make_tool_using_callable(client) -> Callable[[str, str, int, float], str]:
             # prompt. If THIS throws too, let it propagate to route_message.
             return plain(prompt, system, max_tokens, temperature)
 
-    return _call
+    return _metered("anthropic", _call, used)
 
 
 def get_llm_callable(
@@ -282,13 +313,19 @@ def get_answer_streamer():
             # yield once so callers keep the same iterator contract.
             yield callable_(prompt, system, max_tokens, temperature)
 
-        return _deepseek_stream
+        return _metered(
+            "deepseek",
+            _deepseek_stream,
+            callable_.models_used,  # type: ignore[attr-defined]
+        )
 
     client = _get_anthropic_client()
     if client is None:
         return None
 
     from .copilot_tools import TOOL_SPECS, execute_tool
+
+    used: list[str] = []
 
     def _stream(prompt: str, system: str, max_tokens: int, temperature: float):
         messages: list[dict] = [{"role": "user", "content": prompt}]
@@ -307,6 +344,7 @@ def get_answer_streamer():
             if not last_turn:
                 kwargs["tools"] = TOOL_SPECS
             with client.messages.stream(**kwargs) as stream:
+                used.append(_SONNET_MODEL)
                 for chunk in stream.text_stream:
                     if chunk:
                         yield chunk
@@ -328,4 +366,4 @@ def get_answer_streamer():
                     )
             messages.append({"role": "user", "content": tool_results})
 
-    return _stream
+    return _metered("anthropic", _stream, used)
