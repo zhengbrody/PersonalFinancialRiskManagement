@@ -129,7 +129,7 @@ internet → Cloudflare → Caddy :80/443 ─┬─► /          → Next.js   
 
 | Technology | Usage |
 |-----------|-------|
-| **DeepSeek API** (default, via the OpenAI client) | `MINDMARKET_LLM_PROVIDER` defaults to `deepseek` (model `deepseek-v4-flash`, reasoning disabled) — risk briefing, market sentiment, scenario narrative, ticker verdict, Copilot. Real `/user/balance` metering feeds the owner dashboard |
+| **DeepSeek API** (default, via the OpenAI client) | `MINDMARKET_LLM_PROVIDER` defaults to `deepseek` (model `deepseek-flash`, reasoning disabled) — risk briefing, market sentiment, scenario narrative, ticker verdict, Copilot. Real `/user/balance` metering feeds the owner dashboard |
 | **Anthropic Claude API** (alternate) | Swap in with `MINDMARKET_LLM_PROVIDER=anthropic`, no code change — Sonnet/Haiku routing by token budget. These two are the only backends `services/llm_client.py` implements |
 | **Deterministic boundary** | `build_skeleton()` derives severity/findings/actions in pure Python; the LLM only **rephrases** into JSON. No-key / quota / bad-JSON → deterministic template. The model never originates a number. |
 | **Grounded attribution** | Every AI answer ships `grounded_in` / source-labeled evidence; figures cite the engine output or a named data provider. |

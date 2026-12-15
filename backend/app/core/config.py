@@ -205,12 +205,14 @@ class Settings:
     deepseek_base_url: str = field(
         default_factory=lambda: _env_str("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1")
     )
-    # v4-flash replaced deepseek-chat, which DeepSeek de-listed (it still
-    # answers, but on their clock — see services/llm_readiness.py). Measured on
-    # this app's REAL prompts at their REAL max_tokens: same or better latency
-    # than deepseek-chat, valid JSON on every surface, and cheaper per token.
+    # DeepSeek renames its fast model on its own schedule: deepseek-chat ->
+    # deepseek-v4-flash -> deepseek-flash (2026-12-14). Each old name keeps
+    # answering as an alias for a while and then stops, so the default follows
+    # the listed name (services/llm_readiness.py reports the drift). Checked on
+    # this app's real prompts at their real max_tokens before each switch. The
+    # default must have an entry in libs/billing/costs.py.
     deepseek_model: str = field(
-        default_factory=lambda: _env_str("DEEPSEEK_MODEL", "deepseek-v4-flash")
+        default_factory=lambda: _env_str("DEEPSEEK_MODEL", "deepseek-flash")
     )
     # v4 models emit reasoning tokens that COUNT AGAINST max_tokens — with
     # reasoning on, risk_explain truncated at its 900-token budget and returned
