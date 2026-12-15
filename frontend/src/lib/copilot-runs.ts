@@ -1,5 +1,5 @@
 /** Optional server journal. Retrieving a run never starts another analysis. */
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { apiFetch, ApiError } from "./api";
 import { riskCheckSchema } from "./risk-check";
 

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { putRequestSchema, putResultSchema } from "./copilot-put";
 
 const finite = z.number().finite();

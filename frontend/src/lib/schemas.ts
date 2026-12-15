@@ -14,9 +14,7 @@
  * Schemas migrate onto the generated `Api*` types incrementally.
  */
 
-// Global Zod config (jitless) must load before the first parse.
-import "./zod-config";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import type { components } from "./api-types";
 
 // ── request types (single source of truth: generated) ─────────────

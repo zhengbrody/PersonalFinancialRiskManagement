@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { apiFetch } from "./api";
 
 export const planReviewSchema = z.object({

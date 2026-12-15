@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { candidateRunSchema } from "./copilot-candidates";
 
 /** Server-minted, HMAC-signed. The client only stores and echoes it. */

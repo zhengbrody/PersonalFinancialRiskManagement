@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 /** Public projection contract. No browser-side financial calculations. */
 export const riskCheckSchema = z.object({

@@ -18,7 +18,7 @@ import { taskStateEnvelopeSchema } from "./copilot-task-state";
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { apiFetch } from "./api";
 import { useAuth } from "./auth-context";
 import {

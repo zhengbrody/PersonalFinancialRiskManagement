@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 export const putRequestSchema = z.object({
   expected_portfolio_id: z.string().uuid(), underlying: z.string().regex(/^[A-Z]{1,6}$/),

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { savedComparisonSchema } from "./copilot-compare";
 import { fundingResultSchema } from "./copilot-funding";
 import { putResultSchema } from "./copilot-put";

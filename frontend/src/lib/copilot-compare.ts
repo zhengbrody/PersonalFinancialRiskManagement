@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 // A research hypothesis carried into the comparison. Only the id, subject and
 // the price change the USER types are sent; the claim is display-only.

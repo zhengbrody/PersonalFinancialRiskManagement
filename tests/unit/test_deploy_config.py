@@ -129,9 +129,9 @@ def test_caddyfile_ships_the_security_headers():
 
     # 'unsafe-eval' must stay OUT: it re-permits the injection class the policy
     # exists to stop. The `eval:` reports came from Zod v4's JIT probe, which is
-    # disabled at source (frontend/src/lib/zod-config.ts) instead.
+    # disabled at source (frontend/src/lib/zod.ts) instead.
     assert "unsafe-eval" not in csp
-    zod_config = (ROOT / "frontend/src/lib/zod-config.ts").read_text()
+    zod_config = (ROOT / "frontend/src/lib/zod.ts").read_text()
     assert "jitless: true" in zod_config
 
 

@@ -3,7 +3,7 @@
 /** User/book timeline with optional saved-run recovery; chat stays session-local. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { copilotPageContext } from "@/lib/copilot-page-context";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { apiFetch, ApiError } from "./api";
 import { copilotAnswerSchema, type CopilotAnswer } from "./queries";
 import {

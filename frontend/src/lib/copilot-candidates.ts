@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { changeComparisonSchema } from "./copilot-compare";
 import { ApiError } from "./api";
 

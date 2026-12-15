@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { Button } from "./ui/button";
 import { apiFetch } from "@/lib/api";
 import { candidateRunSchema, type CandidateRun } from "@/lib/copilot-candidates";
