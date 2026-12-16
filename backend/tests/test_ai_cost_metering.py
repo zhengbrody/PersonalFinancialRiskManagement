@@ -160,16 +160,8 @@ def test_latency_is_left_out_when_it_was_not_measured(events):
 
 # ── the two free explanations are recorded, under their own kinds ──────────
 
-_RISK_JSON = json.dumps(
-    {
-        "headline": "Concentration is your main risk right now.",
-        "summary_bullets": ["One holding dominates.", "Returns lag the risk taken."],
-        "watch_items": [],
-        "suggested_actions": [],
-        "caveats": ["Educational only."],
-    }
-)
-_OPTION_JSON = json.dumps({"headline": "Short gamma leads.", "summary_bullets": ["Watch it."]})
+_RISK_JSON = json.dumps({"order": ["downside", "concentration"]})
+_OPTION_JSON = json.dumps({"order": ["high_single_underlying"]})
 
 
 def _serving(monkeypatch, text: str):
@@ -191,7 +183,7 @@ def test_risk_explanation_is_recorded_as_risk_explain(test_client, mint_token, m
     _serving(monkeypatch, _RISK_JSON)
     resp = test_client.post(
         "/api/v1/risk/explain",
-        json=_payload().model_dump(),
+        json=_payload(use_ai=True).model_dump(),
         headers={"Authorization": f"Bearer {mint_token()}"},
     )
     assert resp.status_code == 200 and resp.json()["data"]["ai_generated"] is True
@@ -208,7 +200,7 @@ def test_option_explanation_is_recorded_as_options_explain(
     _serving(monkeypatch, _OPTION_JSON)
     resp = test_client.post(
         "/api/v1/options/explain",
-        json=_exp_body(),
+        json=_exp_body(use_ai=True),
         headers={"Authorization": f"Bearer {mint_token()}"},
     )
     assert resp.status_code == 200 and resp.json()["data"]["ai_generated"] is True
@@ -222,7 +214,7 @@ def test_a_template_explanation_records_nothing(test_client, mint_token, monkeyp
     monkeypatch.setattr(llm_client, "get_llm_callable", lambda *a, **k: None)
     resp = test_client.post(
         "/api/v1/options/explain",
-        json=_exp_body(),
+        json=_exp_body(use_ai=True),
         headers={"Authorization": f"Bearer {mint_token()}"},
     )
     assert resp.status_code == 200 and events == []
@@ -337,7 +329,7 @@ def test_an_explanation_the_parser_rejected_is_still_recorded(
     _serving(monkeypatch, "not json")
     resp = test_client.post(
         "/api/v1/risk/explain",
-        json=_payload().model_dump(),
+        json=_payload(use_ai=True).model_dump(),
         headers={"Authorization": f"Bearer {mint_token()}"},
     )
     assert resp.json()["data"]["ai_generated"] is False  # the template answered
@@ -366,7 +358,7 @@ def test_explanations_use_the_template_past_the_spend_limit(
         raise RuntimeError("ledger unreadable")
 
     monkeypatch.setattr("libs.billing.usage.check_spend_limit", refuse)
-    body = _payload().model_dump() if "risk" in path else _exp_body()
+    body = _payload(use_ai=True).model_dump() if "risk" in path else _exp_body(use_ai=True)
     resp = test_client.post(path, json=body, headers={"Authorization": f"Bearer {mint_token()}"})
     assert resp.status_code == 200 and resp.json()["data"]["ai_generated"] is False
     assert served.models_used == [] and events == []  # the model was never asked

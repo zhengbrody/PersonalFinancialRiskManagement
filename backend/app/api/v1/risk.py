@@ -23,7 +23,6 @@ endpoint inherits the change for free.
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 import threading
@@ -2805,19 +2804,16 @@ def scenarios_endpoint(
     return ok(out, request=request, started_at=started)
 
 
-# ── AI risk diagnosis (structured, deterministic-first) ────────────────
-# Turns ALREADY-COMPUTED numbers (the client passes back what it fetched from
-# /score_from_active + /report_from_active) into a structured plain-English
-# diagnosis. The LLM only rephrases the deterministic skeleton — severity +
-# primary_driver are computed in Python and never invented. Any failure (no
-# key / quota / bad JSON) falls back to a deterministic template, so the page
-# always renders. Per the owner decision this is FREE (no credit gate); we
-# still record the actual cost for the owner usage dashboard.
+# ── risk diagnosis ─────────────────────────────────────────────────────
+# Turns numbers the page already fetched into a plain-English diagnosis. It is
+# deterministic unless the request sets ``use_ai``, which only an explicit user
+# action may do. The model then picks an order and a phrasing by id and never
+# writes text. Free to the user; any model cost is still recorded.
 
 
 @router.post(
     "/explain",
-    summary="Structured AI risk diagnosis over already-computed metrics",
+    summary="Plain-English risk diagnosis over already-computed metrics",
     response_model=Envelope[RiskExplainOutput],
 )
 def explain_endpoint(
@@ -2828,32 +2824,33 @@ def explain_endpoint(
     started = time.perf_counter()
 
     from ...services import risk_explain
-    from ...services.ai_cache import explain_cache
-    from ...services.ai_telemetry import input_hash
-    from ...services.llm_client import get_llm_callable
 
-    # Response cache (input-hash, 45 min): the metrics payload fully
-    # determines the diagnosis, so identical inputs skip the LLM entirely.
-    cache_key = input_hash(json.dumps(body.model_dump(), default=str, sort_keys=True))
-    cached = explain_cache.get(cache_key)
+    if not body.use_ai:
+        return ok(risk_explain.explain(body).model_dump(), request=request, started_at=started)
+
+    from ...services.ai_cache import explain_cache, explain_key
+    from ...services.ai_telemetry import record_explanation, within_spend_limit
+    from ...services.llm_client import get_llm_callable, served_by
+
+    cache_key = explain_key(
+        "risk",
+        user_id=user.id,
+        portfolio_id=body.portfolio_id,
+        version=risk_explain.EXPLAIN_VERSION,
+        payload=body.model_dump(),
+    )
+    cached = explain_cache.get(cache_key) if cache_key else None
     if cached is not None:
         return ok(cached, request=request, started_at=started)
-
-    # with_tools=False → plain Haiku/Sonnet by size; explain uses small
-    # max_tokens so it routes to Haiku. None → deterministic template.
-    from ...services.ai_telemetry import record_explanation, within_spend_limit
-    from ...services.llm_client import served_by
 
     llm = get_llm_callable(with_tools=False) if within_spend_limit(user.id, user.email) else None
     out = risk_explain.explain(body, llm_callable=llm)
 
-    # A call the provider answered was paid for, whether or not its output
-    # survived parsing.
+    # A call the provider answered was paid for, whether or not its answer was
+    # usable.
     if served_by(llm) is not None:
         record_explanation(user.id, "risk_explain", llm=llm, request=body, response=out)
-    if out.ai_generated:
-        # Only real AI output is cached — the deterministic template is
-        # cheap and caching it would mask a recovered LLM key.
+    if out.ai_generated and cache_key:
         explain_cache.put(cache_key, out.model_dump())
 
     return ok(out.model_dump(), request=request, started_at=started)
