@@ -1,0 +1,175 @@
+/**
+ * Hooks for the account overview, the same-capture comparison and its saved
+ * plans. Every request names the portfolio it is for and every response is
+ * checked against it, so a late answer for another book is an error, never
+ * numbers on screen.
+ */
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError, apiFetch } from "@/lib/api";
+import {
+  type AccountComparison,
+  type AccountOverview,
+  type AccountPlanReview,
+  type AccountValueHistory,
+  type SavedAccountPlan,
+  type UserPlan,
+  accountComparisonSchema,
+  accountOverviewSchema,
+  accountPlanReviewSchema,
+  accountValueHistorySchema,
+  savedAccountPlanSchema,
+} from "@/lib/account-schemas";
+import { useAuth } from "@/lib/auth-context";
+
+/** The plain move Today shows before the user picks their own. */
+export const DEFAULT_SHOCK = -0.1;
+
+function forBook<T extends { portfolio_id: string }>(data: T, portfolioId: string): T {
+  if (data.portfolio_id !== portfolioId) {
+    throw new ApiError(
+      409,
+      "portfolio_changed",
+      "This answer was for another portfolio. Reload to see the current one.",
+    );
+  }
+  return data;
+}
+
+// Keys start with "risk" so a portfolio switch resets them with the rest
+// (PORTFOLIO_SCOPED_RESET_KEYS); the id keeps two books from sharing an entry.
+export function useAccountOverview(portfolioId: string | null, shockPct = DEFAULT_SHOCK) {
+  const { accessToken, user } = useAuth();
+  return useQuery<AccountOverview>({
+    queryKey: ["risk", "account_overview", user?.id ?? null, portfolioId, shockPct],
+    enabled: Boolean(accessToken && portfolioId),
+    queryFn: async ({ signal }) =>
+      forBook(
+        await apiFetch<AccountOverview>(
+          `/api/v1/account/overview?expected_portfolio_id=${portfolioId}&shock_pct=${shockPct}`,
+          { authToken: accessToken!, schema: accountOverviewSchema, signal },
+        ),
+        portfolioId!,
+      ),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+}
+
+export function useAccountValueHistory(portfolioId: string | null) {
+  const { accessToken, user } = useAuth();
+  return useQuery<AccountValueHistory>({
+    queryKey: ["risk", "account_value_history", user?.id ?? null, portfolioId],
+    enabled: Boolean(accessToken && portfolioId),
+    queryFn: async ({ signal }) =>
+      forBook(
+        await apiFetch<AccountValueHistory>(
+          `/api/v1/account/value_history?expected_portfolio_id=${portfolioId}`,
+          { authToken: accessToken!, schema: accountValueHistorySchema, signal },
+        ),
+        portfolioId!,
+      ),
+    staleTime: 10 * 60 * 1000,
+    retry: false,
+  });
+}
+
+export type CompareInput = {
+  portfolioId: string;
+  plans: UserPlan[];
+  shockPct: number;
+  lossLimitUsd?: number | null;
+  riskPreference?: number | null;
+};
+
+export function useAccountCompare() {
+  const { accessToken } = useAuth();
+  return useMutation<AccountComparison, Error, CompareInput>({
+    mutationFn: async (input) =>
+      forBook(
+        await apiFetch<AccountComparison>("/api/v1/account/compare", {
+          method: "POST",
+          authToken: accessToken!,
+          schema: accountComparisonSchema,
+          body: {
+            expected_portfolio_id: input.portfolioId,
+            plans: input.plans,
+            shock_pct: input.shockPct,
+            loss_limit_usd: input.lossLimitUsd ?? null,
+            risk_preference: input.riskPreference ?? null,
+          },
+        }),
+        input.portfolioId,
+      ),
+  });
+}
+
+export type SaveInput = {
+  portfolioId: string;
+  resultId: string;
+  receipt: { record: string; signature: string; save_available: boolean };
+  title?: string | null;
+  watchMetric: "scenario_loss" | "largest_position" | "leverage" | "volatility";
+  reviewAt?: string | null;
+};
+
+/** Safe to repeat: the same result saves once, and a retry returns that plan. */
+export function useSaveAccountPlan() {
+  const { accessToken } = useAuth();
+  const qc = useQueryClient();
+  return useMutation<SavedAccountPlan, Error, SaveInput>({
+    mutationFn: (input) =>
+      apiFetch<SavedAccountPlan>(`/api/v1/account/compare/${input.resultId}/save`, {
+        method: "POST",
+        authToken: accessToken!,
+        schema: savedAccountPlanSchema,
+        body: {
+          expected_portfolio_id: input.portfolioId,
+          receipt: input.receipt,
+          confirmed: true,
+          title: input.title ?? null,
+          watch_metric: input.watchMetric,
+          review_at: input.reviewAt ?? null,
+        },
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["risk", "plans"] });
+      void qc.invalidateQueries({ queryKey: ["journey"] });
+    },
+  });
+}
+
+/** Did an earlier save go through? 404 means it did not. */
+export function useCheckAccountPlan() {
+  const { accessToken } = useAuth();
+  return useMutation<SavedAccountPlan, Error, { portfolioId: string; resultId: string }>({
+    mutationFn: ({ portfolioId, resultId }) =>
+      apiFetch<SavedAccountPlan>(
+        `/api/v1/account/plans/${resultId}?expected_portfolio_id=${portfolioId}`,
+        { authToken: accessToken!, schema: savedAccountPlanSchema },
+      ),
+  });
+}
+
+/** The saved numbers next to the same numbers today. Runs when asked. */
+export function useReviewAccountPlan() {
+  const { accessToken } = useAuth();
+  return useMutation<AccountPlanReview, Error, { portfolioId: string; planId: string }>({
+    mutationFn: ({ portfolioId, planId }) =>
+      apiFetch<AccountPlanReview>(`/api/v1/account/plans/${planId}/review`, {
+        method: "POST",
+        authToken: accessToken!,
+        schema: accountPlanReviewSchema,
+        body: { expected_portfolio_id: portfolioId },
+      }),
+  });
+}
+
+/** Room left under the user's own limit; negative means over it. */
+export function limitRemaining(
+  pnlUsd: number | null | undefined,
+  limitUsd: number | null | undefined,
+): number | null {
+  if (pnlUsd == null || limitUsd == null) return null;
+  return limitUsd - Math.max(0, -pnlUsd);
+}
