@@ -922,13 +922,13 @@ class DataProvider:
 
         if isinstance(raw.columns, pd.MultiIndex):
             if "Close" in raw.columns.get_level_values(0):
-                return raw["Close"].ffill().dropna(how="all")
+                return raw["Close"].dropna(how="all")
             if "Adj Close" in raw.columns.get_level_values(0):
-                return raw["Adj Close"].ffill().dropna(how="all")
+                return raw["Adj Close"].dropna(how="all")
             return None
         # Single ticker path
         if "Close" in raw.columns:
-            return raw[["Close"]].rename(columns={"Close": tickers[0]}).ffill()
+            return raw[["Close"]].rename(columns={"Close": tickers[0]}).dropna()
         return None
 
     # ══════════════════════════════════════════════════════════

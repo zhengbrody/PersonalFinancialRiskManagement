@@ -120,9 +120,10 @@ def run_attribution(user, *, history_days: int = 730) -> dict:
     try:
         import pandas as pd
 
+        from libs.mindmarket_core.market_calendar import daily_returns
         from performance_attribution import get_attribution_summary
 
-        returns = price_frame.pct_change().dropna(how="all")
+        returns = daily_returns(price_frame).dropna(how="all")
         w = pd.Series(weights, dtype=float)
         summary = get_attribution_summary(w, returns, benchmark_ticker=_BENCHMARK)
     except Exception as exc:

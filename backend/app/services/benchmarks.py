@@ -12,6 +12,8 @@ import math
 import time
 from typing import Optional
 
+from libs.mindmarket_core.market_calendar import daily_returns
+
 _CACHE_TTL_SECONDS = 6 * 60 * 60
 _cache: dict[str, tuple[float, dict]] = {}
 
@@ -65,7 +67,7 @@ def get_benchmarks(*, days: int = 365, risk_free: float = 0.045) -> dict:
         frame = market_data.get_price_history(["SPY", "AGG"], days=days)
         if not frame.empty:
             out["as_of"] = str(frame.index[-1].date()) if hasattr(frame.index[-1], "date") else None
-            rets = frame.pct_change()
+            rets = daily_returns(frame)
             if "SPY" in rets.columns:
                 spy = _stats("S&P 500 (SPY)", rets["SPY"], risk_free)
                 if spy:

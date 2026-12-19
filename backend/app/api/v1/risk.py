@@ -35,6 +35,7 @@ import numpy as np
 import pandas as pd
 from fastapi import APIRouter, Depends, Request
 
+from libs.mindmarket_core.market_calendar import daily_returns
 from libs.mindmarket_core.score_version import SCORE_VERSION
 
 from ...core.deps_auth import AuthedUser, require_user
@@ -802,10 +803,8 @@ def score_from_active_endpoint(
     except Exception as exc:
         raise unprocessable(f"Invalid active portfolio: {exc}") from exc
 
-    # Returns matrix from the same history. pct_change drops the first
-    # NaN row; dropna removes any column with full-NaN history (already
-    # filtered above but keeps the math layer safe).
-    returns_frame = price_frame.pct_change().dropna(how="all")
+    # One-session returns from the same history; a gap in a price is never filled.
+    returns_frame = daily_returns(price_frame).dropna(how="all")
 
     from engine.quant import score_portfolio_from_input
 
@@ -1066,7 +1065,7 @@ def simulate_actions_endpoint(
     cash_balance = active_context.cash_balance
     margin_loan = active_context.margin_loan
     leverage = _leverage_factor(gross_assets=equity_value + cash_balance, margin_loan=margin_loan)
-    returns_frame = price_frame.pct_change().dropna(how="all")
+    returns_frame = daily_returns(price_frame).dropna(how="all")
 
     try:
         baseline = _score_legs(
@@ -1429,7 +1428,7 @@ def _component_return_rows(price_frame, weights: dict[str, float]) -> list[Compo
     Fail-soft: any frame trouble returns an empty list, never raises."""
     rows: list[ComponentReturnRow] = []
     try:
-        rets = price_frame.pct_change().dropna(how="all")
+        rets = daily_returns(price_frame).dropna(how="all")
         for tk, w in weights.items():
             if tk not in rets.columns:
                 continue
@@ -1502,7 +1501,7 @@ def _correlation_block(report, weights: dict[str, float], price_frame) -> Correl
         div_ratio = None
         try:
             cols = [t for t in weights if t in price_frame.columns]
-            rets = price_frame[cols].pct_change().dropna(how="any")
+            rets = daily_returns(price_frame[cols]).dropna(how="any")
             if len(cols) >= 2 and len(rets) >= 2:
                 w = np.array([float(weights[t]) for t in cols])
                 if w.sum() > 0:
@@ -1550,7 +1549,7 @@ def _rolling_volatility_block(
         cols = [t for t in weights if t in price_frame.columns]
         if not cols:
             return None
-        rets = price_frame[cols].pct_change().dropna(how="any")
+        rets = daily_returns(price_frame[cols]).dropna(how="any")
         if len(rets) < _ROLL_VOL_MIN_OBS:
             return None
         w = np.array([float(weights[t]) for t in cols])
@@ -1579,7 +1578,7 @@ def _rolling_volatility_block(
                 spy = spy_frame["SPY"] if "SPY" in spy_frame.columns else None
             if spy is not None:
                 bench_roll = (
-                    spy.pct_change().dropna().rolling(_ROLL_VOL_WINDOW).std() * math.sqrt(252.0)
+                    daily_returns(spy).dropna().rolling(_ROLL_VOL_WINDOW).std() * math.sqrt(252.0)
                 ).reindex(port_roll.index)
         except Exception:  # noqa: BLE001 - benchmark is optional context
             bench_roll = None
@@ -1640,7 +1639,7 @@ def _one_day_downside(
         cols = [t for t in weights if t in price_frame.columns]
         if not cols:
             return None, None, None
-        rets = price_frame[cols].pct_change().dropna(how="any")
+        rets = daily_returns(price_frame[cols]).dropna(how="any")
         if len(rets) < 20:
             return None, None, None
         w = np.array([float(weights[t]) for t in cols])
