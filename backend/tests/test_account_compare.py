@@ -7,6 +7,7 @@ database. Expected figures are worked out by hand in the comments.
 import hashlib
 import hmac
 import json
+import threading
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
@@ -611,7 +612,14 @@ def test_runs_are_limited_per_user(call):
     assert other["code"] == "portfolio_changed"
 
 
-def test_one_calculation_at_a_time(call):
+def test_waits_a_moment_for_another_calculation(call):
+    assert risk._check_capacity.acquire(blocking=False)
+    threading.Timer(0.2, risk._check_capacity.release).start()
+    call("POST", COMPARE, request(KEEP))
+
+
+def test_one_calculation_at_a_time(call, monkeypatch):
+    monkeypatch.setattr(api, "LANE_WAIT_SECONDS", 0.05)
     assert risk._check_capacity.acquire(blocking=False)
     try:
         assert call("POST", COMPARE, request(KEEP), status=429)["code"] == "analysis_busy"

@@ -57,11 +57,15 @@ class ReviewAccountPlan(BaseModel):
     expected_portfolio_id: UUID
 
 
+# A comparison takes about a second, so someone else's is worth a short wait.
+LANE_WAIT_SECONDS = 3.0
+
+
 class _Lane:
     """The process-wide single analysis slot, shared with the other risk work."""
 
     def __enter__(self):
-        if not risk._check_capacity.acquire(blocking=False):
+        if not risk._check_capacity.acquire(timeout=LANE_WAIT_SECONDS):
             raise APIError(
                 429, "analysis_busy", "Another calculation is running. Try again in a moment."
             )
