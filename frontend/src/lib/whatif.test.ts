@@ -1,174 +1,177 @@
 import { describe, expect, it } from "vitest";
+import { BOOK, compare } from "../../e2e/support/simulate-fixtures";
+import type { AccountComparison } from "@/lib/account-schemas";
 import {
-  applyTestOp,
+  describePlan,
+  emptyOption,
   equityTickersFromHoldings,
+  isComparable,
   nonEquitySummary,
-  rowsFromHoldingsAndPrices,
+  parseCents,
+  planFromMix,
+  planFromOption,
   scaleValue,
+  seedFromRecord,
+  toAmountText,
 } from "./whatif";
-import type { MarketPrices } from "@/lib/queries";
 
 const HOLDINGS = {
   AAPL: { shares: 10, asset_type: "public_security" },
-  bnd: { shares: 50 }, // asset_type omitted → equity by default; case normalized
-  AAPL260116C00150000: {
-    shares: 2,
-    asset_type: "option",
-    underlying: "AAPL",
-    strike: 150,
-  },
+  bnd: { shares: 50 },
+  AAPL260116C00150000: { shares: 2, asset_type: "option", underlying: "AAPL" },
   CASH: { shares: 1, asset_type: "cash" },
   ZERO: { shares: 0 },
 };
 
-const PRICES: MarketPrices = {
-  prices: [
-    { ticker: "AAPL", price: 300.4, as_of: "2026-07-03" },
-    { ticker: "BND", price: 72.2, as_of: "2026-07-03" },
-  ],
-  requested: ["AAPL", "BND"],
-} as MarketPrices;
-
-describe("equityTickersFromHoldings", () => {
-  it("keeps priceable equity rows, drops options/cash/zero-share", () => {
+describe("what can be changed here", () => {
+  it("lists stocks and funds, and counts the rest by kind", () => {
     expect(equityTickersFromHoldings(HOLDINGS)).toEqual(["AAPL", "BND"]);
+    expect(nonEquitySummary(HOLDINGS)).toEqual({ optionCount: 1, cashCount: 1, hasNonEquity: true });
     expect(equityTickersFromHoldings(undefined)).toEqual([]);
   });
 });
 
-describe("rowsFromHoldingsAndPrices", () => {
-  it("maps shares × latest close, rounded, sorted by value desc", () => {
-    const rows = rowsFromHoldingsAndPrices(HOLDINGS, PRICES);
-    expect(rows).toEqual([
-      { ticker: "BND", market_value: "3610" }, // 50 × 72.2
-      { ticker: "AAPL", market_value: "3004" }, // 10 × 300.4
-    ]);
+describe("parseCents", () => {
+  it.each([
+    ["2000", 200000],
+    ["$1,234.56", 123456],
+    ["0.1", 10],
+    [".5", 50],
+    ["1999.99", 199999],
+  ])("reads %s to the cent", (text, cents) => {
+    expect(parseCents(text, { allowZero: false })).toEqual({ ok: true, cents });
   });
 
-  it("skips holdings without a resolvable price instead of inventing one", () => {
-    const rows = rowsFromHoldingsAndPrices(
-      { AAPL: { shares: 10 }, MYSTERY: { shares: 5 } },
-      PRICES,
-    );
-    expect(rows.map((r) => r.ticker)).toEqual(["AAPL"]);
-  });
+  it.each(["", "  ", "0", "0.00", "-5", "1e3", "1,23", "12.345", "abc", "NaN", "Infinity", "999999999999"])(
+    "refuses %j instead of reading it as some number",
+    (text) => {
+      expect(parseCents(text, { allowZero: false }).ok).toBe(false);
+    },
+  );
 
-  it("empty inputs → empty rows", () => {
-    expect(rowsFromHoldingsAndPrices(undefined, undefined)).toEqual([]);
+  it("keeps an empty field apart from zero", () => {
+    expect(parseCents("0", { allowZero: true })).toEqual({ ok: true, cents: 0 });
+    expect(parseCents("", { allowZero: true }).ok).toBe(false);
   });
 });
 
 describe("scaleValue", () => {
-  it("applies ±10% with integer rounding", () => {
-    expect(scaleValue("10000", 0.9)).toBe("9000");
-    expect(scaleValue("10000", 1.1)).toBe("11000");
-    expect(scaleValue("15", 0.9)).toBe("14"); // round(13.5) → banker's-free JS round
-  });
-
-  it("leaves junk input untouched", () => {
-    expect(scaleValue("", 0.9)).toBe("");
+  it("adjusts to the cent and leaves text that is not an amount", () => {
+    expect(scaleValue("1000.55", 0.9)).toBe("900.5"); // 900.495
+    expect(scaleValue("", 1.1)).toBe("");
     expect(scaleValue("abc", 1.1)).toBe("abc");
   });
 });
 
-describe("nonEquitySummary", () => {
-  it("counts option and cash legs by kind", () => {
-    const s = nonEquitySummary({
-      AAPL: { shares: 10 },
-      CASH: { asset_type: "cash", shares: 1 },
-      AAPL260116C00150000: { asset_type: "option", shares: 2 },
-      SPY260116P00400000: { asset_type: "option", shares: 1 },
+describe("planFromOption", () => {
+  const row = { side: "sell" as const, ticker: "AAA", amount: "2000.50", other: false };
+
+  it("sends a sale as a negative amount, with cents", () => {
+    expect(planFromOption({ rows: [row], funding: "cash" })).toEqual({
+      ok: true,
+      plan: { changes: [{ ticker: "AAA", amount_usd: -2000.5 }], funding: "cash" },
     });
-    expect(s).toEqual({ optionCount: 2, cashCount: 1, hasNonEquity: true });
   });
 
-  it("equity-only book → nothing excluded", () => {
-    expect(nonEquitySummary({ AAPL: { shares: 10 } })).toEqual({
-      optionCount: 0,
-      cashCount: 0,
-      hasNonEquity: false,
-    });
-    expect(nonEquitySummary(undefined).hasNonEquity).toBe(false);
+  it("asks for every part the user has not chosen", () => {
+    const error = (d: Parameters<typeof planFromOption>[0]) => {
+      const r = planFromOption(d);
+      return r.ok ? null : r.error;
+    };
+    expect(error(emptyOption("AAA"))).toMatch(/sell or buy/);
+    expect(error({ rows: [{ ...row, ticker: "" }], funding: "cash" })).toMatch(/Choose a holding/);
+    expect(error({ rows: [{ ...row, amount: "" }], funding: "cash" })).toMatch(/Enter an amount/);
+    expect(error({ rows: [row], funding: null })).toMatch(/where the money goes/);
+    expect(error({ rows: [row, row], funding: "cash" })).toMatch(/listed twice/);
   });
 });
 
-describe("applyTestOp", () => {
-  const BASE = [
-    { ticker: "AAPL", market_value: 5000 },
-    { ticker: "MSFT", market_value: 100 },
-  ];
+describe("planFromMix", () => {
+  const held = [{ ticker: "AAA", value: "10000.4" }, { ticker: "BBB", value: "6000" }];
 
-  it("replace with a SUFFICIENT funding leg moves the full requested amount", () => {
-    const r = applyTestOp(BASE, "replace", "NVDA", 2000, "AAPL");
-    if (!r.ok) throw new Error(r.error);
-    expect(r.execution).toEqual({ requested: 2000, applied: 2000, residual: 0 });
-    expect(r.rows).toEqual([
-      { ticker: "AAPL", market_value: 3000 },
-      { ticker: "MSFT", market_value: 100 },
-      { ticker: "NVDA", market_value: 2000 },
-    ]);
-    // Book value conserved.
-    const total = r.rows.reduce((s, x) => s + x.market_value, 0);
-    expect(total).toBe(5100);
+  it("sends only what changed, including a removed line", () => {
+    expect(planFromMix([{ ticker: "AAA", value: "9000.4" }, { ticker: "new", value: "50" }], held)).toEqual({
+      ok: true,
+      plan: {
+        changes: [
+          { ticker: "AAA", amount_usd: -1000 },
+          { ticker: "BBB", amount_usd: -6000 },
+          { ticker: "NEW", amount_usd: 50 },
+        ],
+        funding: "external",
+      },
+    });
   });
 
-  it("replace with an INSUFFICIENT funding leg moves only what's freed and reports the residual", () => {
-    const r = applyTestOp(BASE, "replace", "NVDA", 5000, "MSFT");
-    if (!r.ok) throw new Error(r.error);
-    expect(r.execution).toEqual({ requested: 5000, applied: 100, residual: 4900 });
-    // MSFT fully consumed → dropped; NVDA gets ONLY the freed $100.
-    expect(r.rows).toEqual([
-      { ticker: "AAPL", market_value: 5000 },
-      { ticker: "NVDA", market_value: 100 },
-    ]);
-    const total = r.rows.reduce((s, x) => s + x.market_value, 0);
-    expect(total).toBe(5100); // never fabricates unfunded exposure
+  it("does not read an empty amount as selling everything", () => {
+    expect(planFromMix([{ ticker: "AAA", value: "" }, held[1]], held)).toEqual({
+      ok: false,
+      error: "AAA: Enter an amount.",
+    });
   });
 
-  it("replace with self is rejected with a reason", () => {
-    const r = applyTestOp(BASE, "replace", "AAPL", 1000, "AAPL");
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/itself/i);
+  it("rounding a server value to cents never shows up as a change", () => {
+    expect(toAmountText(10000.399999999998)).toBe("10000.4");
+    expect(planFromMix(held, held).ok).toBe(false);
+  });
+});
+
+describe("isComparable", () => {
+  const body = {
+    expected_portfolio_id: BOOK.id,
+    plans: [{ changes: [{ ticker: "AAA", amount_usd: -2000 }], funding: "cash" as const }],
+    shock_pct: -0.1,
+    loss_limit_usd: null,
+    risk_preference: null,
+  };
+  const real = compare(BOOK, body) as unknown as AccountComparison;
+
+  it("accepts the same account, also with too little history for past risk", () => {
+    expect(isComparable(real, real.plans[0])).toBe(true);
+    const short = { ...real, snapshot: { ...real.snapshot, observations: 0 } };
+    expect(isComparable(short, short.plans[0])).toBe(true);
   });
 
-  it("replace from a position you don't hold is rejected", () => {
-    const r = applyTestOp(BASE, "replace", "NVDA", 1000, "TSLA");
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/don't hold TSLA/i);
+  it("never accepts made-up returns, whatever else the answer claims", () => {
+    expect(isComparable({ ...real, analysis_mode: "synthetic_demo" }, real.plans[0])).toBe(false);
   });
 
-  it("zero / negative / non-finite amounts are rejected, never clamped", () => {
-    for (const bad of [0, -100, NaN, Infinity]) {
-      const r = applyTestOp(BASE, "add", "NVDA", bad);
-      expect(r.ok).toBe(false);
-    }
+  it("rejects another mix, another tolerance, and a plan marked not comparable", () => {
+    expect(isComparable(real, { ...real.plans[0], kind: "hypothetical_mix" })).toBe(false);
+    expect(isComparable(real, { ...real.plans[0], kind: "preference_only" })).toBe(false);
+    expect(isComparable(real, { ...real.plans[0], comparable: false })).toBe(false);
   });
+});
 
-  it("reduce is capped at the existing position (honest applied/residual)", () => {
-    const r = applyTestOp(BASE, "reduce", "MSFT", 5000);
-    if (!r.ok) throw new Error(r.error);
-    expect(r.execution).toEqual({ requested: 5000, applied: 100, residual: 4900 });
-    expect(r.rows).toEqual([{ ticker: "AAPL", market_value: 5000 }]);
+describe("describePlan", () => {
+  it("says who, how much and where the money goes", () => {
+    const money = (v: number) => `$${v}`;
+    expect(describePlan({ changes: [{ ticker: "AAA", amount_usd: -2000 }], funding: "margin" }, money)).toBe(
+      "Sell $2000 of AAA. The money repays your loan.",
+    );
+    expect(describePlan({ changes: [], funding: "cash" }, money)).toBe("No change to your holdings.");
   });
+});
 
-  it("reduce of an unheld ticker is rejected", () => {
-    const r = applyTestOp(BASE, "reduce", "NVDA", 100);
-    expect(r.ok).toBe(false);
-  });
-
-  it("add/increase applies the full amount (existing or new position)", () => {
-    const add = applyTestOp(BASE, "add", "NVDA", 1000);
-    if (!add.ok) throw new Error(add.error);
-    expect(add.rows.find((x) => x.ticker === "NVDA")?.market_value).toBe(1000);
-    expect(add.execution.residual).toBe(0);
-
-    const inc = applyTestOp(BASE, "increase", "AAPL", 1000);
-    if (!inc.ok) throw new Error(inc.error);
-    expect(inc.rows.find((x) => x.ticker === "AAPL")?.market_value).toBe(6000);
-  });
-
-  it("an empty equity base (cash/options-only book) can still reject replace/reduce", () => {
-    expect(applyTestOp([], "replace", "NVDA", 1000, "AAPL").ok).toBe(false);
-    expect(applyTestOp([], "reduce", "NVDA", 1000).ok).toBe(false);
+describe("seedFromRecord", () => {
+  it("reuses only what an older record holds", () => {
+    expect(seedFromRecord({ rows: [{ ticker: "spy", market_value: "6000" }, { ticker: "", market_value: "1" }] })).toEqual({
+      mode: "mix",
+      rows: [{ ticker: "SPY", value: "6000" }],
+    });
+    expect(seedFromRecord({ op: "replace", ticker: "NVDA", from: "SPY", amount_usd: 500 })).toEqual({
+      mode: "account",
+      option: {
+        rows: [
+          { side: "sell", ticker: "SPY", amount: "500", other: false },
+          { side: "buy", ticker: "NVDA", amount: "500", other: false },
+        ],
+        funding: null,
+      },
+    });
+    expect(seedFromRecord({ op: "reduce", ticker: "NVDA" })).toMatchObject({
+      option: { rows: [{ amount: "" }], funding: null },
+    });
+    expect(seedFromRecord({})).toBeNull();
   });
 });

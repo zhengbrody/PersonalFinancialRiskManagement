@@ -3,14 +3,15 @@
  * isolates the workspace SHELL logic. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const pushMock = vi.fn();
-const searchState = { view: "overview" as string | null };
+const searchState = { view: "overview" as string | null, ticker: null as string | null };
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, replace: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(searchState.view ? `view=${searchState.view}` : ""),
+  useSearchParams: () =>
+    new URLSearchParams(Object.entries(searchState).filter((e): e is [string, string] => e[1] != null)),
 }));
 vi.mock("@/lib/auth-context", () => ({
   useAuth: () => ({ user: { id: "u1" }, loading: false, configured: true }),
@@ -18,7 +19,7 @@ vi.mock("@/lib/auth-context", () => ({
 const bookState = { id: "pf1" as string | null, isLoading: false };
 vi.mock("@/lib/portfolio-context", () => ({
   usePortfolioContext: () => ({
-    current: bookState.id ? { id: bookState.id, name: "Book A" } : null,
+    current: bookState.id ? { id: bookState.id, name: "Book A", holdings: OPTION_HOLDINGS } : null,
     activePortfolioId: bookState.id,
     isLoading: bookState.isLoading,
   }),
@@ -26,27 +27,20 @@ vi.mock("@/lib/portfolio-context", () => ({
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/lib/risk-explain-input", () => ({ explainInputFromScore: () => ({}) }));
 // The key builder is real; only the effect is captured, so tests can see both
-// which key a stage runs under and what it runs.
+// which key a stage runs under.
 vi.mock("@/lib/use-run-once-per-user", async (importOriginal) => ({
   runKeyForActivePortfolio: (
     await importOriginal<typeof import("@/lib/use-run-once-per-user")>()
   ).runKeyForActivePortfolio,
-  useRunOncePerUser: (key: string | undefined, run: () => void) => {
+  useRunOncePerUser: (key: string | undefined) => {
     runOnceKey = key;
-    runOnceCallback = run;
   },
 }));
 
 const recordMutate = vi.fn();
-const historicalMutate = vi.fn();
 const reportReset = vi.fn();
 const reportMutate = vi.fn();
-const sweepMutate = vi.fn();
-const sweepReset = vi.fn();
-const frontierMutate = vi.fn();
-const frontierReset = vi.fn();
 const reportState: { data: unknown } = { data: undefined };
-const frontierState: { data: unknown; isError: boolean } = { data: undefined, isError: false };
 const optionsProps = vi.fn();
 const OPTION_HOLDINGS = {
   AAPL: { shares: 10 },
@@ -60,12 +54,10 @@ const OPTION_HOLDINGS = {
     option_side: "long",
   },
 };
-let runOnceCallback: (() => void) | null = null;
 let runOnceKey: string | undefined;
-const toolMounts = { factors: 0, replay: 0 };
-const sweepState: { data: unknown; isError: boolean } = { data: undefined, isError: false };
+const testProps = vi.fn();
+let mounts = 0;
 const reportError = { on: false };
-let whatIfSuccess: (() => void) | undefined;
 const SCORE = {
   overall_score: 720,
   metrics: {},
@@ -105,24 +97,7 @@ vi.mock("@/lib/queries", async (importOriginal) => ({
     reset: reportReset,
     mutate: reportMutate,
   }),
-  useScenarios: () => ({
-    data: sweepState.data,
-    isPending: false,
-    isError: sweepState.isError,
-    error: new Error("x"),
-    reset: sweepReset,
-    mutate: sweepMutate,
-  }),
-  useEfficientFrontier: () => ({
-    data: frontierState.data,
-    isPending: false,
-    isError: frontierState.isError,
-    error: new Error("x"),
-    reset: frontierReset,
-    mutate: frontierMutate,
-  }),
   useMyPortfolios: () => booksState,
-  useHistoricalScenarios: () => ({ data: undefined, isPending: false, isError: false, reset: vi.fn(), mutate: historicalMutate }),
   useRecordMilestone: () => ({ mutate: recordMutate }),
 }));
 
@@ -154,38 +129,11 @@ vi.mock("@/components/risk-report", () => ({
   ResultSkeleton: () => <div>skeleton</div>,
   RiskErrorPanel: () => <div>error</div>,
 }));
-vi.mock("@/components/historical-scenarios", () => ({ HistoricalScenarios: () => <div>historical</div> }));
 vi.mock("@/components/options-analysis", () => ({
   OptionsAnalysis: (props: { contracts: unknown[] }) => {
     optionsProps(props.contracts);
     return <div>options-analysis</div>;
   },
-}));
-// Count MOUNTS (effects with no deps), not renders.
-vi.mock("@/components/factor-stress-lab", async () => {
-  const { useEffect } = await import("react");
-  return {
-    FactorStressLab: () => {
-      useEffect(() => {
-        toolMounts.factors += 1;
-      }, []);
-      return <div>factor-stress-lab</div>;
-    },
-  };
-});
-vi.mock("@/components/crisis-replay", async () => {
-  const { useEffect } = await import("react");
-  return {
-    CrisisReplayPanel: () => {
-      useEffect(() => {
-        toolMounts.replay += 1;
-      }, []);
-      return <div>crisis-replay</div>;
-    },
-  };
-});
-vi.mock("@/components/stress-validation", () => ({
-  StressValidationPanel: () => <div>stress-validation</div>,
 }));
 vi.mock("@/components/backtest-panel", () => ({ BacktestPanel: () => <div>backtest-panel</div> }));
 vi.mock("@/components/saved-transaction-history", () => ({
@@ -194,10 +142,6 @@ vi.mock("@/components/saved-transaction-history", () => ({
   ),
 }));
 vi.mock("@/components/quant-attribution", () => ({ QuantAttribution: () => <div>quant-attribution</div> }));
-vi.mock("@/components/scenario-charts", () => ({
-  MarketMoveSweep: () => <div>market-move-sweep</div>,
-  EfficientFrontierChart: () => <div>frontier-chart</div>,
-}));
 vi.mock("@/components/metric-trend", () => ({ MetricTrend: ({ metric }: { metric: string }) => <div>trend:{metric}</div> }));
 vi.mock("@/components/score-change-report", () => ({ ScoreChangeReport: () => <div>score-change</div> }));
 vi.mock("@/components/action-simulate", () => ({ 
@@ -208,37 +152,42 @@ vi.mock("@/components/action-simulate", () => ({
     </div>
   ),
  }));
-vi.mock("@/components/whatif-lab", () => ({
-  WhatIfLab: ({ onRunSuccess }: { onRunSuccess?: () => void }) => {
-    whatIfSuccess = onRunSuccess;
-    return <div>whatif-lab</div>;
-  },
+vi.mock("@/components/simulate/account-summary", () => ({
+  AccountSummary: ({ portfolioId }: { portfolioId: string }) => <div>account-summary:{portfolioId}</div>,
 }));
-vi.mock("@/components/save-as-plan", () => ({ SaveAsPlan: () => <div>save-as-plan</div> }));
-vi.mock("@/components/risk-plans-panel", () => ({ RiskPlansPanel: () => <div>risk-plans-panel</div> }));
+vi.mock("@/components/simulate/stress-tools", () => ({ StressTools: () => <div>stress-tools</div> }));
+vi.mock("@/components/simulate/test-a-change", async () => {
+  const { useState } = await import("react");
+  return {
+    TestAChange: (props: { ticker?: string | null; seed?: unknown; anchor?: { active: boolean } }) => {
+      testProps(props);
+      const [mount] = useState(() => ++mounts);
+      return <div>test-a-change:{mount}</div>;
+    },
+  };
+});
+vi.mock("@/components/risk-plans-panel", () => ({
+  RiskPlansPanel: ({ onRunAgain }: { onRunAgain: (seed: unknown) => void }) => (
+    <button type="button" onClick={() => onRunAgain({ mode: "account", option: { rows: [], funding: null } })}>
+      risk-plans-panel
+    </button>
+  ),
+}));
 
 import { AnalyzeWorkspace, weakestDimension } from "./analyze-workspace";
 
 beforeEach(() => {
-  searchState.view = "overview";
+  Object.assign(searchState, { view: "overview", ticker: null });
   pushMock.mockClear();
   recordMutate.mockClear();
-  historicalMutate.mockClear();
+  mounts = 0;
   reportState.data = undefined;
-  frontierState.data = undefined;
-  frontierState.isError = false;
-  sweepState.data = undefined;
-  sweepState.isError = false;
   reportError.on = false;
   Object.assign(scoreState, { data: SCORE, isLoading: false, isError: false });
   Object.assign(booksState, { data: { portfolios: BOOKS }, isFetching: false });
   bookState.id = "pf1";
   bookState.isLoading = false;
   runOnceKey = undefined;
-  toolMounts.factors = 0;
-  toolMounts.replay = 0;
-  runOnceCallback = null;
-  whatIfSuccess = undefined;
 });
 afterEach(() => vi.clearAllMocks());
 
@@ -276,9 +225,10 @@ describe("AnalyzeWorkspace", () => {
     expect(recordMutate).toHaveBeenCalledWith("first_score_at");
   });
 
-  it("leads the Overview with the score, what it assumes, what to watch and where to look", () => {
+  it("leads the Overview with the account, then the score, what it assumes, what to watch and where to look", () => {
     render(<AnalyzeWorkspace />);
     const order = [
+      screen.getByText("account-summary:pf1"),
       screen.getByTestId("analyze-overall-score"),
       screen.getByText("share-button"),
       screen.getByText("risk-fit-prompt"),
@@ -407,20 +357,6 @@ describe("AnalyzeWorkspace", () => {
     expect(screen.getByText("risk-plans-panel")).toBeInTheDocument();
   });
 
-  it("records stress only after an explicit what-if succeeds", () => {
-    searchState.view = "stress";
-    render(<AnalyzeWorkspace />);
-
-    act(() => runOnceCallback?.());
-    const options = historicalMutate.mock.calls[0]?.[1] as
-      | { onSuccess?: () => void }
-      | undefined;
-    act(() => options?.onSuccess?.());
-    expect(recordMutate).not.toHaveBeenCalledWith("first_stress_test_at");
-
-    act(() => whatIfSuccess?.());
-    expect(recordMutate).toHaveBeenCalledWith("first_stress_test_at");
-  });
 
   it("puts the options section under the report, fed by the active book", () => {
     searchState.view = "drivers";
@@ -464,10 +400,8 @@ describe("AnalyzeWorkspace", () => {
     expect(screen.getByText("options-analysis")).toBeInTheDocument();
   });
 
-  it.each(["drivers", "stress"])(
-    "keys the %s auto-run to the active book and waits for the book list",
-    (view) => {
-      searchState.view = view;
+  it("keys the Drivers auto-run to the active book and waits for the book list", () => {
+      searchState.view = "drivers";
       const first = render(<AnalyzeWorkspace />);
       expect(runOnceKey).toBe("u1:pf1");
       first.unmount();
@@ -482,97 +416,58 @@ describe("AnalyzeWorkspace", () => {
       bookState.isLoading = true;
       render(<AnalyzeWorkspace />);
       expect(runOnceKey).toBeUndefined();
-    },
-  );
-
-  it("shows the sweep when it arrives, and a working retry when it fails", async () => {
-    searchState.view = "stress";
-    sweepState.data = { total_value: 1, scenarios: [] };
-    const ok = render(<AnalyzeWorkspace />);
-    expect(screen.getByText("market-move-sweep")).toBeInTheDocument();
-    ok.unmount();
-
-    sweepState.data = undefined;
-    sweepState.isError = true;
-    render(<AnalyzeWorkspace />);
-    expect(screen.queryByText("market-move-sweep")).not.toBeInTheDocument();
-    expect(screen.getByText("error")).toBeInTheDocument();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Try the market-move sweep again" }),
-    );
-    expect(sweepReset).toHaveBeenCalledTimes(1);
-    expect(sweepMutate).toHaveBeenCalledTimes(1);
   });
 
-  it("mounts a deeper stress tool only when it is picked, and keeps it", async () => {
+
+
+  it("opens Stress with the test first, and the heavier tools after it", () => {
     searchState.view = "stress";
     render(<AnalyzeWorkspace />);
-    for (const name of ["factor-stress-lab", "crisis-replay", "stress-validation"]) {
-      expect(screen.queryByText(name)).not.toBeInTheDocument();
-    }
-    const factors = screen.getByRole("button", { name: /Factor stress lab/ });
-    const replay = screen.getByRole("button", { name: /Crisis replay by holding/ });
-    expect(factors).toHaveAttribute("aria-pressed", "false");
-
-    await userEvent.click(factors);
-    expect(factors).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("factor-stress-lab")).toBeVisible();
-    expect(screen.queryByText("crisis-replay")).not.toBeInTheDocument();
-
-    await userEvent.click(replay);
-    expect(screen.getByText("crisis-replay")).toBeVisible();
-    // The first tool stays mounted (hidden) so going back does not recompute.
-    expect(screen.getByText("factor-stress-lab")).not.toBeVisible();
-    await userEvent.click(factors);
-    expect(screen.getByText("factor-stress-lab")).toBeVisible();
-    expect(screen.getByText("crisis-replay")).not.toBeVisible();
-    // Each tool mounted exactly once across all that switching.
-    expect(toolMounts).toEqual({ factors: 1, replay: 1 });
-    expect(screen.queryByText("stress-validation")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/^test-a-change/).compareDocumentPosition(screen.getByText("stress-tools")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(testProps.mock.calls.at(-1)?.[0]).toMatchObject({ anchor: { active: true }, ticker: null });
+    expect(recordMutate).not.toHaveBeenCalledWith("first_stress_test_at");
   });
 
-  it("puts the backtest and attribution in History", () => {
+  it.each([
+    ["aapl", "AAPL"], // the holding the user came from
+    ["NVDA", null], // not held here
+    ["AAPL270115C00200000", null], // an option, not something this test can sell
+    ["<b>AAPL", null],
+  ])("a link naming %s opens the test for %s", (ticker, expected) => {
+    Object.assign(searchState, { view: "stress", ticker });
+    render(<AnalyzeWorkspace />);
+    expect(testProps.mock.calls.at(-1)?.[0].ticker).toBe(expected);
+  });
+
+  it("runs a saved change again in a fresh test, and not for another portfolio", async () => {
+    searchState.view = "stress";
+    const { rerender } = render(<AnalyzeWorkspace />);
+    expect(screen.getByText("test-a-change:1")).toBeInTheDocument();
+    searchState.view = "plan";
+    rerender(<AnalyzeWorkspace />);
+    await userEvent.click(screen.getByRole("button", { name: "risk-plans-panel" }));
+    expect(pushMock).toHaveBeenCalledWith("/analyze?view=stress");
+    expect(screen.getByText("test-a-change:2")).toBeInTheDocument();
+    expect(testProps.mock.calls.at(-1)?.[0].seed).toEqual({ mode: "account", option: { rows: [], funding: null } });
+
+    bookState.id = "pf2";
+    rerender(<AnalyzeWorkspace />);
+    expect(testProps.mock.calls.at(-1)?.[0].seed).toBeUndefined();
+  });
+
+  it("puts the backtest and attribution in History", async () => {
     searchState.view = "history";
     render(<AnalyzeWorkspace />);
-    expect(screen.getByText("backtest-panel")).toBeInTheDocument();
-    expect(screen.getByText("quant-attribution")).toBeInTheDocument();
+    expect(await screen.findByText("backtest-panel")).toBeInTheDocument();
+    expect(await screen.findByText("quant-attribution")).toBeInTheDocument();
     // Saved history is read for the ACTIVE book.
     expect(screen.getByText("saved-history:pf1")).toBeInTheDocument();
   });
 
-  it("drops opened stress tools when the active book changes, so nothing runs for the new book unasked", async () => {
-    searchState.view = "stress";
-    const { rerender } = render(<AnalyzeWorkspace />);
-    const factors = screen.getByRole("button", { name: /Factor stress lab/ });
-    await userEvent.click(factors);
-    expect(screen.getByText("factor-stress-lab")).toBeVisible();
-    expect(toolMounts.factors).toBe(1);
 
-    bookState.id = "pf2";
-    rerender(<AnalyzeWorkspace />);
-    expect(screen.queryByText("factor-stress-lab")).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /Factor stress lab/ }),
-    ).toHaveAttribute("aria-pressed", "false");
-    // Never mounted for the new book.
-    expect(toolMounts.factors).toBe(1);
-
-    await userEvent.click(screen.getByRole("button", { name: /Factor stress lab/ }));
-    expect(toolMounts.factors).toBe(2);
-  });
-
-  it("counts a tool as opened once, not on every click", async () => {
-    const { track } = await import("@/lib/analytics");
-    searchState.view = "stress";
-    render(<AnalyzeWorkspace />);
-    const factors = screen.getByRole("button", { name: /Factor stress lab/ });
-    await userEvent.click(factors);
-    await userEvent.click(factors);
-    const opens = vi
-      .mocked(track)
-      .mock.calls.filter(([name]) => name === "analyze_stress_tool_opened");
-    expect(opens).toEqual([["analyze_stress_tool_opened", { tool: "factors" }]]);
-  });
 
   it("does not show the options section before the report has loaded", () => {
     searchState.view = "drivers";
@@ -580,43 +475,6 @@ describe("AnalyzeWorkspace", () => {
     expect(screen.queryByText("options-analysis")).not.toBeInTheDocument();
   });
 
-  it("runs the market-move sweep with the stage but the frontier only on request", async () => {
-    searchState.view = "stress";
-    render(<AnalyzeWorkspace />);
-    act(() => runOnceCallback?.());
-    expect(sweepMutate).toHaveBeenCalledTimes(1);
-    expect(historicalMutate).toHaveBeenCalledTimes(1);
-    expect(frontierMutate).not.toHaveBeenCalled();
-    // Opening the stage must not count as running a stress test.
-    expect(recordMutate).not.toHaveBeenCalledWith("first_stress_test_at");
 
-    await userEvent.click(
-      screen.getByRole("button", { name: "Show the efficient frontier" }),
-    );
-    expect(frontierMutate).toHaveBeenCalledTimes(1);
-  });
 
-  it("clears a frontier computed for the previous book when the book changes", () => {
-    searchState.view = "stress";
-    render(<AnalyzeWorkspace />);
-    act(() => runOnceCallback?.());
-    expect(frontierReset).toHaveBeenCalledTimes(1);
-    expect(sweepReset).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows the frontier once computed and offers a retry after a failure", () => {
-    searchState.view = "stress";
-    frontierState.data = { frontier: [], current: { vol: 0, ret: 0 } };
-    const { unmount } = render(<AnalyzeWorkspace />);
-    expect(screen.getByText("frontier-chart")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Show the efficient frontier" }),
-    ).not.toBeInTheDocument();
-    unmount();
-
-    frontierState.data = undefined;
-    frontierState.isError = true;
-    render(<AnalyzeWorkspace />);
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
-  });
 });

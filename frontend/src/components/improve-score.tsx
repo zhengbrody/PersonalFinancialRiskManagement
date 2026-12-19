@@ -39,7 +39,7 @@ export function buildLevers(score: ScoreResponse): Lever[] {
       key: "concentration",
       sev: topName > 0.45 ? 3 : topName > 0.35 ? 2 : 1,
       title: "One holding is a large share",
-      detail: `${c.top_holding_ticker} is ${pct0(topName)} of your holdings, so a bad day for it is a bad day for the whole account. In the What-if lab, see what changes if you hold less of it.`,
+      detail: `${c.top_holding_ticker} is ${pct0(topName)} of your holdings, so a bad day for it is a bad day for the whole account. Test a change of your own to see how much holding less would matter.`,
       q: `How does holding this much ${c.top_holding_ticker} affect my risk?`,
     });
   }
@@ -137,8 +137,8 @@ export function ImproveScore({ score }: { score: ScoreResponse }) {
               <Link href="/portfolios" className="text-muted-foreground hover:underline">
                 Edit holdings
               </Link>
-              <Link href="/analyze?view=stress" className="text-muted-foreground hover:underline">
-                Try it in the What-if lab
+              <Link href="/analyze?view=stress#test-a-change" className="text-muted-foreground hover:underline">
+                Test a change
               </Link>
             </div>
           </div>

@@ -19,7 +19,7 @@
  * them without this context touching storage. Cross-USER isolation stays with
  * `user-scoped-storage` (wiped on identity change / sign-out).
  *
- * An unsaved-analysis guard registry lets a surface (the what-if lab, PR3)
+ * An unsaved-analysis guard registry lets a surface (Test a change)
  * block a switch until the user saves/discards; PR1 ships the mechanism.
  */
 

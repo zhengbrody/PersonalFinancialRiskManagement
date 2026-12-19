@@ -256,7 +256,10 @@ function ResearchReport({
           label="Export research report"
         />
       </div>
-      <ResearchTestDrawer ticker={fp.ticker} open={testOpen} onClose={() => setTestOpen(false)} />
+      {/* No box of its own, so the spacing above does not push the panel down. */}
+      <div className="contents">
+        <ResearchTestDrawer ticker={fp.ticker} open={testOpen} onClose={() => setTestOpen(false)} />
+      </div>
 
 
       {/* AI summary (loads a beat after the data) + the deterministic debate */}

@@ -60,7 +60,7 @@ test("primary navigation and guided stages stay connected", async ({
     .click();
   await expect(page).toHaveURL(/view=stress/);
   await expect(
-    page.getByText(/Simulation only · holdings unchanged/),
+    page.getByRole("heading", { name: "Test a change", exact: true }),
   ).toBeVisible();
   await page.goBack();
   await expect(

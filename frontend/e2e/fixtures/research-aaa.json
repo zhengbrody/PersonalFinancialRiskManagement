@@ -1,0 +1,78 @@
+{
+  "ticker": "AAA",
+  "generated_at": "2026-12-14T00:00:00+00:00",
+  "as_of": "2026-12-14",
+  "data_confidence": 0.8,
+  "confidence_label": "high",
+  "fact_pack": {
+    "ticker": "AAA",
+    "name": "Example Company",
+    "sector": "Technology",
+    "industry": "Software",
+    "currency": "USD",
+    "as_of": "2026-12-14T00:00:00+00:00",
+    "price": 100,
+    "market_cap": 10000000000.0,
+    "beta": 1.1,
+    "valuation": {
+      "pe": 20,
+      "forward_pe": 18,
+      "ps": 4,
+      "pb": 5,
+      "ev_ebitda": 14,
+      "fcf_yield": 0.03,
+      "dividend_yield": null,
+      "band": "fair",
+      "peer_median_pe": 21
+    },
+    "quality": {
+      "gross_margin": 0.5,
+      "operating_margin": 0.25,
+      "net_margin": 0.2,
+      "roe": 0.2,
+      "roa": 0.1,
+      "roic": 0.15,
+      "current_ratio": 1.4,
+      "debt_to_equity": 0.4,
+      "interest_coverage": 20
+    },
+    "growth": {
+      "revenue_cagr": 0.08,
+      "eps_cagr": 0.1,
+      "fcf_cagr": 0.09,
+      "revenue_growth_yoy": 0.07,
+      "earnings_growth_yoy": 0.08,
+      "periods": 5
+    },
+    "analyst": {
+      "rating": null,
+      "num_analysts": null,
+      "target_low": null,
+      "target_consensus": null,
+      "target_high": null,
+      "implied_upside_pct": null
+    },
+    "momentum": null,
+    "ownership": null,
+    "insider": null,
+    "peers": [],
+    "news": [],
+    "drivers": [
+      "Steady sales growth"
+    ],
+    "risk_flags": [
+      "Priced close to its peers"
+    ],
+    "data_quality": {
+      "coverage": 0.8,
+      "sources": [],
+      "warnings": []
+    }
+  },
+  "financials": null,
+  "dcf": null,
+  "peers": null,
+  "earnings": null,
+  "thesis": null,
+  "news": null
+}

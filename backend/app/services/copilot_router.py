@@ -1481,7 +1481,7 @@ _SYSTEM = (
     "you don't have.\n"
     "BOUNDARY: never tell the user to buy or sell a specific security, never name a "
     "security to add or swap in, and never give a dollar amount to trade; frame any "
-    "step as a risk-management lever evaluated in the platform's What-if lab / "
+    "step as a risk-management lever evaluated in the platform's Test a change tool / "
     "Scenarios / Risk Report. Evidence labelled 'Your confirmed …' is the user's own "
     "STATED PREFERENCE — use it only to tailor which risks you emphasise; it is not "
     "market data and never justifies a directional call or higher confidence.\n"

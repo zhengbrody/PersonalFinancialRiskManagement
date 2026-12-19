@@ -1,39 +1,25 @@
 "use client";
 
 /**
- * Saved risk plans (PR2): the list, a deterministic "Review" (compares a plan's
- * baseline to the current metrics), status lifecycle, and due-review surfacing.
- * A plan is an analysis to revisit — nothing here changes holdings.
+ * Saved risk plans. Opening one asks the server to check its own signed figures;
+ * only then is it called verified and can it be compared with the account today.
+ * Any other plan is shown as it was saved, with no verdict, and its change can
+ * be run again. Nothing here changes holdings.
  */
 
 import Link from "next/link";
 import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { PlanReview } from "@/components/simulate/plan-review";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { day } from "@/lib/account-format";
+import { useCheckAccountPlan, useReviewAccountPlan } from "@/lib/account-queries";
 import { track } from "@/lib/analytics";
-import { planMetrics } from "@/lib/plan-snapshot";
-import type { ScoreResponse } from "@/lib/schemas";
-import {
-  type PlanReview,
-  type RiskPlan,
-  useDeleteRiskPlan,
-  useReviewPlan,
-  useRiskPlans,
-  useUpdateRiskPlan,
-} from "@/lib/queries";
-
-const STATUS_TONE: Record<RiskPlan["status"], "neutral" | "primary" | "success" | "warning"> = {
-  draft: "neutral",
-  active: "primary",
-  resolved: "success",
-  archived: "neutral",
-};
-const VERDICT_TONE: Record<PlanReview["verdict"], "success" | "danger" | "neutral"> = {
-  improved: "success",
-  worsened: "danger",
-  inconclusive: "neutral",
-};
+import { ApiError } from "@/lib/api";
+import { type RiskPlan, useDeleteRiskPlan, useRiskPlans, useUpdateRiskPlan } from "@/lib/queries";
+import { type SavedSeed, seedFromPlan, seedFromRecord } from "@/lib/whatif";
 
 function isDue(p: RiskPlan): boolean {
   if (!p.review_at || p.status === "resolved" || p.status === "archived") return false;
@@ -43,164 +29,263 @@ function isDue(p: RiskPlan): boolean {
 
 export function RiskPlansPanel({
   portfolioId,
-  currentScore,
+  onRunAgain,
 }: {
   portfolioId: string | null;
-  currentScore: ScoreResponse | null;
+  onRunAgain: (seed: SavedSeed) => void;
 }) {
   const plans = useRiskPlans(portfolioId);
-
   if (plans.isLoading) return <Skeleton className="h-24 w-full" />;
-  if (plans.isError) return null; // 503 not-provisioned → hide (per the digest-card contract)
+  if (plans.isError) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <p>We could not load your saved plans.</p>
+        <Button type="button" variant="outline" className="h-11" onClick={() => void plans.refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
   const list = plans.data?.plans ?? [];
   if (list.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        No saved plans yet. Run a what-if or an action simulation and “Save as risk plan” to
-        revisit it later.
+        No saved plans yet. Test a change, then save it here to look at again later.{" "}
+        <Link href="/analyze?view=stress#test-a-change" className="font-medium text-primary underline">
+          Test a change
+        </Link>
       </p>
     );
   }
-
   const due = list.filter(isDue);
   return (
     <div className="space-y-3">
       {due.length > 0 && (
-        <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
-          <span className="font-medium text-amber-700 dark:text-amber-300">
-            {due.length} plan{due.length === 1 ? "" : "s"} due for review
-          </span>
-        </div>
+        <p className="rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm font-medium">
+          {due.length} plan{due.length === 1 ? "" : "s"} due for review
+        </p>
       )}
-      <ul className="space-y-2">
-        {list.map((p) => (
-          <PlanCard key={p.id} plan={p} currentScore={currentScore} due={isDue(p)} />
+      <ul className="divide-y divide-border">
+        {[...due, ...list.filter((p) => !isDue(p))].map((p) => (
+          <PlanItem key={p.id} plan={p} onRunAgain={onRunAgain} />
         ))}
       </ul>
     </div>
   );
 }
 
-function PlanCard({
-  plan,
-  currentScore,
-  due,
-}: {
-  plan: RiskPlan;
-  currentScore: ScoreResponse | null;
-  due: boolean;
-}) {
-  const review = useReviewPlan();
+/** Where the figures came from, in the server's word only. A record on file says
+ *  nothing yet: its signature is checked when the plan is opened. */
+function Source({ plan, checked }: { plan: RiskPlan; checked: "yes" | "failed" | "no" }) {
+  if (checked === "yes") return <Badge tone="primary">Verified calculation</Badge>;
+  if (checked === "failed") return <Badge>Could not be verified</Badge>;
+  if (plan.provenance === "evidence_not_checked") return <Badge>Checked when opened</Badge>;
+  if (plan.provenance === "unknown") return <Badge>Source could not be checked</Badge>;
+  return <Badge>Source not verified</Badge>;
+}
+
+const cannotVerify = (error: unknown) =>
+  error instanceof ApiError && (error.code === "account_plan_missing" || error.code === "untrusted_account_plan");
+
+function planErrorText(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 429) return "Too many checks at once. Wait a few seconds, then try again.";
+    if (error.code === "portfolio_changed") return "This plan belongs to another portfolio. Switch to it first.";
+    if (cannotVerify(error)) {
+      return "We could not verify this plan's figures, so they are not shown. Run a new test instead.";
+    }
+  }
+  return "That did not work just now. Nothing was changed. Try again.";
+}
+
+function PlanItem({ plan, onRunAgain }: { plan: RiskPlan; onRunAgain: (seed: SavedSeed) => void }) {
+  const qc = useQueryClient();
+  const open = useCheckAccountPlan();
+  const review = useReviewAccountPlan();
   const update = useUpdateRiskPlan();
   const del = useDeleteRiskPlan();
-  const [result, setResult] = useState<PlanReview | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  // A navigation/UX hint only, never proof that these editable blobs are trusted.
-  const capturedFunding = plan.data_confidence?.kind === "funding_scenarios";
-  const capturedPut = plan.data_confidence?.kind === "cash_secured_put";
-  const capturedComparison = plan.source === "copilot" && plan.data_confidence?.calculation_id === plan.id;
+
+  // Which endpoint opens it. Only a hint: the server decides what is verified.
+  const isAccountPlan =
+    plan.proposed_changes.kind === "account_compare" && plan.provenance !== "source_not_verified";
+  const fromCopilot = !isAccountPlan && plan.source === "copilot" && plan.data_confidence.calculation_id === plan.id;
+
+  const error = open.error ?? review.error;
 
   function runReview() {
     review.mutate(
-      { id: plan.id, current: planMetrics(currentScore) },
+      { portfolioId: plan.portfolio_id, planId: plan.id },
       {
         onSuccess: (r) => {
-          setResult(r);
-          track("risk_plan_reviewed", {}); // value-free
-          track("journey_step_completed", { step: "review" }); // stage enum only
+          track("risk_plan_reviewed", { outcome: r.status });
+          if (r.status !== "comparable") return;
+          track("journey_step_completed", { step: "review" });
+          void qc.invalidateQueries({ queryKey: ["risk", "plans"] });
+          void qc.invalidateQueries({ queryKey: ["journey"] });
         },
       },
     );
   }
 
   return (
-    <li
-      className={`rounded-md border p-3 text-sm ${due ? "border-amber-500/40" : "border-border"}`}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="font-medium">{plan.title}</span>
-            <Badge tone={STATUS_TONE[plan.status]} uppercase>
-              {plan.status}
-            </Badge>
+    <li className="space-y-3 py-4 text-sm first:pt-0 last:pb-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <p className="break-words text-base font-medium">{plan.title}</p>
+          <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
+            <Source plan={plan} checked={cannotVerify(error) ? "failed" : open.data ? "yes" : "no"} />
+            <span>
+              {[STATUS[plan.status], plan.created_at && `saved ${day(plan.created_at)}`].filter(Boolean).join(", ")}
+            </span>
           </div>
-          {plan.hypothesis && (
-            <p className="mt-0.5 text-xs text-muted-foreground">{plan.hypothesis}</p>
-          )}
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            from {plan.source}
-            {plan.created_at ? ` · ${plan.created_at.slice(0, 10)}` : ""}
-          </p>
-        </div>
-        {!capturedComparison && <div className="flex shrink-0 items-center gap-1">
-          <Button type="button" size="sm" variant="outline" disabled={review.isPending} onClick={runReview}>
-            {review.isPending ? "…" : "Review"}
-          </Button>
-        </div>}
-      </div>
-
-      {capturedComparison && !capturedPut && !capturedFunding && <p className="mt-2 text-xs text-muted-foreground">Captured comparison. Its signed original is readable from the Copilot conversation that saved it, in that browser tab session; this panel shows the editable plan only. Comparing it with today&apos;s Health Score requires a matching calculation method; outcome review is not available yet.</p>}
-
-      {capturedComparison && capturedFunding && <p className="mt-2 text-xs text-muted-foreground">Saved hypothetical funding comparison. <Link className="underline" href={`/copilot?funding_plan=${encodeURIComponent(plan.id)}`}>Read the signed original and review assumptions in Copilot</Link>. Select its original portfolio first. This draft is not an executed trade.</p>}
-
-      {capturedComparison && capturedPut && <p className="mt-2 text-xs text-muted-foreground">Saved hypothetical Put. Open Copilot → Test a cash-secured Put → Load saved Put plans to read the authenticated original and review current assumptions. This editable draft is not an executed trade.</p>}
-
-      {result && (
-        <div className="mt-2 space-y-1 rounded bg-muted/30 p-2">
-          <div className="flex items-center gap-2">
-            <Badge tone={VERDICT_TONE[result.verdict]} uppercase>
-              {result.verdict}
-            </Badge>
-            <span className="text-[11px] text-muted-foreground">{result.confidence} confidence</span>
-          </div>
-          <ul className="space-y-0.5">
-            {result.metrics
-              .filter((m) => m.improved !== null && m.current != null)
-              .map((m) => (
-                <li key={m.metric} className="flex items-center justify-between text-[11px]">
-                  <span className="text-muted-foreground">{m.metric.replace(/_/g, " ")}</span>
-                  <span className={m.improved ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}>
-                    {m.improved ? "↓ better" : "↑ worse"}
-                  </span>
-                </li>
-              ))}
-          </ul>
-          {result.missing_data.length > 0 && (
-            <p className="text-[11px] text-muted-foreground">
-              Not comparable: {result.missing_data.join(", ")}
+          {plan.review_at && (
+            <p className={isDue(plan) ? "font-medium" : "text-muted-foreground"}>
+              {isDue(plan) ? "Due for review since" : "Look again on"} {day(plan.review_at)}
             </p>
           )}
-          <p className="text-[10px] text-muted-foreground">{result.disclaimer}</p>
         </div>
-      )}
+        {isAccountPlan && !open.data && (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11"
+            disabled={open.isPending}
+            onClick={() => open.mutate({ portfolioId: plan.portfolio_id, resultId: plan.id })}
+          >
+            {open.isPending ? "Opening…" : "Open"}
+          </Button>
+        )}
+      </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-1 text-[11px]">
+      {error && (
+        <p role="alert" className="text-destructive">
+          {planErrorText(error)}
+        </p>
+      )}
+      {open.data && !cannotVerify(error) && (
+        <PlanReview
+          saved={open.data}
+          review={review.data}
+          comparing={review.isPending}
+          onCompare={runReview}
+          onRunAgain={() => onRunAgain(seedFromPlan(open.data.plan.plan))}
+        />
+      )}
+      {fromCopilot && <CopilotPlan plan={plan} />}
+      {!isAccountPlan && !fromCopilot && <UnverifiedPlan plan={plan} onRunAgain={onRunAgain} />}
+
+      <div className="flex flex-wrap gap-1">
         {plan.status !== "resolved" && (
-          <Button type="button" size="sm" variant="ghost" onClick={() => update.mutate({ id: plan.id, patch: { status: "resolved" } })}>
-            Mark resolved
+          <Button type="button" variant="ghost" className="h-11" onClick={() => update.mutate({ id: plan.id, patch: { status: "resolved" } })}>
+            Mark as done
           </Button>
         )}
-        {plan.status === "draft" && (
-          <Button type="button" size="sm" variant="ghost" onClick={() => update.mutate({ id: plan.id, patch: { status: "active" } })}>
-            Activate
-          </Button>
-        )}
-        {!confirmDelete ? (
-          <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmDelete(true)}>
-            Delete
-          </Button>
-        ) : (
+        {confirmDelete ? (
           <>
-            <Button type="button" size="sm" variant="destructive" onClick={() => del.mutate(plan.id)}>
-              Confirm delete
+            <Button type="button" variant="destructive" className="h-11" onClick={() => del.mutate(plan.id)}>
+              Delete for good
             </Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => setConfirmDelete(false)}>
+            <Button type="button" variant="ghost" className="h-11" onClick={() => setConfirmDelete(false)}>
               Keep
             </Button>
           </>
+        ) : (
+          <Button type="button" variant="ghost" className="h-11" onClick={() => setConfirmDelete(true)}>
+            Delete
+          </Button>
         )}
       </div>
+      {(update.isError || del.isError) && (
+        <p role="alert" className="text-destructive">
+          We could not confirm that change. Reload to see where this plan stands.
+        </p>
+      )}
     </li>
+  );
+}
+
+const STATUS: Partial<Record<RiskPlan["status"], string>> = { resolved: "done", archived: "archived" };
+
+/** Plans made in Copilot are read and compared there, with their own method. */
+function CopilotPlan({ plan }: { plan: RiskPlan }) {
+  const funding = plan.data_confidence.kind === "funding_scenarios";
+  return (
+    <p className="text-muted-foreground">
+      Saved in Copilot.{" "}
+      <Link
+        href={funding ? `/copilot?funding_plan=${encodeURIComponent(plan.id)}` : "/copilot"}
+        className="font-medium text-primary underline"
+      >
+        Open Copilot to read it
+      </Link>
+      {funding ? "." : " under Saved plans."} It is an analysis, not a trade.
+    </p>
+  );
+}
+
+const NUMBERS: [key: string, label: string, kind: "score" | "pct" | "ratio"][] = [
+  ["overall_score", "Health score, out of 1000", "score"],
+  ["annual_volatility", "Yearly ups and downs", "pct"],
+  ["var_95_daily", "A bad day (1 in 20 was worse)", "pct"],
+  ["max_drawdown", "Largest past fall", "pct"],
+  ["top_holding_weight", "Largest holding", "pct"],
+  ["beta_to_benchmark", "Moves with the market (beta)", "ratio"],
+];
+
+function savedNumber(blob: Record<string, unknown>, key: string, kind: (typeof NUMBERS)[number][2]): string | null {
+  const v = blob[key];
+  if (typeof v !== "number" || !Number.isFinite(v)) return null;
+  return kind === "score" ? String(Math.round(v)) : kind === "pct" ? `${(Math.abs(v) * 100).toFixed(1)}%` : v.toFixed(2);
+}
+
+/** An older or self-reported record: readable, but it says nothing about today. */
+function UnverifiedPlan({ plan, onRunAgain }: { plan: RiskPlan; onRunAgain: (seed: SavedSeed) => void }) {
+  const seed = seedFromRecord(plan.proposed_changes);
+  const rows = NUMBERS.flatMap(([key, label, kind]) => {
+    const before = savedNumber(plan.baseline, key, kind);
+    const after = savedNumber(plan.expected_impact, key, kind);
+    return before || after ? [{ label, before: before ?? "Not saved", after: after ?? "Not saved" }] : [];
+  });
+  return (
+    <details className="text-muted-foreground">
+      <summary className="min-h-11 cursor-pointer py-3 font-medium text-foreground">What was saved</summary>
+      <div className="space-y-3">
+        <p>
+          We cannot confirm where these numbers came from, so they are not compared with today. Run the change
+          again to work it out from your account.
+        </p>
+        {plan.hypothesis && <p className="break-words">{plan.hypothesis}</p>}
+        {rows.length > 0 && (
+          <table className="w-full text-left tabular-nums">
+            <thead>
+              <tr>
+                <th scope="col" className="py-1 pr-3 font-medium">As saved</th>
+                <th scope="col" className="py-1 pr-3 font-medium">Before</th>
+                <th scope="col" className="py-1 font-medium">After</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.label} className="border-t border-border">
+                  <th scope="row" className="py-2 pr-3 font-normal">{r.label}</th>
+                  <td className="py-2 pr-3">{r.before}</td>
+                  <td className="py-2">{r.after}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {seed ? (
+          <Button type="button" variant="outline" className="h-11" onClick={() => onRunAgain(seed)}>
+            Run this change again
+          </Button>
+        ) : (
+          <Link href="/analyze?view=stress#test-a-change" className="inline-flex min-h-11 items-center font-medium text-primary underline">
+            Test a change
+          </Link>
+        )}
+      </div>
+    </details>
   );
 }
