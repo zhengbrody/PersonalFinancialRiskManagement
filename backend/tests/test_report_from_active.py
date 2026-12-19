@@ -1209,3 +1209,13 @@ def test_diversification_ratio_hand_pinned(
     corr = _report_data(test_client, mint_token)["correlation"]
     # Weights aren't exactly 50/50 (prices drift slightly), so allow ~1%.
     assert corr["diversification_ratio"] == pytest.approx(math.sqrt(2.0), rel=0.015)
+
+
+def test_a_loan_larger_than_the_account_is_not_calm_leverage():
+    from backend.app.api.v1.risk import _account_leverage
+
+    assert _account_leverage(gross_assets=25_000, margin_loan=0) == 1.0
+    assert _account_leverage(gross_assets=25_000, margin_loan=3_000) == pytest.approx(25 / 22)
+    assert _account_leverage(gross_assets=25_000, margin_loan=26_000) == 10.0  # was 1.0
+    assert _account_leverage(gross_assets=None, margin_loan=3_000) is None
+    assert _account_leverage(gross_assets=None, margin_loan=0) == 1.0

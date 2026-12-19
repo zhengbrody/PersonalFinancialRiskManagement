@@ -678,6 +678,16 @@ def account_value(context, *, option_results: list[dict] | None, prices: dict | 
     )
 
 
+def _account_leverage(*, gross_assets: float | None, margin_loan: float) -> float | None:
+    """``None`` while a loan stands against holdings that can't all be valued.
+    A loan as large as the account is the cap, never "no leverage"."""
+    if not margin_loan or margin_loan <= 0:
+        return 1.0
+    if gross_assets is None:
+        return None
+    return _leverage_factor(gross_assets=gross_assets, margin_loan=margin_loan)
+
+
 def account_net_equity(context) -> float | None:
     """A portfolio's net equity at current prices, or None unless every holding
     was priced: a partial total must not pass for the account's value."""
@@ -2210,9 +2220,9 @@ def compute_active_report(
 
         net_equity = _finite_float((account_metrics or {}).get("net_equity"))
         total_value = _finite_float((account_metrics or {}).get("total_value"))
-        leverage: float | None = None if value.gaps and margin_loan > 0 else 1.0
-        if margin_loan and margin_loan > 0 and net_equity and net_equity > 0:
-            leverage = min(10.0, (net_equity + margin_loan) / net_equity)
+        leverage = _account_leverage(
+            gross_assets=_finite_float(value.gross_assets), margin_loan=margin_loan
+        )
 
         # Net option delta-notional (light read; full Greeks live in the
         # options desk view). The overlay already merged equity MV + option
