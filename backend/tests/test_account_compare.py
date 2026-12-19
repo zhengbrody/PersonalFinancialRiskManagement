@@ -885,7 +885,7 @@ def test_review_splits_the_change_in_dollars_that_add_up(call, world, saved):
     assert result["status_detail"].endswith("was $2,000 and is now $1,880.")
     text = " ".join(result["stale_assumptions"])
     assert "You held 100 shares of AAA and now hold 80." in text
-    assert "The price of AAA is +10.0% since the plan." in text
+    assert "AAA is up 10.0% since the plan." in text
     assert "cash was $5,000 and is now $7,700" in text
 
 
@@ -921,7 +921,7 @@ def test_review_of_a_planned_purchase_reads_its_price_too(call, world):
         "unexplained_usd": 0,
     }
     assert "NEW is new in your holdings." in result["stale_assumptions"]
-    assert "The price of NEW is +10.0% since the plan." in result["stale_assumptions"]
+    assert "NEW is up 10.0% since the plan." in result["stale_assumptions"]
 
 
 def test_review_does_not_read_a_split_as_a_loss(call, world, saved):

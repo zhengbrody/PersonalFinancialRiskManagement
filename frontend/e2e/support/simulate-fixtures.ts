@@ -254,7 +254,7 @@ export function review(saved: ReturnType<typeof savedPlan>, over: Record<string,
     now_price_as_of: "2027-01-14",
     net_equity_change: { price_effect_usd: 1000, holdings_effect_usd: 0, cash_and_loan_effect_usd: 0, unexplained_usd: 0 },
     execution_evidence: "none",
-    stale_assumptions: ["The price of AAA is +10.0% since the plan."],
+    stale_assumptions: ["AAA is up 10.0% since the plan."],
     material_change: true,
     ...over,
   };

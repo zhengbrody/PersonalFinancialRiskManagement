@@ -195,7 +195,7 @@ describe("then and now", () => {
     expect(why).toHaveTextContent("Prices movedNot known"); // null, not $0
     expect(why).toHaveTextContent("You changed what you hold$0");
     expect(why).toHaveTextContent("Not explained+$1,000");
-    expect(text).toContain("The price of AAA is +10.0% since the plan.");
+    expect(text).toContain("AAA is up 10.0% since the plan.");
     expect(text).toContain("Holdings changes do not prove this plan was carried out.");
     expect(calls.find((c) => c.path.endsWith("/review"))).toEqual({
       path: `/api/v1/account/plans/${verified.id}/review`,

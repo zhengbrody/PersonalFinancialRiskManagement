@@ -587,7 +587,9 @@ def _stale(
         if ticker in closes:
             move = float(ratios[ticker] * closes[ticker] / then_closes[ticker] - 1)
             if abs(move) >= MATERIAL_MOVE:
-                notes.append(f"The price of {ticker} is {move:+.1%} since the plan.")
+                notes.append(
+                    f"{ticker} is {'up' if move > 0 else 'down'} {abs(move):.1%} since the plan."
+                )
     for label, then, current_value in (
         ("cash", signed.account.cash_balance, context.cash_balance),
         ("loan", signed.account.margin_loan, context.margin_loan),
