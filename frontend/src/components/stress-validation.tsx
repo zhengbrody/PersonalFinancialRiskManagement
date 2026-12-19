@@ -68,6 +68,9 @@ export function StressValidationPanel() {
 function Report({ r }: { r: StressValidation }) {
   const c = r.conditional;
   const seven = c.models.seven_factor;
+  const portfolios = new Set(
+    c.rows.filter((row) => row.selection === "rule_based").map((row) => row.portfolio),
+  ).size;
   const iv = c.interval;
   const pooled95 = r.rolling_var.pooled.find((p) => Math.abs(p.level - 0.95) < 1e-9);
   const pooled99 = r.rolling_var.pooled.find((p) => Math.abs(p.level - 0.99) < 1e-9);
@@ -80,8 +83,9 @@ function Report({ r }: { r: StressValidation }) {
           <CardTitle>How accurate is the stress model?</CardTitle>
           <CardDescription>
             An out-of-sample test. Before each past crisis the model was fitted only on data available at
-            the time, then asked what {c.models.seven_factor.n} fund portfolios would lose given the market
-            moves that followed. The answers are compared with what those portfolios actually did.
+            the time, then asked what each of {portfolios} fund portfolios would lose given the market
+            moves that followed: {seven.n} tests over {c.by_episode.length} crises. The answers are
+            compared with what those portfolios actually did.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

@@ -125,6 +125,14 @@ describe("StressValidationPanel", () => {
     expect(screen.getByTestId("validation-provenance")).toHaveTextContent("MISMATCH");
   });
 
+  it("counts portfolios, not portfolio and crisis pairs", async () => {
+    serve(validation);
+    renderWithQuery(<StressValidationPanel />);
+    const card = await screen.findByTestId("stress-validation");
+    expect(card).toHaveTextContent("each of 8 fund portfolios would lose");
+    expect(card).toHaveTextContent("56 tests over 7 crises");
+  });
+
   it("keeps the hindsight-picked basket out unless asked", async () => {
     serve(validation);
     const user = userEvent.setup();
