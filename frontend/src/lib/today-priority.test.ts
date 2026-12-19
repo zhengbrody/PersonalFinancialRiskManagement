@@ -6,7 +6,7 @@ import {
 const base: TodayInputs = {
   dataStale: false,
   dueReviewCount: 0,
-  hasMaterialInsight: false,
+  highRisk: false,
   scoreDropped: false,
   hasRiskFit: true,
   hasScore: true,
@@ -29,12 +29,12 @@ describe("computePrimaryAction — fixed priority order", () => {
     };
     expect(computePrimaryAction({ ...fresh, dataStale: true })?.kind).toBe("fix_data");
     expect(computePrimaryAction({ ...fresh, dueReviewCount: 1 })?.kind).toBe("review_plan");
-    expect(computePrimaryAction({ ...fresh, hasMaterialInsight: true })?.kind).toBe("investigate_insight");
+    expect(computePrimaryAction({ ...fresh, highRisk: "AAA is 50.0% of your invested money." })?.kind).toBe("investigate_insight");
     expect(computePrimaryAction({ ...fresh, scoreDropped: true })?.kind).toBe("explain_change");
   });
   it("concludes nothing from an answer that has not loaded", () => {
     for (const unknown of [
-      { dataStale: null }, { dueReviewCount: null }, { hasMaterialInsight: null }, { scoreDropped: null },
+      { dataStale: null }, { dueReviewCount: null }, { highRisk: null }, { scoreDropped: null },
       { hasScore: null }, { hasRiskFit: null }, { hasDriverView: null }, { hasStressTest: null }, { hasPlan: null },
     ]) {
       expect(computePrimaryAction({ ...base, ...unknown })).toBeNull();
@@ -42,7 +42,7 @@ describe("computePrimaryAction — fixed priority order", () => {
   });
   it("still shows a known high risk while another answer is missing", () => {
     expect(
-      computePrimaryAction({ ...base, dueReviewCount: null, hasMaterialInsight: true })?.kind,
+      computePrimaryAction({ ...base, dueReviewCount: null, highRisk: "AAA is 50.0% of your invested money." })?.kind,
     ).toBe("investigate_insight");
   });
   it("a missing later step does not hold back an earlier one", () => {
@@ -63,12 +63,12 @@ describe("computePrimaryAction — fixed priority order", () => {
   });
   it("due review outranks a material insight", () => {
     expect(
-      computePrimaryAction({ ...base, dueReviewCount: 2, hasMaterialInsight: true })?.kind,
+      computePrimaryAction({ ...base, dueReviewCount: 2, highRisk: "AAA is 50.0% of your invested money." })?.kind,
     ).toBe("review_plan");
   });
   it("material insight outranks a score drop", () => {
     expect(
-      computePrimaryAction({ ...base, hasMaterialInsight: true, scoreDropped: true })?.kind,
+      computePrimaryAction({ ...base, highRisk: "AAA is 50.0% of your invested money.", scoreDropped: true })?.kind,
     ).toBe("investigate_insight");
   });
   it("score drop outranks the first-stress-test nudge", () => {
@@ -89,7 +89,7 @@ describe("computePrimaryAction — fixed priority order", () => {
 
 describe("computeSecondary", () => {
   it("lists the other known problems, at most two, never the primary again", () => {
-    const i = { ...base, dataStale: true, dueReviewCount: 1, hasMaterialInsight: true, scoreDropped: true };
+    const i = { ...base, dataStale: true, dueReviewCount: 1, highRisk: "AAA is 50.0% of your invested money.", scoreDropped: true };
     expect(computeSecondary(i, "fix_data").map((a) => a.kind)).toEqual(["review_plan", "investigate_insight"]);
   });
   it("has no filler when nothing else is wrong", () => {

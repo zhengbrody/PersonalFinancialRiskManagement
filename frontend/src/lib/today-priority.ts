@@ -14,8 +14,8 @@ export type TodayInputs = {
   dataStale: Known;
   /** Risk plans past their review_at (not resolved/archived). */
   dueReviewCount: number | null;
-  /** A high-severity portfolio alert. */
-  hasMaterialInsight: Known;
+  /** What the first high-severity alert says, or false when there is none. */
+  highRisk: string | false | null;
   /** Health score dropped meaningfully since the last snapshot. */
   scoreDropped: Known;
   /** An explicitly confirmed Risk Fit profile exists. */
@@ -68,11 +68,11 @@ function urgentActions(i: TodayInputs): TodayAction[] {
       href: "/analyze?view=plan",
     });
   }
-  if (i.hasMaterialInsight) {
+  if (i.highRisk) {
     out.push({
       kind: "investigate_insight",
       title: "A high risk to look at",
-      description: "Something in your portfolio stands out.",
+      description: i.highRisk,
       href: "/analyze?view=drivers",
     });
   }
@@ -114,7 +114,7 @@ export function computePrimaryAction(i: TodayInputs): TodayAction | null {
   if (
     i.dataStale === null ||
     i.dueReviewCount === null ||
-    i.hasMaterialInsight === null ||
+    i.highRisk === null ||
     i.scoreDropped === null
   ) {
     return null;

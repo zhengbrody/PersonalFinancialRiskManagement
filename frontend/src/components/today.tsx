@@ -120,7 +120,7 @@ function AccountToday({ portfolioId }: { portfolioId: string }) {
             (s.data_confidence as { stale?: boolean } | undefined)?.stale === true,
         ),
     dueReviewCount: answer(savedPlans, (p) => p.filter(planDue).length),
-    hasMaterialInsight: answer(alerts, (a) => a.some((i) => i.severity === "high")),
+    highRisk: answer(alerts, (a) => a.find((i) => i.severity === "high")?.what_changed ?? false),
     scoreDropped: answer(
       changes.data,
       (c) =>
@@ -222,6 +222,7 @@ function AccountToday({ portfolioId }: { portfolioId: string }) {
         <AccountFacts
           overview={overview.data}
           score={score}
+          partial={partial}
           changes={primary?.kind === "explain_change" ? undefined : changes.data}
           riskFitSet={inputs.hasRiskFit}
         />
@@ -257,11 +258,13 @@ function AccountToday({ portfolioId }: { portfolioId: string }) {
 function AccountFacts({
   overview,
   score,
+  partial,
   changes,
   riskFitSet,
 }: {
   overview: ReturnType<typeof useAccountOverview>["data"];
   score: ReturnType<typeof useActiveScore>;
+  partial: boolean;
   changes: ScoreChangeReport | undefined;
   riskFitSet: boolean | null;
 }) {
@@ -303,11 +306,16 @@ function AccountFacts({
                       {Math.round(score.data.overall_score)}
                     </span>
                     <span className="text-muted-foreground"> of 1,000</span>
+                    {partial && (
+                      <span className="block text-[0.8125rem] font-normal text-muted-foreground">
+                        known part only
+                      </span>
+                    )}
                   </>
                 )
               }
             />
-            {!weak && <ScoreMove report={changes} />}
+            {!weak && !partial && <ScoreMove report={changes} />}
           </div>
         )}
         <Fact

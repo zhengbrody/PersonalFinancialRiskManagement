@@ -160,9 +160,14 @@ describe("Today: what to look at next", () => {
 
   it("a high risk shows even while the plans are missing", () => {
     q.plans = failed();
-    q.insights = loaded({ portfolio_available: true, insights: [{ severity: "high" }] });
+    q.insights = loaded({ portfolio_available: true, insights: [
+      { severity: "watch", what_changed: "Minor." },
+      { severity: "high", what_changed: "AAA is 50.0% of your invested money." },
+    ] });
     render(<Today />);
     expect(next()).toHaveTextContent("A high risk to look at");
+    expect(next()).toHaveTextContent("AAA is 50.0% of your invested money.");
+    expect(next()).not.toHaveTextContent("Minor.");
   });
 
   it("a score drop is shown once, not repeated beside the score", () => {
@@ -215,7 +220,8 @@ describe("Today: an account that is not complete", () => {
     expect(screen.getByRole("link", { name: "Fix in Holdings" })).toHaveAttribute(
       "href", "/portfolios/pf1/edit",
     );
-    expect(screen.getByText("known part only")).toBeInTheDocument();
+    expect(screen.getAllByText("known part only")).toHaveLength(2); // the fall and the score
+    expect(screen.getByRole("link", { name: /Health Score/ })).toHaveTextContent("known part only");
     expect(screen.queryByText(/of net equity/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Test a change" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/most you could accept losing/)).not.toBeInTheDocument();

@@ -141,6 +141,8 @@ def test_concentration_below_limit_silent_above_fires(wired):
     assert len(conc) == 1 and conc[0].severity == "high"
     assert "42.0%" in conc[0].what_changed
     assert conc[0].id == "concentration:NVDA"  # stable episode id
+    assert conc[0].what_changed.startswith("NVDA is ")
+    assert "of your invested money" in conc[0].what_changed  # the holdings page counts cash too
 
 
 def test_leverage_gate_and_stable_id(wired):
