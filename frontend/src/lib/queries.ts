@@ -20,6 +20,7 @@ import { taskStateEnvelopeSchema } from "./copilot-task-state";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "@/lib/zod";
 import { apiFetch } from "./api";
+import { activePortfolio } from "@/lib/active-portfolio";
 import { useAuth } from "./auth-context";
 import {
   concentrationSchema,
@@ -1534,9 +1535,13 @@ export function useScoreActivePortfolio() {
  */
 export function useActiveScore() {
   const { accessToken, user } = useAuth();
+  const books = useMyPortfolios();
+  const portfolioId = activePortfolio(books.data?.portfolios)?.id ?? null;
   return useQuery<ScoreResponse>({
-    queryKey: ["risk", "score_active", user?.id ?? null],
-    enabled: Boolean(accessToken),
+    // The portfolio is part of the key, so one book's score is never read as
+    // another's. If the list cannot be read the score still loads, unkeyed.
+    queryKey: ["risk", "score_active", user?.id ?? null, portfolioId],
+    enabled: Boolean(accessToken) && (portfolioId !== null || books.isError),
     queryFn: () =>
       apiFetch<ScoreResponse>("/api/v1/risk/score_from_active", {
         method: "POST",
