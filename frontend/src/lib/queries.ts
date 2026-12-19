@@ -31,7 +31,6 @@ import {
   sourceProvenanceSchema,
   type Concentration,
   type DataConfidence,
-  type ScoreFromActiveRequest,
   type ScoreResponse,
 } from "./schemas";
 
@@ -1514,27 +1513,6 @@ export function useCopilotInsights() {
       apiFetch<CopilotInsights>("/api/v1/copilot/insights", {
         authToken: accessToken ?? undefined,
         schema: copilotInsightsSchema,
-      }),
-  });
-}
-
-/**
- * Score the user's active portfolio using real market data.
- *
- * Mutation rather than query because it's an explicit user action
- * (a button click) and we want each click to fire — not be cached
- * by a query key. Each click pulls fresh data through the backend's
- * 24h-cached market_data layer.
- */
-export function useScoreActivePortfolio() {
-  const { accessToken } = useAuth();
-  return useMutation<ScoreResponse, Error, ScoreFromActiveRequest | void>({
-    mutationFn: (body) =>
-      apiFetch<ScoreResponse>("/api/v1/risk/score_from_active", {
-        method: "POST",
-        body: body ?? {},
-        authToken: accessToken ?? undefined,
-        schema: scoreResponseSchema,
       }),
   });
 }

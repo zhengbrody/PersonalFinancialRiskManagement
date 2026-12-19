@@ -31,8 +31,9 @@ async function login(page: Page): Promise<void> {
   await page.locator('input[type="email"]').fill(EMAIL);
   await page.locator('input[type="password"]').fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  // Today's greeting subline renders only for a live Supabase session.
-  await expect(page.getByText("Here's what to look at today.")).toBeVisible({
+  // Today's heading renders only for a live Supabase session, with or without
+  // holdings. It is for screen readers, so check that it is there, not drawn.
+  await expect(page.getByRole("heading", { level: 1, name: "Today", exact: true })).toBeAttached({
     timeout: 30_000,
   });
 }
