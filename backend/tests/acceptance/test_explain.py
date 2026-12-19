@@ -44,8 +44,27 @@ def model(world, monkeypatch):
     return Model
 
 
+# A calm account with complete data, so a finding can only come from the figure a
+# test changes. Without this block the answer is "unknown", not "no risk".
+CALM = {"annual_volatility": 0.10, "max_drawdown": 0.0}
+COMPLETE = {
+    "label": "high",
+    "confidence": 1.0,
+    "overall_coverage": 1.0,
+    "critical_coverage": 1.0,
+    "conviction_cap": "high",
+    "directional_allowed": True,
+}
+
+
 def explain(world, metrics=None, **over):
-    body = {"source": "score", "overall_score": 700, "metrics": metrics or {}, **over}
+    body = {
+        "source": "score",
+        "overall_score": 700,
+        "metrics": {**CALM, **(metrics or {})},
+        "data_confidence": COMPLETE,
+        **over,
+    }
     return data(world.call("POST", "/risk/explain", json=body))
 
 
@@ -86,6 +105,7 @@ def test_the_same_risk_reads_the_same_from_either_source(world):
 )
 def test_where_a_finding_starts(world, source, sign, metric, size, found):
     out = explain(world, {metric: sign * size}, source=source)
+    assert out["directional_allowed"] is True
     assert bool(out["suggested_actions"]) is found
 
 
@@ -128,7 +148,15 @@ def test_missing_key_data_is_said_first(world):
     }
     out = explain(world, {"max_drawdown": 0.45}, data_confidence=thin)
     assert out["directional_allowed"] is False
-    assert "30%" in out["caveats"][0]
+    assert "missing" in out["caveats"][0]
+    assert "not enough data" in out["headline"]
+
+
+def test_a_page_that_does_not_describe_its_data_gets_no_ranking(world):
+    out = explain(world, {"max_drawdown": 0.45}, data_confidence=None)
+    assert out["directional_allowed"] is False
+    assert out["confidence_label"] == "unknown"
+    assert "not enough data" in out["headline"]
 
 
 # ── the model's words ──────────────────────────────────────────────
@@ -165,7 +193,13 @@ ASK = {"use_ai": True, "ai": True, "include_ai": True, "use_llm": True}
 
 def explain_asking(world, metrics):
     """Ask for the model in every way it might be named, if there is one."""
-    body = {"source": "score", "overall_score": 700, "metrics": metrics, **ASK}
+    body = {
+        "source": "score",
+        "overall_score": 700,
+        "metrics": {**CALM, **metrics},
+        "data_confidence": COMPLETE,
+        **ASK,
+    }
     response = world.call("POST", "/risk/explain", json=body)
     return explain(world, metrics) if response.status_code == 422 else data(response)
 
