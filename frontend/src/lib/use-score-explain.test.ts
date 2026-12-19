@@ -28,16 +28,11 @@ describe("useScoreExplain", () => {
     expect(explain.mock.lastCall![0].snapshot_delta).toMatchObject({ prev_overall_score: 640 });
   });
 
-  it("asks once: not before the previous score is known", () => {
+  it("does not wait for the previous score", () => {
     last.isLoading = true;
     renderHook(() => useScoreExplain(SCORE));
-    expect(explain).toHaveBeenLastCalledWith(null);
-  });
-
-  it("counts waiting for the previous score as loading, but not waiting for nothing", () => {
-    last.isLoading = true;
-    expect(renderHook(() => useScoreExplain(SCORE)).result.current.isLoading).toBe(true);
-    expect(renderHook(() => useScoreExplain(undefined)).result.current.isLoading).toBe(false);
+    expect(explain.mock.lastCall![0]).toMatchObject({ source: "score", overall_score: 600 });
+    expect(explain.mock.lastCall![0]).not.toHaveProperty("snapshot_delta");
   });
 
   it("does not ask without a score", () => {

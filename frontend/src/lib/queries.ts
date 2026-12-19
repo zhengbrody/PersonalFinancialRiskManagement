@@ -29,6 +29,7 @@ import {
   scoreResponseSchema,
   sourceProvenanceSchema,
   type Concentration,
+  type DataConfidence,
   type ScoreFromActiveRequest,
   type ScoreResponse,
 } from "./schemas";
@@ -1189,7 +1190,7 @@ export const optionAnalyzeResponseSchema = z.looseObject({
 });
 export type OptionAnalyzeResponse = z.infer<typeof optionAnalyzeResponseSchema>;
 
-// Options AI-explain: deterministic skeleton → optional LLM rephrase.
+// Option risk in plain words, calculated and written by the server.
 export const optionExplainSchema = z.looseObject({
   severity: z.string(), // low | moderate | elevated | high
   headline: z.string(),
@@ -1292,21 +1293,33 @@ export function useOptionAnalytics(contracts: OptionContract[]) {
   });
 }
 
+/** The portfolio an explanation belongs to, from the list every page already
+ * holds. `ready` is false only while that list is loading for the first time. */
+function useExplainedPortfolio(): { portfolioId: string | null; ready: boolean } {
+  const me = useMyPortfolios();
+  const rows = me.data?.portfolios ?? [];
+  return {
+    portfolioId: (rows.find((p) => p.is_default) ?? rows[0])?.id ?? null,
+    ready: !me.isLoading,
+  };
+}
+
 /**
- * Plain-language explanation of the option book's risk. Deterministic skeleton
- * the LLM may only rephrase (severity/actions locked). Keyed on the exposure so
- * identical exposure is cached; FREE (no credit). Disabled until exposure loads.
+ * The option risk in plain words. Runs by itself, so it never asks the server
+ * to use a model: the answer is calculated text.
  */
 export function useOptionExplain(exposure: OptionExposure | undefined) {
   const { accessToken } = useAuth();
+  const { portfolioId, ready } = useExplainedPortfolio();
   return useQuery<OptionExplain, Error>({
-    queryKey: ["options-explain", exposure],
-    enabled: Boolean(accessToken) && Boolean(exposure) && (exposure?.contracts ?? 0) > 0,
+    queryKey: ["options-explain", portfolioId, exposure],
+    enabled:
+      Boolean(accessToken) && ready && Boolean(exposure) && (exposure?.contracts ?? 0) > 0,
     staleTime: 5 * 60_000,
     queryFn: () =>
       apiFetch<OptionExplain>("/api/v1/options/explain", {
         method: "POST",
-        body: { exposure },
+        body: { exposure, portfolio_id: portfolioId },
         authToken: accessToken ?? undefined,
         schema: optionExplainSchema,
       }),
@@ -2370,13 +2383,9 @@ export function useLastSnapshot() {
   });
 }
 
-// ── AI risk diagnosis (structured, deterministic-first) ─────────────
-// The page passes back the numbers it ALREADY fetched (score / report); the
-// backend turns them into a plain-English diagnosis. severity + primary_driver
-// are computed deterministically server-side and never invented by the LLM;
-// the whole thing degrades to a deterministic template if the LLM is
-// unavailable. Free (not credit-gated). Cached per-input so tab switches and
-// re-views don't re-call.
+// ── risk diagnosis ──────────────────────────────────────────────────
+// The page passes back the numbers it already fetched (score / report) and the
+// server answers in plain words. Every word and number is calculated there.
 
 export type ExplainDimensionInput = {
   name: string;
@@ -2384,6 +2393,9 @@ export type ExplainDimensionInput = {
   status?: string;
 };
 
+/** Signs depend on `source`: "score" sends 1-day VaR/CVaR as a loss size
+ * (0.05), "risk" as a signed return (-0.05). `stress_loss` is always a signed
+ * return. `portfolio_id` is filled in by the hook. */
 export type RiskExplainInput = {
   source: "score" | "risk";
   overall_score?: number | null;
@@ -2395,10 +2407,14 @@ export type RiskExplainInput = {
     max_drawdown?: number | null;
     var_95_daily?: number | null;
     cvar_95_daily?: number | null;
+    /** Days covered by the two figures above. The server ignores anything but 1. */
+    var_horizon_days?: 1;
     beta_to_benchmark?: number | null;
     total_value?: number | null;
     cash_weight?: number | null;
   };
+  /** How complete and recent the numbers are. Null: unknown, never "fine". */
+  data_confidence?: DataConfidence | null;
   top_component_var?: { ticker: string; pct: number }[];
   factor_betas?: Record<string, number>;
   stress_loss?: number | null;
@@ -2431,27 +2447,33 @@ export const riskExplainSchema = z.looseObject({
   ai_generated: z.boolean(),
   confidence_label: z.string().nullish(),
   directional_allowed: z.boolean().nullish(),
+  data_gaps: z.array(z.string()).nullish(),
+  price_date: z.string().nullish(),
 });
 export type RiskExplain = z.infer<typeof riskExplainSchema>;
 export type Severity = RiskExplain["severity"];
 
 /**
- * AI risk diagnosis over already-computed numbers. A query (not a mutation) so
- * it's cached + deduped per-input: switching tabs or revisiting the page reuses
- * the result instead of re-calling. `enabled` only once `input` is built, so
- * the deterministic metrics paint first and this fills in second.
+ * Risk diagnosis over numbers the page already holds. Runs by itself, so it
+ * never asks the server to use a model: the answer is calculated text.
  */
 export function useRiskExplain(input: RiskExplainInput | null) {
   const { accessToken, user } = useAuth();
+  const { portfolioId, ready } = useExplainedPortfolio();
+  const { snapshot_delta: previous, ...numbers } = input ?? {};
+  const about = input ? JSON.stringify({ ...numbers, portfolio_id: portfolioId }) : null;
   return useQuery<RiskExplain>({
     // Not under ["risk"]: the key holds the whole input, so the answer cannot
-    // go stale, and every "risk" refresh would otherwise pay for it again.
-    queryKey: ["risk-explain", user?.id ?? null, input ? JSON.stringify(input) : null],
-    enabled: Boolean(accessToken && input),
+    // go stale when the score refreshes.
+    queryKey: ["risk-explain", user?.id ?? null, about, previous ?? null],
+    enabled: Boolean(accessToken && input) && ready,
+    // When only the earlier snapshot arrives late, keep the text on screen. Any
+    // other change is about different numbers and must not reuse it.
+    placeholderData: (shown, query) => (query?.queryKey[2] === about ? shown : undefined),
     queryFn: () =>
       apiFetch<RiskExplain>("/api/v1/risk/explain", {
         method: "POST",
-        body: input!,
+        body: { ...input!, portfolio_id: portfolioId },
         authToken: accessToken!,
         schema: riskExplainSchema,
       }),

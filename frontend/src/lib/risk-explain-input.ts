@@ -1,19 +1,30 @@
 /**
- * Build the compact `RiskExplainInput` from numbers the page ALREADY fetched.
- *
- * This is pure mapping — no computation, no new metrics. It exists so the AI
- * diagnosis literally cannot see anything beyond what the deterministic
- * endpoints already returned, and so the score page and the risk page produce a
- * consistent input shape.
+ * Build the `RiskExplainInput` from numbers the page already fetched. Pure
+ * mapping, no new metrics. Both builders also send the confidence block they
+ * were given (price date, coverage, gaps), so the server can say what is
+ * missing instead of guessing.
  */
 
 import type { RiskExplainInput } from "@/lib/queries";
 import type { RiskReport, LastSnapshot } from "@/lib/queries";
-import type { ScoreResponse } from "@/lib/schemas";
+import type { DataConfidence, ScoreResponse } from "@/lib/schemas";
 import { portfolioBeta } from "@/lib/portfolio-beta";
 
 const _TOP_VAR = 6; // how many VaR contributors to ship
 const _ILLIQUID_DAYS = 3; // surface holdings slower than this to exit
+
+/** `fetched_at` changes on every load and says nothing about the numbers. */
+function confidenceInput(dc: DataConfidence | null | undefined): DataConfidence | null {
+  return dc ? { ...dc, fetched_at: undefined } : null;
+}
+
+/** A 1-day loss size from the report as the signed return the server expects
+ * from this source. The report also holds 21-day figures: never those. */
+function oneDayReturn(
+  figure: { pct?: number | null; horizon?: string | null } | null | undefined,
+): number | null {
+  return figure?.horizon === "1d" && figure.pct != null ? -Math.max(0, figure.pct) : null;
+}
 
 /** Health Score page / dashboard → explain input. */
 export function explainInputFromScore(
@@ -37,10 +48,12 @@ export function explainInputFromScore(
       max_drawdown: m.max_drawdown,
       var_95_daily: m.var_95_daily,
       cvar_95_daily: m.cvar_95_daily,
+      var_horizon_days: 1,
       beta_to_benchmark: m.beta_to_benchmark,
       total_value: m.total_value,
       cash_weight: m.cash_weight,
     },
+    data_confidence: confidenceInput(score.data_confidence),
   };
   if (snapshot && snapshot.overall_score != null) {
     input.snapshot_delta = {
@@ -62,11 +75,11 @@ export function explainInputFromReport(report: RiskReport): RiskExplainInput {
       annual_volatility: report.annual_volatility,
       sharpe_ratio: report.sharpe_ratio,
       max_drawdown: report.max_drawdown,
-      // report.var_95/cvar_95 are 21-DAY Monte-Carlo figures — feeding them
-      // into the *_daily fields made the AI diagnosis narrate a month-scale
-      // number as "Daily VaR". Omit rather than mislabel (fields optional).
-      var_95_daily: null,
-      cvar_95_daily: null,
+      // report.var_95 / cvar_95 are 21-day figures. Only the 1-day ones in the
+      // losses block may fill the daily fields.
+      var_95_daily: oneDayReturn(report.losses?.var_1d_95),
+      cvar_95_daily: oneDayReturn(report.losses?.cvar_1d_95),
+      var_horizon_days: 1,
       // Portfolio beta = the SPY factor-regression row; report.betas is the
       // PER-HOLDING beta map, whose "first entry" is an arbitrary holding.
       beta_to_benchmark: portfolioBeta(report),
@@ -85,5 +98,6 @@ export function explainInputFromReport(report: RiskReport): RiskExplainInput {
     liquidity_outliers: report.liquidity
       .filter((l) => l.days_to_liquidate != null && l.days_to_liquidate >= _ILLIQUID_DAYS)
       .map((l) => ({ ticker: l.ticker, days_to_liquidate: l.days_to_liquidate })),
+    data_confidence: confidenceInput(report.data_confidence),
   };
 }
