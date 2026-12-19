@@ -79,3 +79,10 @@ def test_a_day_the_whole_frame_lacks_is_not_bridged():
     frame = pd.DataFrame({"AAA": [100.0, 101.0, 50.0]}, index=days)
     (row,) = risk._component_return_rows(frame, {"AAA": 1.0})
     assert row.contribution == pytest.approx(0.01 * 252)
+
+
+def test_the_var_check_names_the_holdings_it_does_not_cover(halted, monkeypatch):
+    holdings = {"CRASH": {"shares": 1}, "GONE": {"shares": 5}, "C1": {"asset_type": "option"}}
+    monkeypatch.setattr(var_backtest, "_resolve_active_holdings", lambda user: holdings)
+    monkeypatch.setattr(market_data, "get_price_history", lambda tickers, **kw: halted[["CRASH"]])
+    assert var_backtest.run_var_backtest(user=None)["left_out"] == ["C1", "GONE"]
