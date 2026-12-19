@@ -84,6 +84,17 @@ describe("if all your stocks fell", () => {
     );
   });
 
+  it("says over or under in words when amounts are hidden", () => {
+    sessionStorage.setItem("mm:account:hide-amounts", "true");
+    sessionStorage.setItem("mm:account:scenario:pf1", JSON.stringify({ shockPct: -0.1, limitUsd: 1800 }));
+    const { unmount } = render(<ScenarioCheck portfolioId="pf1" />);
+    expect(screen.getByTestId("limit-status").textContent).toBe("Over your limit");
+    unmount();
+    sessionStorage.setItem("mm:account:scenario:pf1", JSON.stringify({ shockPct: -0.1, limitUsd: 2500 }));
+    render(<ScenarioCheck portfolioId="pf1" />);
+    expect(screen.getByTestId("limit-status").textContent).toBe("Under your limit");
+  });
+
   it("gives no verdict and suggests no number until the user sets a limit", () => {
     render(<ScenarioCheck portfolioId="pf1" />);
     expect(limitInput()).toHaveValue("");
@@ -162,6 +173,7 @@ describe("hidden amounts", () => {
     const text = container.innerHTML.replaceAll("$100.00", "");
     expect(text).not.toMatch(/\$\s?\d/);
     expect(text).not.toMatch(/25,000|2,000|10,000/);
+    expect(text).not.toMatch(/\d at /); // how many shares
     expect(screen.getByRole("slider")).toHaveAttribute("aria-valuetext", "Dec 17, amount hidden");
     expect(screen.getByRole("button", { name: "Hide amounts" })).toHaveAttribute("aria-pressed", "true");
   });

@@ -218,7 +218,7 @@ function PortfolioItem({ portfolio, active }: { portfolio: PortfolioRow; active:
                 ▾
               </span>
             </summary>
-            <div className="flex flex-wrap">
+            <div className="flex flex-wrap items-center">
               <ItemLink
                 href={`/portfolios/${portfolio.id}/risk`}
                 label={`Risk report for ${portfolio.name}`}
@@ -230,6 +230,7 @@ function PortfolioItem({ portfolio, active }: { portfolio: PortfolioRow; active:
                   key={format}
                   type="button"
                   variant="ghost"
+                  className="px-3"
                   onClick={() => exportPortfolio(portfolio, format)}
                   aria-label={`Export ${portfolio.name} as ${format.toUpperCase()}`}
                 >
@@ -239,7 +240,7 @@ function PortfolioItem({ portfolio, active }: { portfolio: PortfolioRow; active:
               <Button
                 type="button"
                 variant="ghost"
-                className="text-destructive"
+                className="px-3 text-destructive"
                 onClick={() => setConfirming(true)}
                 aria-label={`Delete ${portfolio.name}`}
               >

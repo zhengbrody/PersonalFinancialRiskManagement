@@ -152,11 +152,16 @@ function LimitStatus({ remaining, limitUsd }: { remaining: number; limitUsd: num
   const gap = Math.abs(remaining);
   const at = gap < 0.005;
   const over = !at && remaining < 0;
-  const amount = hidden ? "" : `${usd(gap, { cents: gap < 1 })} `;
+  const amount = usd(gap, { cents: gap < 1 });
+  const words = at
+    ? "Exactly at"
+    : hidden
+      ? over ? "Over" : "Under"
+      : `${amount} ${over ? "over" : "left under"}`;
   return (
     <p role="status" data-testid="limit-status" className="mt-2 text-[0.9375rem]">
       <span className={cn("font-medium", over && "text-destructive")}>
-        {at ? "Exactly at" : over ? `${amount}over` : `${amount}left under`} your limit
+        {words} your limit
       </span>
       {!hidden && <span className="text-muted-foreground"> of {usd(limitUsd)}</span>}
     </p>

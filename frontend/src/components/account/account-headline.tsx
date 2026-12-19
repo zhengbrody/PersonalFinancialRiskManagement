@@ -86,7 +86,8 @@ export function AccountHeadline({
             <p className="mt-1 text-sm text-muted-foreground">
               {v.valued_count} of {v.holdings_count} holdings have a price, so this is not your net
               equity. It includes your cash
-              {v.margin_loan > 0 ? " and does not take off your loan" : ""}. {priceTime(v)}
+              {v.margin_loan > 0 ? " and does not take off your loan" : ""}.{" "}
+              <span className="inline-block">{priceTime(v)}</span>
             </p>
           )}
           <Gaps overview={overview} onRecheck={onRecheck} rechecking={rechecking} />
