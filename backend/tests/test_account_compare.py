@@ -156,6 +156,7 @@ class World:
         self.preference = 3
         self.prices = closes(NOW.date(), LAST)
         self.sources = {}
+        self.basis = {}
         self.context = self.book()
         self.active = []  # contexts returned one by one before ``context``
         self.fetches = []
@@ -185,6 +186,7 @@ def world(monkeypatch):
         w.fetches.append((sorted(symbols), days))
         if provenance is not None:
             provenance["by_ticker"] = w.sources or {s: "massive" for s in symbols}
+            provenance["basis"] = {s: w.basis.get(s, "split_adjusted_price") for s in symbols}
         return w.prices[[s for s in symbols if s in w.prices]]
 
     monkeypatch.setattr(active_portfolio, "get_active_portfolio_context", context)
@@ -560,9 +562,20 @@ def test_all_prices_are_from_the_same_day(call, world):
     assert any("newer price" in note for note in data["limitations"])
 
 
-def test_mixed_providers_are_labelled(call, world):
+def test_the_price_basis_is_the_one_used_not_a_guess_from_the_provider(call, world):
+    """Two providers can serve the same kind of price, and then it is not mixed."""
     world.sources = {"AAA": "massive", "BBB": "yfinance", "CCC": "massive"}
-    assert call("POST", COMPARE, request(KEEP))["snapshot"]["price_basis"] == "mixed"
+    data = call("POST", COMPARE, request(KEEP))
+    assert data["snapshot"]["price_basis"] == "split_adjusted_price"
+    assert any("dividends are left out" in note for note in data["limitations"])
+    world.basis = dict.fromkeys(("AAA", "BBB", "CCC"), "adjusted_close")
+    data = call("POST", COMPARE, request(KEEP))
+    assert data["snapshot"]["price_basis"] == "adjusted_close"
+    assert not any("dividend" in note for note in data["limitations"])
+    world.basis = {"BBB": "adjusted_close"}
+    data = call("POST", COMPARE, request(KEEP))
+    assert data["snapshot"]["price_basis"] == "mixed"
+    assert any("mixed sources" in note for note in data["limitations"])
 
 
 def test_wrong_portfolio_and_a_switch_midway_are_conflicts(call, world):

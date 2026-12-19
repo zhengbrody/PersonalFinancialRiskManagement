@@ -73,11 +73,12 @@ def test_never_fell_not_recovered_and_unknown_are_three_answers(replay):
     assert never["recovery_days"] in (0, None)
     assert not_yet["recovery_days"] is None
     assert recovery(never) != recovery(not_yet)
-    # Prices stop after the episode: nobody knows whether it came back.
-    short, _ = replay([100, 80, 85], days=DAYS[:3])
-    if short is not None:
-        assert short["recovery_days"] is None
-        assert recovery(short) != recovery(not_yet)
+    # Prices stop after the episode and start again today, below the first one:
+    # nobody knows whether it came back in between.
+    gap, _ = replay([100, 80, 85, *[None] * (len(DAYS) - 5), 90, 90])
+    if gap is not None:
+        assert gap["recovery_days"] is None
+        assert recovery(gap) != recovery(not_yet)
 
 
 def test_missing_day_does_not_shorten_the_recovery(replay):

@@ -387,6 +387,7 @@ def test_account_plan_receipt_saves_once_through_the_real_function(database, boo
         context=ActivePortfolioContext(BOOK, {"SPY": {"shares": 10}}, 0, 0, 0),
         prices=prices,
         sources={},
+        basis={},
         captured_at=now,
         risk_preference=3,
     )

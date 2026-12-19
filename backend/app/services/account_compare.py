@@ -70,6 +70,8 @@ class Capture:
     # Cleaned closes: one column per ticker, NaN where there is no price.
     prices: pd.DataFrame
     sources: dict[str, str]
+    # How each ticker's past prices were adjusted, as the price layer reports it.
+    basis: dict[str, str]
     captured_at: datetime
     risk_preference: int
 
@@ -436,13 +438,14 @@ def _side(
 # ── the comparison ─────────────────────────────────────────────────
 
 
-def _price_basis(sources: dict[str, str], symbols: list[str]):
-    """How past prices were adjusted. Massive adjusts for splits only; the
-    fallback also adjusts for dividends."""
-    used = {sources.get(s) for s in symbols}
-    if used == {"massive"}:
-        return "split_adjusted_price"
-    return "adjusted_close" if used == {"yfinance"} else "mixed"
+def _price_basis(basis: dict[str, str], symbols: list[str]):
+    """How past prices were adjusted: for splits only, or for dividends too. One
+    unnamed or different ticker makes it "mixed", never a guess."""
+    used = {basis.get(s) for s in symbols}
+    for one in ("split_adjusted_price", "adjusted_close"):
+        if used == {one}:
+            return one
+    return "mixed"
 
 
 def _digest(capture: Capture, shock_pct: float, limit: float | None, plan_preference: int) -> str:
@@ -450,6 +453,7 @@ def _digest(capture: Capture, shock_pct: float, limit: float | None, plan_prefer
         "account": copilot_compare.account_payload(capture.context),
         "prices": capture.prices.to_json(date_format="iso", double_precision=15),
         "sources": capture.sources,
+        "basis": capture.basis,
         "version": METHODOLOGY_VERSION,
         "shock_pct": shock_pct,
         "loss_limit_usd": limit,
@@ -521,6 +525,7 @@ def compare(
         for side in sides:
             side.historical = None
     symbols = list(capture.prices.columns)
+    basis = _price_basis(capture.basis, symbols)
     return AccountComparison(
         portfolio_id=context.portfolio_id,
         snapshot=CompareSnapshot(
@@ -531,7 +536,7 @@ def compare(
             history_start=window.history_start,
             observations=len(window.returns) if has_history and window.returns is not None else 0,
             window_limited_by=window.limited_by,
-            price_basis=_price_basis(capture.sources, symbols),
+            price_basis=basis,
             sources={s: capture.sources.get(s, "unknown") for s in symbols},
             risk_preference=baseline_preference,
             plan_risk_preference=preference,
@@ -540,11 +545,13 @@ def compare(
         loss_limit_usd=loss_limit_usd,
         baseline=baseline,
         plans=results,
-        limitations=_limitations(window, sides, has_history),
+        limitations=_limitations(window, sides, has_history, basis),
     )
 
 
-def _limitations(window: _Window, sides: list[CompareSide], has_history: bool) -> list[str]:
+def _limitations(
+    window: _Window, sides: list[CompareSide], has_history: bool, basis: str
+) -> list[str]:
     notes = [
         "This is a calculation on paper. Nothing was bought, sold or moved.",
         f"Every side uses the closing prices of {window.price_as_of}. Fees, taxes and the gap "
@@ -567,6 +574,13 @@ def _limitations(window: _Window, sides: list[CompareSide], has_history: bool) -
             "they can differ from the Today page. They assume 4.5% a year on cash and on the "
             "loan, and a real loss can be larger."
         )
+        if basis == "split_adjusted_price":
+            notes.append("Past swings use share prices only, so dividends are left out.")
+        elif basis == "mixed":
+            notes.append(
+                "Past prices come from mixed sources: some include dividends and some do not. "
+                "Read the past swings as rough."
+            )
     else:
         notes.append(
             "There are too few shared days of price history for past swings or a health score."

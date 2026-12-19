@@ -177,12 +177,15 @@ class Market:
         self, tickers, start=None, end=None, period=None, interval="1d", auto_adjust=True, **kw
     ):
         self.downloads += 1
+        self.adjusted = getattr(self, "adjusted", {})
         names = tickers.replace(",", " ").split() if isinstance(tickers, str) else list(tickers)
         parts = {}
         for ticker in names:
             bars = self._series(ticker, interval, start, end, period)
             if bars.empty:
                 continue
+            if interval == "1d":
+                self.adjusted[ticker] = auto_adjust  # True: dividends are in the price
             fields = {k: bars for k in ("Open", "High", "Low", "Close")}
             fields["Volume"] = pd.Series(1_000_000, index=bars.index)
             if not auto_adjust:

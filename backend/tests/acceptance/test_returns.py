@@ -57,14 +57,18 @@ def test_mixed_price_bases_are_labelled(book1, monkeypatch):
     book1.fresh_market()
     c = data(book1.compare({"changes": [{"ticker": "AAA", "amount_usd": -2000}]}))
     snap = c["snapshot"]
-    used = {snap["sources"][t] for t in ("AAA", "BBB", "CCC")}
-    if len(used) > 1:
+    # What each provider was really asked for: dividends in the price, or not.
+    with_dividends = {
+        snap["sources"][t] == "yfinance" and book1.market.adjusted[t] for t in ("AAA", "BBB", "CCC")
+    }
+    if len(with_dividends) > 1:
         assert snap["price_basis"] == "mixed"
-        assert any(w in " ".join(c["limitations"]).lower() for w in ("dividend", "split", "mixed"))
     else:
         assert snap["price_basis"] == (
-            "split_adjusted_price" if used == {"massive"} else "adjusted_close"
+            "adjusted_close" if with_dividends == {True} else "split_adjusted_price"
         )
+    if snap["price_basis"] != "adjusted_close":
+        assert "dividends" in " ".join(c["limitations"])
 
 
 def test_one_price_basis_is_named(book1):

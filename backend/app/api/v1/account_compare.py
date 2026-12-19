@@ -103,7 +103,7 @@ def _prices(symbols: list[str], days: int):
         raise APIError(
             503, "prices_unavailable", "Prices are not available right now. Try again."
         ) from None
-    return raw, dict(provenance.get("by_ticker") or {})
+    return raw, {k: dict(provenance.get(k) or {}) for k in ("by_ticker", "basis")}
 
 
 def _revision(user: AuthedUser, portfolio_id: str) -> UUID | None:
@@ -139,11 +139,12 @@ def compare_account(
             # Nothing here can be priced, so there are no prices to ask for.
             account_compare.require_complete(context, pd.DataFrame(), comparison_replay.utcnow())
         preference = _preference(user)
-        raw, sources = _prices(symbols, 365)
+        raw, provenance = _prices(symbols, 365)
         capture = account_compare.Capture(
             context=context,
             prices=account_compare.clean_prices(raw, symbols),
-            sources=sources,
+            sources=provenance["by_ticker"],
+            basis=provenance["basis"],
             captured_at=comparison_replay.utcnow(),
             risk_preference=preference,
         )
@@ -226,7 +227,7 @@ def review_plan(
                 status_detail="Your active portfolio has no holdings now, so there is nothing to compare.",
             )
             return ok(empty.model_dump(mode="json"), request=request)
-        raw, sources = _prices(
+        raw, provenance = _prices(
             account_compare_save.review_symbols(signed, context),
             account_compare_save.history_days(signed, now),
         )
@@ -235,7 +236,7 @@ def review_plan(
             signed,
             context,
             raw,
-            sources,
+            provenance,
             risk_preference=_preference(user),
             events=_ledger_events(user, expected),
             now=now,

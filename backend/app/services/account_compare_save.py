@@ -81,6 +81,7 @@ class SignedComparison(BaseModel):
     portfolio_revision: UUID
     prices: comparison_replay.PriceMatrix
     sources: dict[str, str]
+    basis: dict[str, str]
     result: SignedResult
 
     @model_validator(mode="after")
@@ -99,6 +100,7 @@ class SignedComparison(BaseModel):
             context=self.account.context(),
             prices=self.prices.frame(),
             sources=self.sources,
+            basis=self.basis,
             captured_at=self.captured_at,
             risk_preference=self.result.snapshot.risk_preference,
         )
@@ -169,6 +171,7 @@ def with_receipts(
                         portfolio_revision=revision,
                         prices=comparison_replay.PriceMatrix.capture(capture.prices),
                         sources=capture.sources,
+                        basis=capture.basis,
                         result=SignedResult(
                             result_id=plan.result_id,
                             portfolio_id=result.portfolio_id,
@@ -613,7 +616,7 @@ def review(
     signed: SignedComparison,
     context: ActivePortfolioContext,
     raw_prices: pd.DataFrame,
-    sources: dict[str, str],
+    provenance: dict[str, dict[str, str]],
     *,
     risk_preference: int,
     events: list[dict[str, Any]],
@@ -639,7 +642,8 @@ def review(
             account_compare.Capture(
                 context=context,
                 prices=prices.loc[prices.index >= cutoff, held],
-                sources=sources,
+                sources=provenance["by_ticker"],
+                basis=provenance["basis"],
                 captured_at=now,
                 risk_preference=saved.snapshot.risk_preference,
             ),
