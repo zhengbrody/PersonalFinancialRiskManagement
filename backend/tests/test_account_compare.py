@@ -539,6 +539,16 @@ def test_thin_history_drops_the_estimate_on_both_sides_only(call, world):
     assert data["baseline"]["scenario_pnl_usd"] == -2000
 
 
+def test_an_estimate_missing_on_one_side_is_shown_on_neither(call, monkeypatch):
+    real = account_compare._historical
+    monkeypatch.setattr(
+        account_compare, "_historical", lambda b, *a: None if b.cash == 7000 else real(b, *a)
+    )
+    data = call("POST", COMPARE, request(SELL_AAA))
+    assert data["baseline"]["historical"] is data["plans"][0]["side"]["historical"] is None
+    assert data["snapshot"]["observations"] == 0
+
+
 def test_all_prices_are_from_the_same_day(call, world):
     world.prices.iloc[-1, world.prices.columns.get_loc("BBB")] = np.nan
     previous = world.prices.iloc[-2]
@@ -562,6 +572,12 @@ def test_wrong_portfolio_and_a_switch_midway_are_conflicts(call, world):
     assert call("POST", COMPARE, request(KEEP), status=409)["code"] == "portfolio_changed"
     world.active = [world.context, world.book(cash=1.0)]
     assert call("POST", COMPARE, request(KEEP), status=409)["code"] == "portfolio_changed"
+
+
+def test_another_active_portfolio_stops_before_any_price_is_fetched(call, world):
+    world.context = world.book(portfolio_id=OTHER_BOOK)
+    assert call("POST", COMPARE, request(KEEP), status=409)["code"] == "portfolio_changed"
+    assert world.fetches == []
 
 
 def test_provider_outage_is_not_an_empty_account(call, world):
