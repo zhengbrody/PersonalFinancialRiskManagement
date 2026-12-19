@@ -127,10 +127,10 @@ function LeverCard({ card }: { card: ActionCardT }) {
               </ul>
             )}
             <Link
-              href="/analyze?view=stress"
+              href="/analyze?view=stress#test-a-change"
               className="inline-block text-xs font-medium text-primary hover:underline"
             >
-              Open the what-if lab to adjust →
+              Try your own amounts in Test a change →
             </Link>
           </div>
         )}

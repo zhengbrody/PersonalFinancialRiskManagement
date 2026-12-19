@@ -81,8 +81,7 @@ describe("ImproveScore", () => {
     expect(screen.getByText(/How to improve this score/i)).toBeInTheDocument();
     const ask = screen.getAllByRole("link", { name: /ask copilot/i })[0];
     expect(ask.getAttribute("href")).toMatch(/^\/copilot\?q=/);
-    // The lab lives on another screen than this card.
-    expect(screen.getByRole("link", { name: /What-if lab/ })).toHaveAttribute("href", "/analyze?view=stress");
+    expect(screen.getByRole("link", { name: "Test a change" })).toHaveAttribute("href", "/analyze?view=stress#test-a-change");
 
     rerender(<ImproveScore score={makeScore({})} />);
     expect(container).toBeEmptyDOMElement(); // healthy → renders nothing

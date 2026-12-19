@@ -40,7 +40,7 @@ export function buildLevers(score: ScoreResponse): Lever[] {
       key: "concentration",
       sev: topName > 0.45 ? 3 : topName > 0.35 ? 2 : 1,
       title: "Reduce single-name concentration",
-      detail: `${c.top_holding_ticker} is ${pct0(topName)} of your book — a shock to one name swings the whole portfolio. Compare downside in the What-if lab with that position scaled down.`,
+      detail: `${c.top_holding_ticker} is ${pct0(topName)} of your book — a shock to one name swings the whole portfolio. Test a change of your own to see how much that would matter.`,
       q: `How can I reduce my concentration in ${c.top_holding_ticker}?`,
     });
   }
@@ -132,8 +132,8 @@ export function ImproveScore({ score }: { score: ScoreResponse }) {
               <Link href="/portfolios" className="text-muted-foreground hover:underline">
                 Edit holdings
               </Link>
-              <Link href="/analyze?view=stress" className="text-muted-foreground hover:underline">
-                Try it in the What-if lab
+              <Link href="/analyze?view=stress#test-a-change" className="text-muted-foreground hover:underline">
+                Test a change
               </Link>
             </div>
           </div>
