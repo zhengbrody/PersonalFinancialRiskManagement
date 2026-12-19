@@ -24,7 +24,7 @@ export function AccountSummary({ portfolioId }: { portfolioId: string | null }) 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5">
         <p className="text-sm">We could not load your account summary.</p>
         <Button type="button" variant="outline" className="h-11" onClick={() => void overview.refetch()}>
-          Try again
+          Load it again
         </Button>
       </div>
     );

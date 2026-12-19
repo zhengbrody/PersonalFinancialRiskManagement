@@ -229,7 +229,7 @@ function Simulation({
           <p className="text-sm text-muted-foreground">
             We could not load your account summary.{" "}
             <button type="button" className="min-h-11 font-medium text-primary underline" onClick={() => void overview.refetch()}>
-              Try again
+              Load it again
             </button>
           </p>
         )}
