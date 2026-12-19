@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { computePrimaryAction, computeSecondary, journeySteps, type TodayInputs } from "./today-priority";
+import {
+  computePrimaryAction, computeSecondary, journeySteps, startAction, type TodayInputs,
+} from "./today-priority";
 
 const base: TodayInputs = {
-  hasPortfolio: true,
-  hasHoldings: true,
   dataStale: false,
   dueReviewCount: 0,
   hasMaterialInsight: false,
@@ -13,20 +13,40 @@ const base: TodayInputs = {
   hasDriverView: true,
   hasStressTest: true,
   hasPlan: true,
-  activePortfolioId: "pf1",
 };
 
 describe("computePrimaryAction — fixed priority order", () => {
-  it("no portfolio → create", () => {
-    expect(computePrimaryAction({ ...base, hasPortfolio: false }).kind).toBe("create_portfolio");
-  });
-  it("no holdings → add holdings (deep-links to the active book edit)", () => {
-    const a = computePrimaryAction({ ...base, hasHoldings: false });
-    expect(a.kind).toBe("add_holdings");
-    expect(a.href).toBe("/portfolios/pf1/edit");
+  it("an account without holdings starts at the import page of the right book", () => {
+    expect(startAction(null)).toMatchObject({ kind: "create_portfolio", href: "/portfolios/new" });
+    expect(startAction("pf1")).toMatchObject({ kind: "add_holdings", href: "/portfolios/pf1/edit" });
   });
   it("stale data outranks a due review", () => {
-    expect(computePrimaryAction({ ...base, dataStale: true, dueReviewCount: 3 }).kind).toBe("fix_data");
+    expect(computePrimaryAction({ ...base, dataStale: true, dueReviewCount: 3 })?.kind).toBe("fix_data");
+  });
+  it("every real problem outranks setup steps the user has not done", () => {
+    const fresh = {
+      ...base, hasScore: false, hasRiskFit: false, hasDriverView: false, hasStressTest: false, hasPlan: false,
+    };
+    expect(computePrimaryAction({ ...fresh, dataStale: true })?.kind).toBe("fix_data");
+    expect(computePrimaryAction({ ...fresh, dueReviewCount: 1 })?.kind).toBe("review_plan");
+    expect(computePrimaryAction({ ...fresh, hasMaterialInsight: true })?.kind).toBe("investigate_insight");
+    expect(computePrimaryAction({ ...fresh, scoreDropped: true })?.kind).toBe("explain_change");
+  });
+  it("concludes nothing from an answer that has not loaded", () => {
+    for (const unknown of [
+      { dataStale: null }, { dueReviewCount: null }, { hasMaterialInsight: null }, { scoreDropped: null },
+      { hasScore: null }, { hasRiskFit: null }, { hasDriverView: null }, { hasStressTest: null }, { hasPlan: null },
+    ]) {
+      expect(computePrimaryAction({ ...base, ...unknown })).toBeNull();
+    }
+  });
+  it("still shows a known high risk while another answer is missing", () => {
+    expect(
+      computePrimaryAction({ ...base, dueReviewCount: null, hasMaterialInsight: true })?.kind,
+    ).toBe("investigate_insight");
+  });
+  it("a missing later step does not hold back an earlier one", () => {
+    expect(computePrimaryAction({ ...base, hasScore: false, hasPlan: null })?.kind).toBe("review_score");
   });
   it("score, then Risk Fit, then drivers: the score does not wait for Risk Fit", () => {
     const fresh = { ...base, hasScore: false, hasRiskFit: false, hasDriverView: false };
@@ -39,42 +59,41 @@ describe("computePrimaryAction — fixed priority order", () => {
       kind: "confirm_risk_fit",
       href: "/analyze?view=overview#risk-fit", // asked inline, next to the score
     });
-    expect(computePrimaryAction({ ...scored, hasRiskFit: true }).kind).toBe("first_driver_view");
+    expect(computePrimaryAction({ ...scored, hasRiskFit: true })?.kind).toBe("first_driver_view");
   });
   it("due review outranks a material insight", () => {
     expect(
-      computePrimaryAction({ ...base, dueReviewCount: 2, hasMaterialInsight: true }).kind,
+      computePrimaryAction({ ...base, dueReviewCount: 2, hasMaterialInsight: true })?.kind,
     ).toBe("review_plan");
   });
   it("material insight outranks a score drop", () => {
     expect(
-      computePrimaryAction({ ...base, hasMaterialInsight: true, scoreDropped: true }).kind,
+      computePrimaryAction({ ...base, hasMaterialInsight: true, scoreDropped: true })?.kind,
     ).toBe("investigate_insight");
   });
   it("score drop outranks the first-stress-test nudge", () => {
-    expect(computePrimaryAction({ ...base, scoreDropped: true, hasStressTest: false }).kind).toBe(
+    expect(computePrimaryAction({ ...base, scoreDropped: true, hasStressTest: false })?.kind).toBe(
       "explain_change",
     );
   });
   it("no stress test → first stress test", () => {
-    expect(computePrimaryAction({ ...base, hasStressTest: false }).kind).toBe("first_stress_test");
+    expect(computePrimaryAction({ ...base, hasStressTest: false })?.kind).toBe("first_stress_test");
   });
   it("no plan → first plan", () => {
-    expect(computePrimaryAction({ ...base, hasPlan: false }).kind).toBe("first_plan");
+    expect(computePrimaryAction({ ...base, hasPlan: false })?.kind).toBe("first_plan");
   });
   it("all done → review changes", () => {
-    expect(computePrimaryAction(base).kind).toBe("review_changes");
+    expect(computePrimaryAction(base)?.kind).toBe("review_changes");
   });
 });
 
 describe("computeSecondary", () => {
-  it("never duplicates the primary and caps at 2", () => {
-    const s = computeSecondary(base, "review_changes");
-    expect(s.length).toBeLessThanOrEqual(2);
-    expect(s.every((a) => a.kind !== "review_changes")).toBe(true);
+  it("lists the other known problems, at most two, never the primary again", () => {
+    const i = { ...base, dataStale: true, dueReviewCount: 1, hasMaterialInsight: true, scoreDropped: true };
+    expect(computeSecondary(i, "fix_data").map((a) => a.kind)).toEqual(["review_plan", "investigate_insight"]);
   });
-  it("is empty when there's no portfolio (the primary is create)", () => {
-    expect(computeSecondary({ ...base, hasPortfolio: false }, "create_portfolio")).toEqual([]);
+  it("has no filler when nothing else is wrong", () => {
+    expect(computeSecondary(base, "review_changes")).toEqual([]);
   });
 });
 

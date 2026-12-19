@@ -126,34 +126,41 @@
 /* App-only treatment: marketing keeps its own palette and art direction. */
 @layer components {
   .workspace-shell {
-    --background: 160 12% 97%;
-    --foreground: 160 15% 10%;
+    --background: 150 20% 99%;
+    --foreground: 160 20% 8%;
     --card: 0 0% 100%;
-    --card-foreground: 160 15% 10%;
-    --muted: 160 10% 93%;
-    --muted-foreground: 160 5% 40%;
-    --border: 160 10% 87%;
-    --input: 160 10% 87%;
-    --primary: 158 78% 25%;
+    --card-foreground: 160 20% 8%;
+    --muted: 160 10% 94%;
+    --muted-foreground: 160 6% 36%;
+    --border: 160 9% 89%;
+    --input: 160 8% 72%;
+    --primary: 162 84% 24%;
     --primary-foreground: 0 0% 100%;
-    --ring: 158 78% 25%;
-    --accent: 160 15% 93%;
-    --accent-foreground: 160 15% 10%;
+    --ring: 162 84% 24%;
+    --accent: 160 14% 94%;
+    --accent-foreground: 160 20% 8%;
+    --destructive: 4 74% 42%;
+    --success: 152 78% 26%;
+    --warning: 30 92% 32%;
   }
   .dark .workspace-shell {
-    --background: 160 9% 6%;
+    --background: 160 10% 5%;
     --foreground: 150 10% 96%;
-    --card: 160 8% 9%;
+    --card: 160 8% 8%;
     --card-foreground: 150 10% 96%;
     --muted: 160 7% 14%;
-    --muted-foreground: 160 5% 66%;
-    --border: 160 7% 20%;
-    --input: 160 7% 20%;
-    --primary: 151 66% 64%;
-    --primary-foreground: 160 15% 8%;
-    --ring: 151 66% 64%;
-    --accent: 160 7% 16%;
+    --muted-foreground: 160 5% 68%;
+    --border: 160 7% 18%;
+    --input: 160 6% 36%;
+    --primary: 158 62% 56%;
+    --primary-foreground: 160 30% 6%;
+    --ring: 158 62% 56%;
+    --accent: 160 7% 15%;
     --accent-foreground: 150 10% 96%;
+    --destructive: 4 88% 71%;
+    --destructive-foreground: 4 40% 8%;
+    --success: 152 58% 58%;
+    --warning: 38 90% 62%;
   }
   .workspace-nav-link {
     @apply inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground;
@@ -161,13 +168,33 @@
   .workspace-nav-link[aria-current="page"] {
     @apply bg-primary/10 text-primary;
   }
-  .workspace-shell :is(a, button, summary, input, select, textarea):focus-visible {
+  /* The one main action on a screen. */
+  .workspace-primary {
+    @apply inline-flex min-h-12 items-center justify-center rounded-full bg-primary px-8 text-base font-semibold text-primary-foreground transition-colors hover:bg-primary/90;
+  }
+  .workspace-shell :is(a, button, summary, input, select, textarea, [tabindex="0"]):focus-visible {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 3px;
   }
   .workspace-shell a, .workspace-shell button {
     -webkit-tap-highlight-color: transparent;
   }
+}
+
+/* Buttons and fields are big enough for a finger, and 16px text keeps iOS from
+   zooming into a field. */
+@media (pointer: coarse) {
+  .workspace-shell .ui-control {
+    min-height: 2.75rem;
+  }
+  .workspace-shell input.ui-control {
+    font-size: 1rem;
+  }
+}
+
+/* Whatever gets focus or is linked to stops clear of the top and bottom bars. */
+html:has(.workspace-shell) {
+  scroll-padding: 4.5rem 0 calc(5rem + env(safe-area-inset-bottom));
 }
 
 @media (prefers-reduced-motion: reduce) {
