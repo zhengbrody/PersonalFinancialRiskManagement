@@ -561,10 +561,11 @@ class Dispatcher:
             and sum(1 for owner, _ in self.pending if owner == user_id) < MAX_ACTIVE_PER_USER
         )
 
-    def has_capacity(self, user):
-        """Whether a NEW job for this owner could be dispatched right now."""
+    def has_capacity(self, user, id):
+        """Whether this job could be dispatched right now, or already is: two
+        copies of one request can both get here before either is saved."""
         with self.lock:
-            return self._free(user.id)
+            return (user.id, id) in self.pending or self._free(user.id)
 
     def submit(self, user, id):
         identity = (user.id, id)
