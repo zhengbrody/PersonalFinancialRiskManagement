@@ -240,7 +240,7 @@ export function savedPlanRow(saved: ReturnType<typeof savedPlan>) {
     data_confidence: { calculation_id: saved.plan_id },
     review_at: saved.review_at,
     created_at: saved.confirmed_at,
-    provenance: "signed_evidence_on_file",
+    provenance: "evidence_not_checked",
   };
 }
 

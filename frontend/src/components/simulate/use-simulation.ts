@@ -82,6 +82,12 @@ export function runErrorText(error: unknown): string {
     if (error.code === "portfolio_changed") {
       return "Your portfolio changed while this was running. Check it, then run this again.";
     }
+    if (error.code === "no_active_portfolio") {
+      return "This portfolio has no holdings yet. Add them first, then test a change.";
+    }
+    if (error.code === "risk_preference_unavailable") {
+      return "We could not read your risk tolerance just now. Nothing was changed. Try again.";
+    }
     if (error.code === "prices_unavailable") {
       return "Prices are not available right now. Nothing was changed. Try again in a moment.";
     }

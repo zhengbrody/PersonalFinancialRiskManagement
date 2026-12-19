@@ -139,6 +139,7 @@ function Summary({ comparison, plan }: { comparison: AccountComparison; plan: Pl
   const word = now < 0 || then < 0 ? "loss" : "gain";
   const amount = (v: number) => money.usd(Math.abs(v));
   const left = plan.side.limit_remaining_usd;
+  const wasOver = (comparison.baseline.limit_remaining_usd ?? 0) < 0;
   const lead = `If every stock and fund ${moved(comparison.shock_pct)},`;
   return (
     <p className="text-sm leading-relaxed">
@@ -154,7 +155,7 @@ function Summary({ comparison, plan }: { comparison: AccountComparison; plan: Pl
           ? ` That is exactly at your ${money.usd(comparison.loss_limit_usd)} limit.`
           : left > 0
             ? ` That is ${money.usd(left)} inside your ${money.usd(comparison.loss_limit_usd)} limit.`
-            : ` That is still ${money.usd(-left)} over your ${money.usd(comparison.loss_limit_usd)} limit.`
+            : ` That is ${wasOver ? "still " : ""}${money.usd(-left)} over your ${money.usd(comparison.loss_limit_usd)} limit.`
         : ""}
       {sameAmount(otherWay, 0)
         ? ""

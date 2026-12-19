@@ -198,6 +198,7 @@ describe("the same account, kept or changed", () => {
 
   it("says plainly when nothing improves or the loss grows", async () => {
     show();
+    await user.type(await limitBox(), "2050");
     const box = within(await screen.findByRole("region", { name: "Your change" }));
     await user.click(box.getByRole("radio", { name: "Buy" }));
     await user.selectOptions(box.getByLabelText("Holding"), "BBB");
@@ -206,6 +207,7 @@ describe("the same account, kept or changed", () => {
     await run();
     // 21,000 of stock at -10%.
     expect(await result()).toHaveTextContent("This makes the loss bigger, not smaller.");
+    expect(await result()).toHaveTextContent("That is $50 over your $2,050 limit."); // it was inside before
     expect(await row(/fell 10%/)).toEqual(["−$2,000 (8.0%)", "−$2,100 (8.4%)$100 bigger loss"]);
   });
 
@@ -249,6 +251,15 @@ describe("what is asked of the user", () => {
     server.compare = () => ({ status: 422, error: { code: "sell_exceeds_holding", message: "You hold $10,000.00 of AAA, less than the $20,000.00 you want to sell." } });
     await run();
     expect(await screen.findByRole("alert")).toHaveTextContent("You hold $10,000.00 of AAA");
+    for (const [code, status, words] of [
+      ["risk_preference_unavailable", 503, "We could not read your risk tolerance just now."],
+      ["no_active_portfolio", 422, "This portfolio has no holdings yet."],
+      ["prices_unavailable", 503, "Prices are not available right now."],
+    ] as const) {
+      server.compare = () => ({ status, error: { code, message: "server words" } });
+      await run();
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(words));
+    }
     server.compare = () => ({ status: 422, error: { code: "brand_new_code", message: "E_INTERNAL 0x42" } });
     await run();
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("We could not run this just now. Nothing was saved or changed. Try again."));
@@ -463,16 +474,48 @@ describe("saving", () => {
     expect(screen.getByRole("button", { name: "Save as a plan" })).toBeEnabled();
   });
 
-  it.each(["comparison_expired", "comparison_version_changed", "portfolio_changed"])(
-    "asks for a new run after %s",
-    async (code) => {
-      await confirmStep();
-      server.save = () => ({ status: 409, error: { code, message: "x" } });
-      await submit();
-      expect(await screen.findByText(/This was not saved: the result is too old, or your portfolio changed/)).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Save as a plan" })).not.toBeInTheDocument();
-    },
-  );
+  it.each([
+    ["comparison_expired", 409, "These prices are too old.", false],
+    ["comparison_stale", 409, "Your portfolio changed since you ran this.", false],
+    ["comparison_version_changed", 409, "The way we work this out changed.", false],
+    ["untrusted_account_plan", 409, "We could not verify this result.", false],
+    ["plan_snapshot_too_large", 422, "This result is too large to save.", false],
+    ["plan_signing_unavailable", 503, "Saving is not available right now.", true],
+    ["analysis_busy", 429, "Another calculation is running.", true],
+  ])("says it was not saved after %s", async (code, status, words, again) => {
+    await confirmStep();
+    server.save = () => ({ status, error: { code, message: "server words" } });
+    await submit();
+    expect(await screen.findByText(new RegExp(`^It was not saved. ${words}`))).toBeInTheDocument();
+    expect(screen.queryByText(/We do not know/)).not.toBeInTheDocument();
+    expect(Boolean(screen.queryByRole("button", { name: "Save as a plan" }))).toBe(again);
+  });
+
+  it.each([
+    ["comparison_save_unconfirmed", 503],
+    ["comparison_conflict", 409],
+    ["brand_new_code", 422],
+  ])("does not claim to know after %s", async (code, status) => {
+    await confirmStep();
+    server.save = () => ({ status, error: { code, message: "x" } });
+    await submit();
+    expect(await screen.findByText(/We do not know if this was saved/)).toBeInTheDocument();
+    expect(screen.queryByText(/not saved/)).not.toBeInTheDocument();
+  });
+
+  it("a retry that never got as far as looking for the first save leaves it unknown", async () => {
+    await confirmStep();
+    server.save = () => ({ status: 503, error: { code: "comparison_save_unconfirmed", message: "x" } });
+    await submit();
+    server.save = () => ({ status: 429, error: { code: "analysis_busy", message: "x" } });
+    await user.click(await screen.findByRole("button", { name: "Try saving again" }));
+    expect(await screen.findByRole("button", { name: "Try saving again" })).toBeEnabled();
+    expect(screen.getByText(/We do not know if this was saved/)).toBeInTheDocument();
+    // This one is only sent once no earlier save was found.
+    server.save = () => ({ status: 409, error: { code: "comparison_expired", message: "x" } });
+    await user.click(screen.getByRole("button", { name: "Try saving again" }));
+    expect(await screen.findByText(/^It was not saved. These prices are too old./)).toBeInTheDocument();
+  });
 
   it("keeps the result when saving is not available", async () => {
     server.compare = (body) => ({ data: compare(BOOK, body, false) });

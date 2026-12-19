@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * Saved risk plans. A plan whose figures the server signed can be compared with
- * the account today. Any other plan is shown as it was saved, with no verdict,
- * and its change can be run again. Nothing here changes holdings.
+ * Saved risk plans. Opening one asks the server to check its own signed figures;
+ * only then is it called verified and can it be compared with the account today.
+ * Any other plan is shown as it was saved, with no verdict, and its change can
+ * be run again. Nothing here changes holdings.
  */
 
 import Link from "next/link";
@@ -14,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { day } from "@/lib/account-format";
-import { useReviewAccountPlan } from "@/lib/account-queries";
+import { useCheckAccountPlan, useReviewAccountPlan } from "@/lib/account-queries";
 import { track } from "@/lib/analytics";
 import { ApiError } from "@/lib/api";
 import { type RiskPlan, useDeleteRiskPlan, useRiskPlans, useUpdateRiskPlan } from "@/lib/queries";
@@ -73,36 +74,44 @@ export function RiskPlansPanel({
   );
 }
 
-/** What the server says about where the figures came from. Nothing stored in the
- *  plan itself can claim this. */
-function Source({ plan }: { plan: RiskPlan }) {
-  if (plan.provenance === "signed_evidence_on_file") return <Badge tone="primary">Verified calculation</Badge>;
+/** Where the figures came from, in the server's word only. A record on file says
+ *  nothing yet: its signature is checked when the plan is opened. */
+function Source({ plan, checked }: { plan: RiskPlan; checked: "yes" | "failed" | "no" }) {
+  if (checked === "yes") return <Badge tone="primary">Verified calculation</Badge>;
+  if (checked === "failed") return <Badge>Could not be verified</Badge>;
+  if (plan.provenance === "evidence_not_checked") return <Badge>Checked when opened</Badge>;
   if (plan.provenance === "unknown") return <Badge>Source could not be checked</Badge>;
   return <Badge>Source not verified</Badge>;
 }
 
-function reviewErrorText(error: unknown): string {
+const cannotVerify = (error: unknown) =>
+  error instanceof ApiError && (error.code === "account_plan_missing" || error.code === "untrusted_account_plan");
+
+function planErrorText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 429) return "Too many checks at once. Wait a few seconds, then try again.";
     if (error.code === "portfolio_changed") return "This plan belongs to another portfolio. Switch to it first.";
-    if (error.code === "account_plan_missing" || error.code === "untrusted_account_plan") {
-      return "We could not verify this plan's figures, so there is nothing to compare. Run a new test instead.";
+    if (cannotVerify(error)) {
+      return "We could not verify this plan's figures, so they are not shown. Run a new test instead.";
     }
   }
-  return "We could not compare this just now. Your plan is still saved. Try again.";
+  return "That did not work just now. Nothing was changed. Try again.";
 }
 
 function PlanItem({ plan, onRunAgain }: { plan: RiskPlan; onRunAgain: (seed: SavedSeed) => void }) {
   const qc = useQueryClient();
+  const open = useCheckAccountPlan();
   const review = useReviewAccountPlan();
   const update = useUpdateRiskPlan();
   const del = useDeleteRiskPlan();
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // Which page opens a plan. Only a hint: the server decides what is verified.
+  // Which endpoint opens it. Only a hint: the server decides what is verified.
   const isAccountPlan =
     plan.proposed_changes.kind === "account_compare" && plan.provenance !== "source_not_verified";
   const fromCopilot = !isAccountPlan && plan.source === "copilot" && plan.data_confidence.calculation_id === plan.id;
+
+  const error = open.error ?? review.error;
 
   function runReview() {
     review.mutate(
@@ -125,7 +134,7 @@ function PlanItem({ plan, onRunAgain }: { plan: RiskPlan; onRunAgain: (seed: Sav
         <div className="min-w-0 space-y-1">
           <p className="break-words text-base font-medium">{plan.title}</p>
           <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
-            <Source plan={plan} />
+            <Source plan={plan} checked={cannotVerify(error) ? "failed" : open.data ? "yes" : "no"} />
             <span>
               {STATUS[plan.status]}
               {plan.created_at && `, saved ${day(plan.created_at)}`}
@@ -137,20 +146,32 @@ function PlanItem({ plan, onRunAgain }: { plan: RiskPlan; onRunAgain: (seed: Sav
             </p>
           )}
         </div>
-        {isAccountPlan && (
-          <Button type="button" variant="outline" className="h-11" disabled={review.isPending} onClick={runReview}>
-            {review.isPending ? "Checking…" : review.data ? "Check again" : "Compare with today"}
+        {isAccountPlan && !open.data && (
+          <Button
+            type="button"
+            variant="outline"
+            className="h-11"
+            disabled={open.isPending}
+            onClick={() => open.mutate({ portfolioId: plan.portfolio_id, resultId: plan.id })}
+          >
+            {open.isPending ? "Opening…" : "Open"}
           </Button>
         )}
       </div>
 
-      {review.isError && (
+      {error && (
         <p role="alert" className="text-destructive">
-          {reviewErrorText(review.error)}
+          {planErrorText(error)}
         </p>
       )}
-      {review.data && (
-        <PlanReview review={review.data} onRunAgain={() => onRunAgain(seedFromPlan(review.data.saved.plan.plan))} />
+      {open.data && !cannotVerify(error) && (
+        <PlanReview
+          saved={open.data}
+          review={review.data}
+          comparing={review.isPending}
+          onCompare={runReview}
+          onRunAgain={() => onRunAgain(seedFromPlan(open.data.plan.plan))}
+        />
       )}
       {fromCopilot && <CopilotPlan plan={plan} />}
       {!isAccountPlan && !fromCopilot && <UnverifiedPlan plan={plan} onRunAgain={onRunAgain} />}

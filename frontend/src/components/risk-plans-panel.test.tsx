@@ -37,7 +37,12 @@ const older = {
   data_confidence: { label: "high" },
 };
 
-const server = { plans: [] as unknown[], plansStatus: 200, review: null as null | (() => Response) };
+const server = {
+  plans: [] as unknown[],
+  plansStatus: 200,
+  open: null as null | (() => Response),
+  review: null as null | (() => Response),
+};
 const calls: { path: string; body: unknown }[] = [];
 const reply = (data: unknown, status = 200, code = "") =>
   new Response(
@@ -50,19 +55,24 @@ const reply = (data: unknown, status = 200, code = "") =>
   );
 
 beforeEach(() => {
-  Object.assign(server, { plans: [], plansStatus: 200, review: null });
+  Object.assign(server, { plans: [], plansStatus: 200, open: null, review: null });
   calls.length = 0;
   vi.mocked(track).mockClear();
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const path = new URL(String(input), "http://t.local").pathname;
     calls.push({ path, body: init?.body ? JSON.parse(String(init.body)) : null });
     if (path.endsWith("/review")) return server.review!();
+    if (path.startsWith("/api/v1/account/plans/")) return server.open?.() ?? reply(saved);
     return reply({ plans: server.plans }, server.plansStatus);
   });
 });
 const onRunAgain = vi.fn();
 const show = () => renderWithQuery(<RiskPlansPanel portfolioId={BOOK.id} onRunAgain={onRunAgain} />);
-const compareToday = async () => userEvent.click(await screen.findByRole("button", { name: "Compare with today" }));
+const openPlan = async () => userEvent.click(await screen.findByRole("button", { name: "Open" }));
+const compareToday = async () => {
+  await openPlan();
+  await userEvent.click(await screen.findByRole("button", { name: "Compare with today" }));
+};
 
 describe("where the figures came from", () => {
   it("says so from the server's word only, never from what the plan says about itself", async () => {
@@ -74,11 +84,33 @@ describe("where the figures came from", () => {
     ];
     show();
     const item = async (name: string) => within((await screen.findByText(name)).closest("li")!);
-    expect((await item("Sell $2,000 of AAA")).getByText("Verified calculation")).toBeVisible();
+    expect((await item("Sell $2,000 of AAA")).getByText("Checked when opened")).toBeVisible();
     expect((await item("Trim NVDA")).getByText("Source not verified")).toBeVisible();
     expect((await item("Claims to be signed")).getByText("Source not verified")).toBeVisible();
     expect((await item("No answer")).getByText("Source could not be checked")).toBeVisible();
-    expect(screen.getAllByText("Verified calculation")).toHaveLength(1);
+    expect(screen.queryByText("Verified calculation")).not.toBeInTheDocument();
+  });
+
+  it("calls a plan verified only once the server has opened it", async () => {
+    server.plans = [verified];
+    show();
+    await openPlan();
+    expect(await screen.findByText("Verified calculation")).toBeVisible();
+    expect(screen.queryByText("Checked when opened")).not.toBeInTheDocument();
+    const row = screen.getByRole("rowheader", { name: /fell 10%/ }).parentElement!;
+    expect(row).toHaveTextContent("−$2,000 (8.0%)");
+    expect(calls.some((c) => c.path.endsWith("/review"))).toBe(false);
+  });
+
+  it("shows no figures from a plan whose signature does not hold", async () => {
+    server.plans = [verified];
+    server.open = () => reply(null, 409, "untrusted_account_plan");
+    show();
+    await openPlan();
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not verify this plan's figures, so they are not shown.");
+    expect(screen.getByText("Could not be verified")).toBeVisible();
+    expect(screen.queryByText("Verified calculation")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
   it("shows an older plan as it was saved, with no verdict, and can run its change again", async () => {
@@ -91,7 +123,7 @@ describe("where the figures came from", () => {
     expect(row).toHaveTextContent("470");
     expect(container.textContent).not.toMatch(/improved|worse|better|−235/i);
     expect(container.querySelector(".text-success, .text-destructive")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Compare with today" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Run this change again" }));
     expect(onRunAgain).toHaveBeenCalledWith({
       mode: "account",
@@ -108,7 +140,7 @@ describe("where the figures came from", () => {
       "href",
       `/copilot?funding_plan=${verified.id}`,
     );
-    expect(screen.queryByRole("button", { name: "Compare with today" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open" })).not.toBeInTheDocument();
   });
 });
 
@@ -166,15 +198,15 @@ describe("then and now", () => {
   });
 
   it.each([
-    ["untrusted_account_plan", 409, "We could not verify this plan's figures"],
-    ["brand_new_code", 500, "We could not compare this just now. Your plan is still saved. Try again."],
-  ])("says plainly what %s means", async (code, status, words) => {
+    ["untrusted_account_plan", 409, "We could not verify this plan's figures", 0],
+    ["brand_new_code", 500, "That did not work just now. Nothing was changed. Try again.", 1],
+  ])("says plainly what %s means", async (code, status, words, tables) => {
     server.plans = [verified];
     server.review = () => reply(null, status, code);
     show();
     await compareToday();
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("table")).toHaveLength(tables);
   });
 });
 
@@ -205,7 +237,7 @@ describe("the list", () => {
     server.plans = [verified];
     show();
     await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    expect(calls.some((c) => c.path.includes(verified.id))).toBe(false);
+    expect(calls.map((c) => c.path)).toEqual(["/api/v1/risk/plans"]);
     expect(screen.getByRole("button", { name: "Delete for good" })).toBeVisible();
   });
 });

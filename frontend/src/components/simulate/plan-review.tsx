@@ -1,26 +1,31 @@
 "use client";
 
-/** A saved plan next to the account today. Both sides were worked out by the
- *  server under the same rules; when they cannot be, only the saved figures show. */
+/** An opened plan: the figures as signed when it was saved, and next to them the
+ *  account today when the user asks and the server can work it out the same way. */
 
 import Link from "next/link";
 import { CompareTable } from "@/components/simulate/compare-table";
 import { moved, sameAmount, useMoney } from "@/components/simulate/parts";
 import { Button } from "@/components/ui/button";
 import { day } from "@/lib/account-format";
-import type { AccountPlanReview } from "@/lib/account-schemas";
+import type { AccountPlanReview, SavedAccountPlan } from "@/lib/account-schemas";
 import { describePlan } from "@/lib/whatif";
 
 export function PlanReview({
+  saved,
   review,
+  comparing,
+  onCompare,
   onRunAgain,
 }: {
-  review: AccountPlanReview;
+  saved: SavedAccountPlan;
+  review?: AccountPlanReview;
+  comparing: boolean;
+  onCompare: () => void;
   onRunAgain: () => void;
 }) {
   const money = useMoney();
-  const { saved } = review;
-  const now = review.status === "comparable" ? review.now : null;
+  const now = review?.status === "comparable" ? review.now : null;
   const expected = saved.plan.side.scenario_pnl_usd;
   return (
     <div className="space-y-4 border-t border-border pt-4 text-sm">
@@ -36,13 +41,13 @@ export function PlanReview({
         </p>
       </div>
 
-      {review.status === "version_changed" && (
+      {review?.status === "version_changed" && (
         <p role="status">
           We now work these figures out in a different way, so today cannot be compared with that day. These
           are the figures you saved. Run it again for today&apos;s.
         </p>
       )}
-      {review.status === "account_incomplete" && (
+      {review?.status === "account_incomplete" && (
         <p role="status">
           Some holdings have no usable value today, so we cannot compare. These are the figures you saved.{" "}
           {review.status_detail}{" "}
@@ -51,7 +56,7 @@ export function PlanReview({
           </Link>
         </p>
       )}
-      {now && review.status_detail && <p className="font-medium">{review.status_detail}</p>}
+      {now && review?.status_detail && <p className="font-medium">{review.status_detail}</p>}
 
       <CompareTable
         columns={[
@@ -63,10 +68,10 @@ export function PlanReview({
       />
       <p className="text-muted-foreground">
         Prices from {day(saved.snapshot.price_as_of)}
-        {now && ` and ${day(review.now_price_as_of)}`}. Fees, tax and loan interest are not included.
+        {now && ` and ${day(review?.now_price_as_of)}`}. Fees, tax and loan interest are not included.
       </p>
 
-      {now && review.net_equity_change && (
+      {now && review?.net_equity_change && (
         <section aria-label="Why net equity changed" className="space-y-1">
           <h4 className="font-medium">
             Why net equity changed by {money.signedUsd(now.net_equity - saved.baseline.net_equity)}
@@ -89,7 +94,7 @@ export function PlanReview({
         </section>
       )}
 
-      {review.stale_assumptions.length > 0 && (
+      {review != null && review.stale_assumptions.length > 0 && (
         <section aria-label="What no longer matches" className="space-y-1">
           <h4 className="font-medium">What no longer matches</h4>
           <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
@@ -100,14 +105,21 @@ export function PlanReview({
         </section>
       )}
 
-      <p className="text-muted-foreground">
-        {review.execution_evidence === "ledger_matches_direction" &&
-          "Your imported trades include some in the same direction after you saved this. "}
-        Holdings changes do not prove this plan was carried out.
-      </p>
-      <Button type="button" variant="outline" className="h-11" onClick={onRunAgain}>
-        Run it again
-      </Button>
+      {review && (
+        <p className="text-muted-foreground">
+          {review.execution_evidence === "ledger_matches_direction" &&
+            "Your imported trades include some in the same direction after you saved this. "}
+          Holdings changes do not prove this plan was carried out.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" className="h-11" disabled={comparing} onClick={onCompare}>
+          {comparing ? "Checking…" : review ? "Check again" : "Compare with today"}
+        </Button>
+        <Button type="button" variant="outline" className="h-11" onClick={onRunAgain}>
+          Run it again
+        </Button>
+      </div>
     </div>
   );
 }

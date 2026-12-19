@@ -16,7 +16,6 @@ import { type SaveInput, useCheckAccountPlan, useSaveAccountPlan } from "@/lib/a
 import type { AccountComparison, PlanResult } from "@/lib/account-schemas";
 import { track } from "@/lib/analytics";
 import { ApiError } from "@/lib/api";
-import { COMPARISON_SETTLED_CODES, classifySaveFailure } from "@/lib/copilot-save-outcome";
 import { describePlan } from "@/lib/whatif";
 
 const WATCH = [
@@ -29,38 +28,33 @@ const WATCH = [
 type Outcome =
   | { kind: "saved" }
   | { kind: "unknown" }
-  | { kind: "not_saved" }
-  | { kind: "run_again" }
-  | { kind: "refused"; message: string };
+  | { kind: "not_saved"; text: string; retry: boolean };
 
-const RUN_AGAIN_CODES = new Set([
-  "comparison_expired",
-  "comparison_stale",
-  "comparison_version_changed",
-  "portfolio_changed",
-]);
-// The server refuses with these before it writes anything. Any other code
-// could follow a save that went through, so it counts as "we do not know".
-const SETTLED_CODES = [
-  ...COMPARISON_SETTLED_CODES,
-  "comparison_version_changed",
-  "account_save_unavailable",
-  "not_comparable",
-  "invalid_review_date",
-];
+/**
+ * The server sends these before it writes anything. Every other code, and a
+ * lost connection, can follow a save that went through: we do not know.
+ * `first` also means it looked for an earlier save of this result and found
+ * none, so these still settle it when an earlier answer was lost.
+ */
+const NOT_SAVED: Record<string, { text: string; retry?: boolean; first?: boolean }> = {
+  comparison_expired: { text: "These prices are too old. Run it again, then save.", first: true },
+  comparison_stale: { text: "Your portfolio changed since you ran this. Run it again, then save.", first: true },
+  comparison_version_changed: { text: "The way we work this out changed. Run it again, then save.", first: true },
+  invalid_review_date: { text: "Choose a review date in the future.", retry: true, first: true },
+  plan_snapshot_too_large: { text: "This result is too large to save. It stays here while this page is open.", first: true },
+  untrusted_account_plan: { text: "We could not verify this result. Run it again, then save." },
+  portfolio_changed: { text: "This result belongs to another portfolio. Switch back to it, then run it again." },
+  plan_signing_unavailable: { text: "Saving is not available right now. Try again later.", retry: true },
+  account_save_unavailable: { text: "Saving is not available right now. Try again later.", retry: true },
+  comparison_save_unavailable: { text: "Saving is not available right now. Try again later.", retry: true },
+  analysis_busy: { text: "Another calculation is running. Try again in a moment.", retry: true },
+  unauthorized: { text: "Sign in again, then save.", retry: true },
+};
 
-function saveOutcome(error: unknown): Outcome {
-  const failure = classifySaveFailure(error, {
-    settled: SETTLED_CODES,
-    retrieve: false,
-    uncertainSave: "",
-    uncertainRead: "",
-    vanished: "",
-  });
-  if (!failure.definite) return { kind: "unknown" };
-  return error instanceof ApiError && RUN_AGAIN_CODES.has(error.code)
-    ? { kind: "run_again" }
-    : { kind: "refused", message: failure.message };
+function saveOutcome(error: unknown, wasUnknown: boolean): Outcome {
+  const known = error instanceof ApiError ? NOT_SAVED[error.code] : undefined;
+  if (!known || (wasUnknown && !known.first)) return { kind: "unknown" };
+  return { kind: "not_saved", text: known.text, retry: known.retry ?? false };
 }
 
 /** Nine in the morning, the user's time, on the day they picked. */
@@ -110,7 +104,8 @@ export function SavePlan({
   if (!comparison.save_available || !receipt?.save_available) {
     return (
       <p className="text-sm text-muted-foreground">
-        Saving is not available right now. Your result stays here while this page is open.
+        {comparison.save_available && !receipt ? "This result is too large to save." : "Saving is not available right now."}{" "}
+        Your result stays here while this page is open.
       </p>
     );
   }
@@ -135,7 +130,7 @@ export function SavePlan({
       {
         onSuccess: saved,
         onError: (error) => {
-          setOutcome(saveOutcome(error));
+          setOutcome(saveOutcome(error, outcome?.kind === "unknown"));
           setOpen(false);
         },
       },
@@ -147,16 +142,18 @@ export function SavePlan({
       {
         onSuccess: saved,
         onError: (error) =>
-          setOutcome({
-            kind: error instanceof ApiError && error.status === 404 ? "not_saved" : "unknown",
-          }),
+          setOutcome(
+            error instanceof ApiError && error.code === "account_plan_missing"
+              ? { kind: "not_saved", text: "You can save it now.", retry: true }
+              : { kind: "unknown" },
+          ),
       },
     );
   }
 
   const base = comparison.baseline;
   const after = plan.side;
-  const canStart = !outdated && !open && (!outcome || outcome.kind === "not_saved" || outcome.kind === "refused");
+  const canStart = !outdated && !open && (!outcome || (outcome.kind === "not_saved" && outcome.retry));
 
   return (
     <div className="space-y-3">
@@ -194,12 +191,8 @@ export function SavePlan({
             </>
           )}
           {outcome.kind === "not_saved" && (
-            <p>It was not saved. {outdated ? "Run it again to save it." : "You can save it now."}</p>
+            <p>It was not saved. {outdated ? "Run it again to save it." : outcome.text}</p>
           )}
-          {outcome.kind === "run_again" && (
-            <p>This was not saved: the result is too old, or your portfolio changed. Run it again, then save.</p>
-          )}
-          {outcome.kind === "refused" && <p>This was not saved. {outcome.message}</p>}
         </div>
       )}
 
