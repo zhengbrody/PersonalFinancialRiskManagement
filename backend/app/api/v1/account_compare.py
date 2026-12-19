@@ -212,8 +212,20 @@ def review_plan(
     expected = str(body.expected_portfolio_id)
     saved, signed = account_compare_save.load(user.access_token, user.id, expected, str(plan_id))
     with _Lane():
-        context, digest = _active_context(user, expected)
         now = comparison_replay.utcnow()
+        try:
+            context, digest = _active_context(user, expected)
+        except APIError as exc:
+            if exc.code != "no_active_portfolio":
+                raise
+            # Everything was sold since. The plan is still worth reading.
+            empty = AccountPlanReview(
+                saved=saved,
+                reviewed_at=now,
+                status="account_incomplete",
+                status_detail="Your active portfolio has no holdings now, so there is nothing to compare.",
+            )
+            return ok(empty.model_dump(mode="json"), request=request)
         raw, sources = _prices(
             account_compare_save.review_symbols(signed, context),
             account_compare_save.history_days(signed, now),

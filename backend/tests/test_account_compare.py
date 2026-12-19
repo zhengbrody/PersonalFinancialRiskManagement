@@ -164,7 +164,8 @@ class World:
         self.db = FakeDatabase(self)
 
     def book(self, *, loan=0.0, cash=5000.0, holdings=None, portfolio_id=BOOK):
-        holdings = holdings or {t: {"shares": n} for t, n in SHARES.items()}
+        if holdings is None:
+            holdings = {t: {"shares": n} for t, n in SHARES.items()}
         return ActivePortfolioContext(portfolio_id, holdings, cash, loan, 0.0)
 
 
@@ -935,6 +936,17 @@ def test_review_of_an_incomplete_account_gives_no_figures(call, world, saved):
     assert "DDD" in result["status_detail"]
     assert result["now"] is result["net_equity_change"] is result["material_change"] is None
     assert "first_plan_reviewed_at" not in world.milestones
+
+
+def test_review_after_every_holding_was_sold_says_so(call, world, saved):
+    """It used to answer "Create a portfolio before scoring"."""
+    later(world)
+    world.context = world.book(holdings={})
+    result = review(call, saved)
+    assert result["status"] == "account_incomplete"
+    assert "no holdings" in result["status_detail"]
+    assert result["saved"] == saved
+    assert result["now"] is result["net_equity_change"] is result["material_change"] is None
 
 
 def test_review_after_the_method_changes_gives_no_figures(call, world, saved, monkeypatch):
