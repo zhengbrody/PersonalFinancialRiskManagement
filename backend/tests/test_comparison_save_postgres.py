@@ -343,3 +343,78 @@ def test_signed_service_roundtrip_uses_real_transaction_not_editable_plan(
     )
     assert save.get_saved("test-jwt", USER, BOOK, str(saved.plan_id)).result == result
     assert save.confirm("test-jwt", USER, BOOK, str(saved.plan_id), receipt) == saved
+
+
+def test_account_plan_receipt_saves_once_through_the_real_function(database, book, monkeypatch):
+    from uuid import UUID
+
+    from backend.app.core.config import reset_settings_cache
+    from backend.app.core.responses import APIError
+    from backend.app.schemas.account_compare import SaveAccountPlan, UserPlan
+    from backend.app.services import account_compare, account_compare_save, comparison_save
+    from backend.tests.test_comparison_replay import SECRET
+    from backend.tests.test_copilot_mixed_compare import prices as price_fixture
+    from libs.auth.active_portfolio import ActivePortfolioContext
+
+    run, _, _ = database
+    for name in ("MINDMARKET_COMPARISON_REPLAY_ENABLED", "MINDMARKET_COMPARISON_SAVE_ENABLED"):
+        monkeypatch.setenv(name, "true")
+    monkeypatch.setenv("MINDMARKET_RISK_RUN_SIGNING_SECRET", SECRET)
+    reset_settings_cache()
+
+    def rows(statement):
+        return [json.loads(r) for r in run(statement, USER).stdout.splitlines() if r]
+
+    def existing(token, user, plan_id):
+        found = rows(
+            f"select row_to_json(c) from comparison_confirmations c where plan_id='{plan_id}';"
+        )
+        return found[0] if found else None
+
+    class Client:
+        def rpc(self, name, params):
+            call = f"{name}({literal(params['p_record'])}, {literal(params['p_signature'])})"
+            return SimpleNamespace(
+                execute=lambda: SimpleNamespace(data=rows(f"select row_to_json(c) from {call} c;"))
+            )
+
+    monkeypatch.setattr(comparison_save, "_existing", existing)
+    monkeypatch.setattr(comparison_save, "_client", lambda token: Client())
+    now = datetime.now(timezone.utc)
+    prices = price_fixture.__wrapped__()[["SPY"]]
+    prices.index = pd.bdate_range(end=now.date(), periods=len(prices))
+    capture = account_compare.Capture(
+        context=ActivePortfolioContext(BOOK, {"SPY": {"shares": 10}}, 0, 0, 0),
+        prices=prices,
+        sources={},
+        captured_at=now,
+        risk_preference=3,
+    )
+    sell = UserPlan(changes=[{"ticker": "SPY", "amount_usd": -100.0}])
+    result = account_compare_save.with_receipts(
+        USER,
+        capture,
+        UUID(book),
+        account_compare.compare(capture, [sell, UserPlan()], shock_pct=-0.1, loss_limit_usd=None),
+    )
+
+    def save(plan):
+        body = SaveAccountPlan(expected_portfolio_id=BOOK, receipt=plan.receipt, confirmed=True)
+        return account_compare_save.save("test-jwt", USER, str(plan.result_id), body)
+
+    first, second = result.plans
+    # The plan list can't be reached here, which must not undo or hide the save.
+    saved = save(first)
+    assert save(first) == saved
+    assert saved.baseline == result.baseline and saved.plan.side == first.side
+    (row,) = rows(f"select row_to_json(p) from risk_plans p where id='{saved.plan_id}';")
+    assert row["title"] == "Test reducing SPY"
+    assert row["proposed_changes"]["kind"] == account_compare_save.PLAN_KIND
+    assert row["baseline"]["captured_comparison"] == result.baseline.model_dump(mode="json")
+
+    run(f"update portfolios set cash_balance=1 where id='{BOOK}';", USER)
+    with pytest.raises(APIError) as error:
+        save(second)
+    assert error.value.code == "comparison_stale"
+    assert len(rows("select row_to_json(c) from comparison_confirmations c;")) == 1
+    reset_settings_cache()
