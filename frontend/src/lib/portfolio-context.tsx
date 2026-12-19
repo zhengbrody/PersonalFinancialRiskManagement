@@ -44,7 +44,7 @@ import { type PortfolioRow, useActivatePortfolio, useMyPortfolios } from "./quer
 // ["copilot-preferences"] (user-level memory, identical across books) and any
 // ticker/macro/public key (portfolio-independent).
 export const PORTFOLIO_SCOPED_RESET_KEYS: QueryKey[] = [
-  ["risk"], // score_active · last_snapshot · snapshot_history · simulate_actions · alerts · score_changes (+ cheap public benchmarks refetch)
+  ["risk"], // score_active · last_snapshot · snapshot_history · alerts · score_changes (+ cheap public benchmarks refetch)
   ["institutions", "smart_money"],
   ["copilot-insights"],
   ["options-analyze"],

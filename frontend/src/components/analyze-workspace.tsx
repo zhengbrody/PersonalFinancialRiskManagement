@@ -43,7 +43,6 @@ import { OptionsAnalysis } from "@/components/options-analysis";
 import { SavedTransactionHistory } from "@/components/saved-transaction-history";
 import { MetricTrend } from "@/components/metric-trend";
 import { ScoreChangeReport } from "@/components/score-change-report";
-import { ActionSimulate } from "@/components/action-simulate";
 import { RiskPlansPanel } from "@/components/risk-plans-panel";
 import { AccountSummary } from "@/components/simulate/account-summary";
 import { StressTools } from "@/components/simulate/stress-tools";
@@ -562,9 +561,7 @@ function PlanStage({ onRunAgain }: { onRunAgain: (seed: SavedSeed) => void }) {
           <CardTitle className="text-base">What to consider</CardTitle>
         </CardHeader>
         <CardContent>
-          <ActionSimulate
-            fallback={<ActionCards explain={explain.data} loading={explain.isLoading} />}
-          />
+          <ActionCards explain={explain.data} loading={explain.isLoading} />
         </CardContent>
       </Card>
     </div>

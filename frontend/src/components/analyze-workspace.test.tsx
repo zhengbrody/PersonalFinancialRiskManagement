@@ -144,14 +144,6 @@ vi.mock("@/components/saved-transaction-history", () => ({
 vi.mock("@/components/quant-attribution", () => ({ QuantAttribution: () => <div>quant-attribution</div> }));
 vi.mock("@/components/metric-trend", () => ({ MetricTrend: ({ metric }: { metric: string }) => <div>trend:{metric}</div> }));
 vi.mock("@/components/score-change-report", () => ({ ScoreChangeReport: () => <div>score-change</div> }));
-vi.mock("@/components/action-simulate", () => ({ 
-  ActionSimulate: ({ fallback }: { fallback?: React.ReactNode }) => (
-    <div>
-      <div>action-simulate</div>
-      {fallback}
-    </div>
-  ),
- }));
 vi.mock("@/components/simulate/account-summary", () => ({
   AccountSummary: ({ portfolioId }: { portfolioId: string }) => <div>account-summary:{portfolioId}</div>,
 }));
@@ -331,7 +323,7 @@ describe("AnalyzeWorkspace", () => {
     ).toBeTruthy();
   });
 
-  it("puts how to improve in Action Plan, with suggestions when no lever can be simulated", () => {
+  it("shows in Action Plan what weighs on the score and what to consider", () => {
     searchState.view = "plan";
     render(<AnalyzeWorkspace />);
     expect(screen.getByText("improve-score")).toBeInTheDocument();
@@ -353,7 +345,6 @@ describe("AnalyzeWorkspace", () => {
   it("renders the correct stage when ?view targets it", () => {
     searchState.view = "plan";
     render(<AnalyzeWorkspace />);
-    expect(screen.getByText("action-simulate")).toBeInTheDocument();
     expect(screen.getByText("risk-plans-panel")).toBeInTheDocument();
   });
 

@@ -1,8 +1,7 @@
 "use client";
 
 /**
- * The two deterministic "what could happen" reads, shared by the Analyze
- * workspace and the legacy /scenarios route so there is one copy of each:
+ * The two deterministic "what could happen" reads in Analyze's stress tools:
  *
  *   - MarketMoveSweep: projected portfolio P&L across a −30%…+30% market move
  *     (first-order, from each holding's market beta).

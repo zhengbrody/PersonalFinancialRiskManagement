@@ -2572,59 +2572,6 @@ export function useScoreChanges(body: Record<string, unknown> | null) {
   });
 }
 
-// ── upgraded Action Cards: deterministic levers + re-scored impact (PR C) ──
-export const simulateHoldingSchema = z.looseObject({
-  ticker: z.string(),
-  market_value: z.number(),
-  asset_type: z.string().optional().default("public_security"),
-});
-export const actionCardSchema = z.looseObject({
-  key: z.string(),
-  title: z.string(),
-  rationale: z.string(),
-  proposed_change: z.string(),
-  expected_score_delta: z.number().nullish(),
-  expected_score_after: z.number().nullish(),
-  expected_var_delta: z.number().nullish(),
-  expected_cvar_delta: z.number().nullish(),
-  trade_offs: z.array(z.string()).optional().default([]),
-  assumptions: z.array(z.string()).optional().default([]),
-  simulate_holdings: z.array(simulateHoldingSchema).optional().default([]),
-  disclaimer: z.string().optional().default(""),
-});
-export type ActionCard = z.infer<typeof actionCardSchema>;
-
-export const actionSimulateSchema = z.looseObject({
-  baseline_score: z.number(),
-  baseline_var_95_daily: z.number().nullish(),
-  baseline_cvar_95_daily: z.number().nullish(),
-  actions: z.array(actionCardSchema).optional().default([]),
-});
-export type ActionSimulate = z.infer<typeof actionSimulateSchema>;
-
-/**
- * Deterministic risk-lever Action Cards with expected impact re-scored on the
- * user's active book. Auth-gated query keyed on user.id (deterministic; no
- * credit). The cards never execute a trade — the simulate payload just prefills
- * the what-if sandbox.
- */
-export function useSimulateActions() {
-  const { accessToken, user } = useAuth();
-  return useQuery<ActionSimulate>({
-    queryKey: ["risk", "simulate_actions", user?.id ?? null],
-    enabled: Boolean(accessToken),
-    queryFn: () =>
-      apiFetch<ActionSimulate>("/api/v1/risk/simulate_actions", {
-        method: "POST",
-        body: {},
-        authToken: accessToken!,
-        schema: actionSimulateSchema,
-      }),
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-  });
-}
-
 // ── exportable HTML reports (server-rendered, deterministic) ────────
 export const reportResponseSchema = z.looseObject({
   html: z.string(),
@@ -3145,26 +3092,6 @@ export function useRiskPlans(portfolioId: string | null) {
   });
 }
 
-export function useCreateRiskPlan() {
-  const { accessToken } = useAuth();
-  const qc = useQueryClient();
-  return useMutation<RiskPlan, Error, RiskPlanCreateInput>({
-    mutationFn: (body) =>
-      apiFetch<RiskPlan>("/api/v1/risk/plans", {
-        method: "POST",
-        body,
-        authToken: accessToken ?? undefined,
-        schema: riskPlanSchema,
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["risk", "plans"] });
-      // The server stamps first_plan_at on create — refresh the journey so the
-      // Getting-started checklist reflects it without a full reload.
-      qc.invalidateQueries({ queryKey: ["journey"] });
-    },
-  });
-}
-
 export function useUpdateRiskPlan() {
   const { accessToken } = useAuth();
   const qc = useQueryClient();
@@ -3194,44 +3121,6 @@ export function useDeleteRiskPlan() {
   });
 }
 
-export const planReviewSchema = z.looseObject({
-  verdict: z.enum(["improved", "worsened", "inconclusive"]),
-  confidence: z.enum(["high", "medium", "low"]),
-  metrics: z
-    .array(
-      z.looseObject({
-        metric: z.string(),
-        baseline: z.number().nullish(),
-        current: z.number().nullish(),
-        delta: z.number().nullish(),
-        improved: z.boolean().nullish(),
-      }),
-    )
-    .default([]),
-  missing_data: z.array(z.string()).default([]),
-  disclaimer: z.string().default(""),
-});
-export type PlanReview = z.infer<typeof planReviewSchema>;
-
-/** Compare a plan's baseline to the current metrics the caller already holds. */
-export function useReviewPlan() {
-  const { accessToken } = useAuth();
-  const qc = useQueryClient();
-  return useMutation<PlanReview, Error, { id: string; current: Record<string, unknown> }>({
-    mutationFn: ({ id, current }) =>
-      apiFetch<PlanReview>(`/api/v1/risk/plans/${id}/review`, {
-        method: "POST",
-        body: { current },
-        authToken: accessToken ?? undefined,
-        schema: planReviewSchema,
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["risk", "plans"] });
-      // The server stamps first_plan_reviewed_at on review — refresh the journey.
-      qc.invalidateQueries({ queryKey: ["journey"] });
-    },
-  });
-}
 
 export const alertStateSchema = z.looseObject({
   portfolio_id: z.string(),
