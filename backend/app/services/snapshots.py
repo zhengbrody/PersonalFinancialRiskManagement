@@ -68,44 +68,55 @@ def record_snapshot(
     Stores the per-dimension scores, the deterministic data-quality read, and a
     compact concentration summary alongside the headline metrics — so the
     "what changed?" engine can attribute a score move to its components against
-    the user's OWN prior snapshot (not a generic benchmark)."""
+    the user's OWN prior snapshot (not a generic benchmark).
+
+    ``extra_metrics`` is the account value behind the score (``total_value``,
+    ``net_equity``, ``unvalued_holdings``...). When a holding could not be valued
+    the row says so, stores no account value, and does not stop a complete one
+    from being stored later the same day."""
     # Legacy rows without portfolio_id cannot be safely compared after a user
     # switches books.  Fail soft instead of creating another ambiguous row.
     if not access_token or not portfolio_id:
         return
     try:
         sb = _client(access_token)
+        m = score.metrics
+        extra = extra_metrics or {}
+        unvalued = list(extra.get("unvalued_holdings") or [])
         # Dedup: already recorded within the gap window → skip.
         recent = (
             sb.table("portfolio_snapshots")
-            .select("id")
+            .select("id,data_quality")
             .eq("portfolio_id", portfolio_id)
             .gte("created_at", _iso_hours_ago(_SNAPSHOT_MIN_GAP_HOURS))
-            .limit(1)
+            .limit(5)
             .execute()
         )
-        if recent.data:
+        if recent.data and (unvalued or any(_account_valued(row) for row in recent.data)):
             return
 
-        m = score.metrics
         cash = max(0.0, float(cash_balance or 0.0))
         loan = max(0.0, float(margin_loan or 0.0))
-        extra = extra_metrics or {}
         # On active scores the engine's total_value already includes a CASH
         # position when cash_balance > 0. Prefer the explicit account metric so
         # snapshots don't double-count cash.
         gross = _finite(extra.get("total_value"))
-        if gross is None:
-            gross = (_finite(getattr(m, "total_value", None)) or 0.0) + cash
         net_equity = _finite(extra.get("net_equity"))
-        if net_equity is None:
-            net_equity = gross - loan
+        if not unvalued:
+            if gross is None:
+                gross = (_finite(getattr(m, "total_value", None)) or 0.0) + cash
+            if net_equity is None:
+                net_equity = gross - loan
         # Same definition as the live read (services.leverage). This used to be
         # an uncapped ratio that became None once net equity was wiped out, so a
         # book at gross 250k / loan 240k was stored as 25.0 while the live read
         # said 10.0 — and "what changed since your last visit" reported a 15x
         # improvement that never happened.
-        leverage = _leverage.leverage_factor(gross_assets=gross, margin_loan=gross - net_equity)
+        leverage = (
+            _leverage.leverage_factor(gross_assets=gross, margin_loan=gross - net_equity)
+            if gross is not None and net_equity is not None
+            else None
+        )
 
         final_overall = (
             int(overall_override) if overall_override is not None else int(score.overall_score)
@@ -145,7 +156,7 @@ def record_snapshot(
             "margin_loan",
             "contributed_capital",
         ):
-            val = _finite((extra_metrics or {}).get(key))
+            val = _finite(extra.get(key))
             if val is not None:
                 risk_metrics[key] = val
 
@@ -157,6 +168,7 @@ def record_snapshot(
             "observations": int(getattr(m, "observations", 0) or 0),
             "data_coverage": _finite(getattr(m, "data_coverage", None)),
             "dropped_tickers": list(getattr(m, "dropped_tickers", ()) or []),
+            "account_valued": not unvalued,
         }
         # Compact concentration summary (top name / top sector / HHI) for the
         # concentration-change driver. `concentration` is the API ConcentrationOut.
@@ -182,8 +194,8 @@ def record_snapshot(
                 # The methodology version that produced this score — stamped so a
                 # later trend comparison can refuse to diff across versions.
                 "score_version": SCORE_VERSION,
-                "net_equity": round(net_equity, 2),
-                "total_long": round(gross, 2),
+                "net_equity": round(net_equity, 2) if net_equity is not None else None,
+                "total_long": round(gross, 2) if gross is not None else None,
                 "cash_balance": round(cash, 2),
                 "margin_loan": round(loan, 2),
                 "contributed_capital": round(float(contributed_capital or 0.0), 2),
@@ -195,6 +207,45 @@ def record_snapshot(
         ).execute()
     except Exception as exc:  # noqa: BLE001 - never break scoring
         _log.warning("snapshot.record_failed reason=%s", type(exc).__name__)
+
+
+def _account_valued(row: dict) -> bool:
+    """Whether a stored row's account value covered every holding. Rows from
+    before this was recorded count as complete unless they name a holding the
+    score had to leave out."""
+    quality = row.get("data_quality") or {}
+    recorded = quality.get("account_valued")
+    return not quality.get("dropped_tickers") if recorded is None else bool(recorded)
+
+
+def get_value_history(access_token: str, portfolio_id: str, *, limit: int = 365) -> tuple:
+    """``(points, omitted)``: recorded account values oldest to newest, and how
+    many rows were left out because part of the account was not valued.
+
+    Raises when the store cannot be read: "no history" and "could not look" are
+    different answers. ``net_flow_usd`` is the change in recorded contributions
+    since the previous point, ``None`` unless both points recorded some."""
+    resp = (
+        _client(access_token)
+        .table("portfolio_snapshots")
+        .select("created_at,net_equity,contributed_capital,data_quality")
+        .eq("portfolio_id", portfolio_id)
+        .order("created_at", desc=True)
+        .limit(limit)
+        .execute()
+    )
+    rows = list(reversed(resp.data or []))
+    points: list[dict] = []
+    before: Optional[float] = None
+    for row in rows:
+        net_equity = _finite(row.get("net_equity"))
+        if net_equity is None or not _account_valued(row):
+            continue
+        contributed = _finite(row.get("contributed_capital")) or None
+        flow = None if contributed is None or before is None else round(contributed - before, 2)
+        points.append({"at": row["created_at"], "net_equity": net_equity, "net_flow_usd": flow})
+        before = contributed
+    return points, len(rows) - len(points)
 
 
 def get_previous_snapshot(
@@ -273,7 +324,7 @@ def get_snapshot_history(
         sb = _client(access_token)
         resp = (
             sb.table("portfolio_snapshots")
-            .select("created_at,risk_metrics,net_equity,contributed_capital,leverage")
+            .select("created_at,risk_metrics,data_quality,net_equity,contributed_capital,leverage")
             .eq("portfolio_id", portfolio_id)
             .order("created_at", desc=True)
             .limit(max(1, min(limit, 365)))

@@ -178,6 +178,41 @@ def test_snapshot_dedup_skips_a_recent_write(monkeypatch):
     assert len(store["rows"]) == 1
 
 
+def test_an_incomplete_account_is_marked_and_does_not_block_a_complete_one(monkeypatch):
+    """A holding without a price: the score is kept, no account value is stored,
+    and the complete value found later the same day still is."""
+    store = {"rows": [], "now": datetime.now(timezone.utc).isoformat()}
+    monkeypatch.setattr(snapshots, "_client", lambda token: _FakeSB(store))
+    score = _build_score(seed=3, drift=0.0004)
+    partial = {"net_equity": None, "total_value": None, "unvalued_holdings": ["ZZZ"]}
+    whole = {"net_equity": 900.0, "total_value": 1000.0, "unvalued_holdings": []}
+
+    def record(account):
+        snapshots.record_snapshot(
+            "tok",
+            portfolio_id="portfolio-a",
+            score=score,
+            margin_loan=100.0,
+            contributed_capital=800.0,
+            extra_metrics=account,
+        )
+
+    record(partial)
+    record(partial)
+    (row,) = store["rows"]
+    assert row["net_equity"] is None and row["total_long"] is None and row["leverage"] is None
+    assert "net_equity" not in row["risk_metrics"]
+    assert row["data_quality"]["account_valued"] is False
+    assert row["risk_metrics"]["overall_score"] == score.overall_score
+    assert snapshots.get_value_history("tok", "portfolio-a") == ([], 1)
+
+    record(whole)
+    record(whole)
+    assert [r["net_equity"] for r in store["rows"]] == [None, 900.0]
+    points, omitted = snapshots.get_value_history("tok", "portfolio-a")
+    assert ([p["net_equity"] for p in points], omitted) == ([900.0], 1)
+
+
 def test_snapshot_dedup_and_history_are_scoped_per_portfolio(monkeypatch):
     """Two books scored on the same day each retain an independent baseline."""
     now = datetime.now(timezone.utc)

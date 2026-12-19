@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from types import SimpleNamespace
 from typing import Any, Optional
 
 import pandas as pd
 import pytest
+
+from backend.app.api.v1 import risk
+from backend.tests.market_rows import LAST_CLOSE, Clock, latest_rows
 
 
 @pytest.fixture(autouse=True)
@@ -93,27 +95,14 @@ def fake_price_history(monkeypatch):
             return self.frame[cols] if cols else pd.DataFrame()
 
         def latest(self, tickers, *, cache_provider=None, provenance=None):
-            rows = []
-            for t in tickers:
-                if t not in self.frame.columns:
-                    continue
-                series = self.frame[t].dropna()
-                if series.empty:
-                    continue
-                rows.append(
-                    SimpleNamespace(
-                        ticker=t,
-                        price=float(self.current_prices.get(t, series.iloc[-1])),
-                        as_of=pd.Timestamp(series.index[-1]).strftime("%Y-%m-%d"),
-                    )
-                )
-            return rows
+            return latest_rows(self.frame, tickers, self.current_prices)
 
     stub = _Stub()
     from backend.app.services import market_data as md
 
     monkeypatch.setattr(md, "get_price_history", stub)
     monkeypatch.setattr(md, "get_latest_prices", stub.latest)
+    monkeypatch.setattr(risk, "datetime", Clock)
     return stub
 
 
@@ -197,7 +186,7 @@ def _make_history(tickers: list[str], days: int = 260) -> pd.DataFrame:
     import numpy as np
 
     rng = np.random.default_rng(13)
-    idx = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=days)
+    idx = pd.bdate_range(end=LAST_CLOSE, periods=days)
     data = {tk: 100.0 + rng.normal(0.0, 1.0, days).cumsum() for tk in tickers}
     return pd.DataFrame(data, index=idx)
 
@@ -1192,7 +1181,7 @@ def test_diversification_ratio_hand_pinned(
     n = 48  # multiple of 4 so the ±1% patterns are exactly uncorrelated
     r_a = np.tile([0.01, -0.01], n // 2)  # period 2
     r_b = np.tile([0.01, 0.01, -0.01, -0.01], n // 4)  # period 4, ρ(a,b)=0
-    idx = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=n + 1)
+    idx = pd.bdate_range(end=LAST_CLOSE, periods=n + 1)
     frame = pd.DataFrame(
         {
             "AAA": 100.0 * np.cumprod(np.concatenate([[1.0], 1 + r_a])),

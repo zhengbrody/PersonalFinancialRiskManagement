@@ -358,6 +358,11 @@ class RiskReportOut(BaseModel):
     daily_return: Optional[float] = None
     total_pnl: Optional[float] = None
     total_return: Optional[float] = None
+    # See PortfolioMetricsOut: the dates ``daily_pnl`` compares, and the holdings
+    # without a usable price (every whole-account figure is null while any is).
+    daily_from: Optional[str] = None
+    daily_to: Optional[str] = None
+    unvalued_holdings: list[str] = Field(default_factory=list)
 
     # Beta vs the configured benchmark (e.g. {"SPY": 1.02}).
     betas: dict[str, float] = Field(default_factory=dict)
@@ -546,6 +551,12 @@ class PortfolioMetricsOut(BaseModel):
     daily_return: Optional[float] = None
     total_pnl: Optional[float] = None
     total_return: Optional[float] = None
+    # The two closing dates (or a close and today) ``daily_pnl`` compares.
+    daily_from: Optional[str] = None
+    daily_to: Optional[str] = None
+    # Holdings with no usable price. While any is listed, every whole-account
+    # figure above is null.
+    unvalued_holdings: list[str] = Field(default_factory=list)
     cash_weight: Optional[float] = None
     data_coverage: Optional[float] = None
     observations: Optional[int] = None
