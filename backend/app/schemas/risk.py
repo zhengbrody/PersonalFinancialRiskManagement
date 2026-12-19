@@ -95,6 +95,18 @@ class LiquidityRow(BaseModel):
     market_value: Optional[float] = None
 
 
+class TickerPriceOut(BaseModel):
+    """Where one ticker's price history came from, and how old it is."""
+
+    ticker: str
+    source: Optional[str] = None  # null: no source had it
+    # ``split_adjusted_price``: dividends are not in its returns. ``adjusted_close``: they are.
+    basis: Optional[Literal["split_adjusted_price", "adjusted_close"]] = None
+    as_of: Optional[str] = None  # date of its last close
+    fetched_at: Optional[str] = None  # when that history was downloaded (UTC)
+    problem: Optional[str] = None  # why it is behind or absent
+
+
 class PriceProvenanceOut(BaseModel):
     """Where the portfolio's price history came from + how deep it is. Surfaced
     in the Health Score / Risk Report 'data quality' area.
@@ -112,6 +124,13 @@ class PriceProvenanceOut(BaseModel):
     massive_fallback_used: list[str] = Field(default_factory=list)
     missing: list[str] = Field(default_factory=list)
     trading_days: Optional[int] = None
+    details: list[TickerPriceOut] = Field(default_factory=list)
+    # Over every holding, options included. ``value_coverage`` is null while one
+    # of them has no current price: a share of an unknown total is unknown.
+    holdings: int = 0
+    covered_holdings: int = 0
+    count_coverage: Optional[float] = None
+    value_coverage: Optional[float] = None
 
 
 class SectorWeightOut(BaseModel):

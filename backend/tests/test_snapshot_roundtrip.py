@@ -184,7 +184,13 @@ def test_an_incomplete_account_is_marked_and_does_not_block_a_complete_one(monke
     store = {"rows": [], "now": datetime.now(timezone.utc).isoformat()}
     monkeypatch.setattr(snapshots, "_client", lambda token: _FakeSB(store))
     score = _build_score(seed=3, drift=0.0004)
-    partial = {"net_equity": None, "total_value": None, "unvalued_holdings": ["ZZZ"]}
+    partial = {
+        "net_equity": None,
+        "total_value": None,
+        "unvalued_holdings": ["ZZZ"],
+        "data_coverage": None,
+        "dropped_tickers": ["ZZZ"],
+    }
     whole = {"net_equity": 900.0, "total_value": 1000.0, "unvalued_holdings": []}
 
     def record(account):
@@ -203,6 +209,8 @@ def test_an_incomplete_account_is_marked_and_does_not_block_a_complete_one(monke
     assert row["net_equity"] is None and row["total_long"] is None and row["leverage"] is None
     assert "net_equity" not in row["risk_metrics"]
     assert row["data_quality"]["account_valued"] is False
+    assert row["data_quality"]["dropped_tickers"] == ["ZZZ"]
+    assert row["data_quality"]["data_coverage"] is None
     assert row["risk_metrics"]["overall_score"] == score.overall_score
     assert snapshots.get_value_history("tok", "portfolio-a") == ([], 1)
 

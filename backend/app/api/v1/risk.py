@@ -36,6 +36,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends, Request
 
 from libs.mindmarket_core.market_calendar import daily_returns
+from libs.mindmarket_core.portfolio_scoring import confidence_label
 from libs.mindmarket_core.score_version import SCORE_VERSION
 
 from ...core.deps_auth import AuthedUser, require_user
@@ -78,6 +79,7 @@ from ...schemas.risk import (
     ScoreResponse,
     SectorWeightOut,
     StressAssetLoss,
+    TickerPriceOut,
     VarBacktestOut,
 )
 from ...schemas.risk_actions import ActionCard, ActionSimulateOut, SimulateHolding
@@ -85,6 +87,7 @@ from ...schemas.risk_alerts import RiskAlertsInput, RiskAlertsOutput
 from ...schemas.risk_explain import RiskExplainInput, RiskExplainOutput
 from ...schemas.score_changes import ScoreChangeReport, ScoreChangeRequest
 from ...services import _common as _common_holdings
+from ...services.confidence import price_coverage
 from ...services.leverage import MAX_LEVERAGE as _MAX_LEVERAGE
 from ...services.leverage import leverage_factor as _leverage_factor
 
@@ -111,20 +114,41 @@ def _priceable_tickers(holdings: dict) -> list[str]:
     return sorted(k for k, v in holdings.items() if not _is_option_holding(v))
 
 
-def _price_provenance(price_prov: dict, price_frame) -> PriceProvenanceOut:
+def _price_provenance(price_prov: dict, price_frame, coverage) -> PriceProvenanceOut:
     """Build the score/report 'data quality' provenance block from the
-    market_data provenance dict. Shared by /score_from_active + /report_from_active
-    so the two stay in lock-step."""
+    market_data provenance dict and the account's ``PriceCoverage``. Shared by
+    /score_from_active + /report_from_active so the two stay in lock-step."""
     from ...services import market_data
 
+    by_ticker = price_prov.get("by_ticker") or {}
+    missing = price_prov.get("missing") or []
+
+    def detail(ticker: str) -> TickerPriceOut:
+        of = {
+            key: (price_prov.get(key) or {}).get(ticker)
+            for key in ("basis", "as_of", "fetched_at", "stale")
+        }
+        fetched = of["fetched_at"]
+        return TickerPriceOut(
+            ticker=ticker,
+            source=by_ticker.get(ticker),
+            basis=of["basis"],
+            as_of=of["as_of"],
+            fetched_at=fetched.isoformat() if fetched else None,
+            problem="no source has a price for it" if ticker in missing else of["stale"],
+        )
+
     return PriceProvenanceOut(
-        by_ticker=dict(price_prov.get("by_ticker", {})),
-        yfinance_fallback_used=market_data.yfinance_fallback_tickers(
-            price_prov.get("by_ticker", {})
-        ),
-        massive_fallback_used=market_data.massive_fallback_tickers(price_prov.get("by_ticker", {})),
-        missing=price_prov.get("missing", []),
+        by_ticker=dict(by_ticker),
+        yfinance_fallback_used=market_data.yfinance_fallback_tickers(by_ticker),
+        massive_fallback_used=market_data.massive_fallback_tickers(by_ticker),
+        missing=list(missing),
         trading_days=int(len(price_frame)),
+        details=[detail(t) for t in sorted({*by_ticker, *missing})],
+        holdings=coverage.holdings,
+        covered_holdings=coverage.covered,
+        count_coverage=round(coverage.by_count, 4),
+        value_coverage=None if coverage.by_value is None else round(coverage.by_value, 4),
     )
 
 
@@ -137,39 +161,50 @@ def _price_frame_as_of(price_frame) -> "str | None":
     return None
 
 
-def _price_confidence_parts(price_prov: dict, price_frame, dropped: list[str]):
-    """Per-source price FieldProvenance rows + missing rows, shared by score +
-    report so provenance stays in lock-step. Uses the same market_data source
-    labels ('massive' / 'yfinance')."""
+def _price_confidence_parts(price_prov: dict, price_frame, coverage):
+    """Per-source price FieldProvenance rows + the holdings left out, shared by
+    score + report so provenance stays in lock-step. Uses the same market_data
+    source labels ('massive' / 'yfinance')."""
     from ...services import confidence as _conf
 
-    by = dict(price_prov.get("by_ticker", {}) or {})
-    as_of = _price_frame_as_of(price_frame)
-    total = max(1, len(by))
+    by = dict(price_prov.get("by_ticker") or {})
+    dates, behind = price_prov.get("as_of") or {}, price_prov.get("stale") or {}
+    downloads = price_prov.get("fetched_at") or {}
+    total = max(1, len(by) + len(price_prov.get("missing") or []))
+    frame_as_of = _price_frame_as_of(price_frame)
     sources = []
     for src in ("massive", "yfinance"):
-        n = sum(1 for s in by.values() if s == src)
-        if n:
-            sources.append(
-                _conf.field_provenance(
-                    "price", src, coverage=round(n / total, 3), as_of=as_of, critical=True
-                )
+        served = sorted(t for t, s in by.items() if s == src)
+        if not served:
+            continue
+        late = [t for t in served if t in behind]
+        fetched = [downloads[t] for t in served if downloads.get(t)]
+        sources.append(
+            _conf.field_provenance(
+                "price",
+                src,
+                coverage=round(len(served) / total, 3),
+                # The oldest of them: a source is as fresh as its latest ticker.
+                as_of=min((dates[t] for t in served if dates.get(t)), default=frame_as_of),
+                fetched_at=min(fetched).isoformat() if fetched else None,
+                stale=bool(late),
+                critical=True,
+                note="Behind the last session: " + ", ".join(late) if late else None,
             )
+        )
     if not sources:
         sources.append(
-            _conf.field_provenance("price", "yfinance", coverage=0.0, as_of=as_of, critical=True)
+            _conf.field_provenance(
+                "price", "yfinance", coverage=0.0, as_of=frame_as_of, critical=True
+            )
         )
     missing = [
         _conf.field_provenance(
-            f"price ({t})",
-            "unavailable",
-            missing_reason="insufficient_history",
-            coverage=0.0,
-            critical=True,
+            f"price ({name})", "unavailable", missing_reason=reason, coverage=0.0, critical=True
         )
-        for t in (dropped or [])
+        for name, reason in sorted(coverage.missing.items())
     ]
-    return sources, missing, as_of
+    return sources, missing, frame_as_of
 
 
 def _reasons_to_confidence(reason_codes, keep: set[str]):
@@ -194,14 +229,13 @@ def _reasons_to_confidence(reason_codes, keep: set[str]):
     return out
 
 
-def _score_data_confidence(metrics, price_prov, price_frame, reason_codes):
+def _score_data_confidence(metrics, price_prov, price_frame, coverage, reason_codes):
     """Map the score's OWN confidence (data_quality/coverage/observations/dropped)
     into the unified contract. Preserves the engine's math — this only assembles."""
     from ...services import confidence as _conf
 
-    dropped = list(getattr(metrics, "dropped_tickers", []) or [])
-    sources, missing, as_of = _price_confidence_parts(price_prov, price_frame, dropped)
-    cov = float(getattr(metrics, "data_coverage", 0.0) or 0.0)
+    sources, missing, as_of = _price_confidence_parts(price_prov, price_frame, coverage)
+    cov = coverage.share
     obs = int(getattr(metrics, "observations", 0) or 0)
     obs_adequacy = max(0.0, min(1.0, obs / 60.0))
     # Prices are THE critical input; an under-observed book also can't support a
@@ -213,7 +247,7 @@ def _score_data_confidence(metrics, price_prov, price_frame, reason_codes):
     # badges never disagree (portfolio_scoring uses 0.80/0.50 cutoffs).
     engine_label = getattr(metrics, "confidence", None)
     engine_label = engine_label if engine_label in ("high", "medium", "low") else None
-    extra = _reasons_to_confidence(
+    extra = coverage.reasons() + _reasons_to_confidence(
         reason_codes, {"low_data_confidence", "missing_price_data", "short_history"}
     )
     return _conf.build_data_confidence(
@@ -229,16 +263,13 @@ def _score_data_confidence(metrics, price_prov, price_frame, reason_codes):
     )
 
 
-def _report_data_confidence(price_prov, price_frame, notes):
+def _report_data_confidence(price_prov, price_frame, coverage, notes):
     """Assemble the risk report's confidence block. The report has no scalar
     confidence today, so a default is derived from coverage + history; the
     conviction cap enforces rule #3 identically to the score."""
     from ...services import confidence as _conf
 
-    by = dict(price_prov.get("by_ticker", {}) or {})
-    miss = list(price_prov.get("missing", []) or [])
-    n_total = max(1, len(by) + len(miss))
-    overall = len(by) / n_total
+    overall = coverage.share
     trading_days = int(len(price_frame)) if price_frame is not None else 0
     hist_adequacy = max(0.0, min(1.0, trading_days / 60.0))
     notes_blob = " ".join(notes or []).lower()
@@ -249,18 +280,8 @@ def _report_data_confidence(price_prov, price_frame, notes):
     # the 0.70 low-cap boundary (the cap check is strict `<`) and actually caps
     # conviction, rather than sitting exactly on it and slipping through.
     critical = min(overall, hist_adequacy) * (0.6 if benchmark_missing else 1.0)
-    sources, _, as_of = _price_confidence_parts(price_prov, price_frame, [])
-    missing = [
-        _conf.field_provenance(
-            f"price ({t})",
-            "unavailable",
-            missing_reason="empty",
-            coverage=0.0,
-            critical=True,
-        )
-        for t in miss
-    ]
-    extra = []
+    sources, missing, as_of = _price_confidence_parts(price_prov, price_frame, coverage)
+    extra = coverage.reasons()
     if benchmark_missing:
         extra.append(
             _conf.ConfidenceReason(
@@ -623,6 +644,18 @@ def _account_value_metrics(value, contributed_capital: float) -> dict:
     }
 
 
+def _score_input_health(metrics, coverage) -> dict:
+    """The score's input health over the whole account. The engine only sees the
+    holdings that had a price, so alone it calls a half-priced book complete."""
+    quality = min(metrics.data_quality if metrics.data_quality is not None else 1.0, coverage.share)
+    return {
+        "data_coverage": coverage.by_value,
+        "data_quality": quality,
+        "confidence": confidence_label(quality),
+        "dropped_tickers": sorted(coverage.missing),
+    }
+
+
 def _cents(value: float | None) -> float | None:
     return None if value is None else round(value, 2)
 
@@ -727,9 +760,8 @@ def score_from_active_endpoint(
             details={"tickers": tickers},
         )
 
-    # Build market_value per holding from the most-recent close. Any
-    # ticker the fetcher couldn't resolve is dropped silently — the
-    # data_quality_notes from the engine will flag low coverage.
+    # Build market_value per holding from the most-recent close. The engine never
+    # sees a ticker without one; ``price_coverage`` below names it.
     positions_input = []
     try:
         from domain.models import AssetPositionInput, PortfolioInput
@@ -859,14 +891,18 @@ def score_from_active_endpoint(
     )
 
     response = _serialize_score(score)
+    coverage = price_coverage(
+        value, price_prov.get("by_ticker") or {}, response.metrics.dropped_tickers
+    )
+    account_metrics.update(_score_input_health(response.metrics, coverage))
     merged_metrics = response.metrics.model_copy(update=account_metrics)
     response = response.model_copy(
         update={
             "metrics": merged_metrics,
-            "price_provenance": _price_provenance(price_prov, price_frame),
+            "price_provenance": _price_provenance(price_prov, price_frame, coverage),
             "concentration": concentration,
             "data_confidence": _score_data_confidence(
-                merged_metrics, price_prov, price_frame, response.reason_codes
+                merged_metrics, price_prov, price_frame, coverage, response.reason_codes
             ),
         }
     )
@@ -2360,13 +2396,14 @@ def compute_active_report(
             f"Only {len(price_frame)} trading days of price history; "
             "annualized risk estimates are low-confidence."
         )
+    coverage = price_coverage(value, price_prov.get("by_ticker") or {})
     out = out.model_copy(
         update={
             "risk_preference": resolved_profile.value,
             "risk_preference_source": resolved_profile.source,
-            "price_provenance": _price_provenance(price_prov, price_frame),
+            "price_provenance": _price_provenance(price_prov, price_frame, coverage),
             "data_quality_notes": notes,
-            "data_confidence": _report_data_confidence(price_prov, price_frame, notes),
+            "data_confidence": _report_data_confidence(price_prov, price_frame, coverage, notes),
             "component_return": _component_return_rows(price_frame, weights),
             "correlation": _correlation_block(report, weights, price_frame),
             "rolling_volatility": _rolling_volatility_block(

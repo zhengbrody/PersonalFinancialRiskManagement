@@ -162,12 +162,17 @@ def record_snapshot(
 
         # Deterministic input-health snapshot (the data_quality JSONB column was
         # reserved in migration 0004 and is now populated).
+        def health(key: str) -> Any:
+            # What the user was shown covers the whole account; the engine's own
+            # figure only the holdings it was given.
+            return extra[key] if key in extra else getattr(m, key, None)
+
         data_quality = {
-            "confidence": getattr(m, "confidence", None),
-            "data_quality": _finite(getattr(m, "data_quality", None)),
+            "confidence": health("confidence"),
+            "data_quality": _finite(health("data_quality")),
             "observations": int(getattr(m, "observations", 0) or 0),
-            "data_coverage": _finite(getattr(m, "data_coverage", None)),
-            "dropped_tickers": list(getattr(m, "dropped_tickers", ()) or []),
+            "data_coverage": _finite(health("data_coverage")),
+            "dropped_tickers": list(health("dropped_tickers") or []),
             "account_valued": not unvalued,
         }
         # Compact concentration summary (top name / top sector / HHI) for the

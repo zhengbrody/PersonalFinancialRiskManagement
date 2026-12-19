@@ -71,7 +71,7 @@ def _data_quality_score(
     return _clamp(base * (1.0 if beta_estimable else 0.95), 0.0, 1.0)
 
 
-def _confidence_label(data_quality: float) -> str:
+def confidence_label(data_quality: float) -> str:
     if data_quality >= _CONF_HIGH:
         return "high"
     if data_quality >= _CONF_MED:
@@ -689,7 +689,7 @@ def compute_portfolio_metrics(
         n_dropped=len(rs.dropped),
         beta_estimable=bool(np.isfinite(beta)),
     )
-    confidence = _confidence_label(data_quality)
+    confidence = confidence_label(data_quality)
     if confidence != "high":
         detail = f"Data confidence is {confidence} (quality {data_quality:.0%})"
         if rs.dropped:

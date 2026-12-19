@@ -447,6 +447,17 @@ def test_a_book_with_an_unpriced_holding_has_a_score_but_no_account_value(
     assert data["risk_outlook"]["margin"]["status"] == "unavailable"
     assert saved["extra_metrics"]["unvalued_holdings"] == ["ZZZ"]
 
+    # One of two holdings is priced: never reported as full coverage.
+    assert (metrics["data_coverage"], metrics["data_quality"]) == (None, 0.5)
+    assert (metrics["confidence"], metrics["dropped_tickers"]) == ("medium", ["ZZZ"])
+    confidence = data["data_confidence"]
+    assert confidence["overall_coverage"] == 0.5 and confidence["label"] == "medium"
+    assert [m["field"] for m in confidence["missing"]] == ["price (ZZZ)"]
+    assert confidence["conviction_cap"] == "low"
+    provenance = data["price_provenance"]
+    assert (provenance["covered_holdings"], provenance["holdings"]) == (1, 2)
+    assert (provenance["count_coverage"], provenance["value_coverage"]) == (0.5, None)
+
 
 def _run_score(test_client, token, fake_active_portfolio, fake_price_history, holdings):
     fake_active_portfolio.set(holdings)
