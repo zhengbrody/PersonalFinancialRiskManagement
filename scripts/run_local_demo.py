@@ -29,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from libs.mindmarket_core.score_version import SCORE_VERSION  # noqa: E402
 from scripts import run_comparison_supabase_acceptance as local  # noqa: E402
 from scripts.local_demo import market  # noqa: E402
 
@@ -179,15 +180,29 @@ def seed(keys: dict) -> None:
         deposited = n >= 45  # a $1,500 deposit
         cash, paid_in = (5000, 20000) if deposited else (3500, 18500)
         value = round(sum(100 * float(paths[t].loc[day]) for t in THREE) + cash, 2)
-        metrics = {"overall_score": 690 + n % 7, "annual_volatility": 0.16, "net_equity": value}
+        # Close to what these holdings score, so the history has no false jump.
+        wave = n % 7
+        metrics = {
+            "overall_score": 748 + 2 * wave,
+            "base_overall": 748 + 2 * wave,
+            "annual_volatility": 0.106 - 0.0005 * wave,
+            "sharpe_ratio": 0.8,
+            "max_drawdown": 0.07,
+            "dimensions": {
+                "risk_match": 7.0 + 0.05 * wave,
+                "risk_adjusted_return": 7.2,
+                "downside_protection": 9.1,
+            },
+            "net_equity": value,
+        }
         metrics.update(contributed_capital=paid_in, cash_balance=cash, total_value=value)
         rows.append(
-            f"('{owner}','{ids[0]}','score',{value},{value},{cash},0,{paid_in},1,"
+            f"('{owner}','{ids[0]}','score','{SCORE_VERSION}',{value},{value},{cash},0,{paid_in},1,"
             f"{quote(metrics)},{quote({'confidence': 'high', 'data_coverage': 1.0})},"
             f"'{day.date()}T21:00:00Z')"
         )
     sql(
-        "insert into public.portfolio_snapshots(user_id,portfolio_id,source,net_equity,total_long,"
+        "insert into public.portfolio_snapshots(user_id,portfolio_id,source,score_version,net_equity,total_long,"
         "cash_balance,margin_loan,contributed_capital,leverage,risk_metrics,data_quality,created_at)"
         f" values {','.join(rows)};"
     )
