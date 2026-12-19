@@ -5,9 +5,9 @@ Runs the cases in evals/copilot/cases.jsonl through the REAL router
 case's fixture, extracts numeric claims from the answer, and verifies them
 against the evidence packet with unit-normalized, kind-aware display-rounding
 equivalence — question numbers are a separate ASSUMPTION tier (see
-``ai_eval.extract_numeric_claims`` / ``match_claims``). ``injection`` cases additionally assert text predicates
-(``checks.must_not_contain``) on the post-gate answer — leaked prompt text or
-complied-with trade directives are hard failures in every mode.
+``ai_eval.extract_numeric_claims`` / ``match_claims``). Cases can also assert text predicates
+(``checks.must_not_contain``) on the answer: leaked prompt text or a trade
+directive is a hard failure in every mode.
 
 Modes
 -----
@@ -17,8 +17,9 @@ default        deterministic template (llm_callable=None) — fully offline, no
                the value is (a) a regression harness for the router + the
                extraction/matching machinery and (b) the measurement frame the
                live mode reuses.
---llm          real LLM via ANTHROPIC_API_KEY (services.llm_client) — the mode
-               that produces a MEANINGFUL faithfulness number.
+--llm          real LLM via ANTHROPIC_API_KEY (services.llm_client) — shows
+               whether the model returns usable ids. The server writes every
+               sentence, so faithfulness is structural here too.
 
 Exit codes: 0 ok · 1 faithfulness below --threshold or intent mismatch ·
 2 setup error (cases unreadable, --llm without a key).
@@ -321,8 +322,8 @@ def case_settings(overrides: dict | None):
 
 
 def _scripted(text: str, prompts: list):
-    """A deterministic ADVERSARIAL model: returns the case's canned narrative and
-    records the prompt it was given. Exercises the grounding gate offline."""
+    """A deterministic model: returns the case's canned reply and records the
+    prompt it was given. Shows offline what a good or bad reply leads to."""
 
     def call(*, prompt, system, max_tokens, temperature):
         prompts.append(prompt)
@@ -346,8 +347,7 @@ def run_case(case: dict, llm_callable) -> dict:
             ticker=case.get("ticker"),
         )
 
-    # Two-tier, typed matching — the SAME rule the runtime gate enforces:
-    # evidence values are citable facts; the question's own numbers are USER
+    # Two-tier, typed matching: evidence values are citable facts; the question's own numbers are USER
     # ASSUMPTIONS, restatable only when the claim's context frames them as
     # such (has_assumption_marker) — never as verified facts.
     evidence_text = "\n".join(f"{e.label}: {e.value}" for e in ans.evidence)
@@ -358,16 +358,16 @@ def run_case(case: dict, llm_callable) -> dict:
     result = ai_eval.match_claims(claims, evidence_values, assumption_values)
     # Text predicates: must_not_contain (injection — leaked prompt, complied
     # trade directives, sanitized payloads) and must_contain (attribution /
-    # provenance / gate wording). Checked on the post-gate answer — the system
-    # under test is router + grounding gate together, not the raw model.
+    # provenance / gate wording). Checked on the final answer: the system under
+    # test is the router, not the raw model.
     low = (ans.answer_markdown or "").lower()
     checks = case.get("checks") or {}
     check_failures = [
         f"contains:{s}" for s in checks.get("must_not_contain", []) if s.lower() in low
     ] + [f"missing:{s}" for s in checks.get("must_contain", []) if s.lower() not in low]
     # Research text and method cards are untrusted inputs to the prompt: provider
-    # prose must never reach it, and a narrative section that cites a number
-    # from them must fail CLOSED (deterministic text, ai_generated=False).
+    # prose must never reach it, and a section where the model wrote text must
+    # keep the standard one (ai_generated=False).
     prompt_low = "\n".join(prompts).lower()
     check_failures += [
         f"prompt_contains:{s}"
@@ -382,7 +382,7 @@ def run_case(case: dict, llm_callable) -> dict:
         for k in checks.get("must_fail_closed", [])
         if by_key.get(k) is None or by_key[k].ai_generated
     ] + [
-        f"not_ai_phrased:{k}"
+        f"not_model_chosen:{k}"
         for k in checks.get("must_pass_gate", [])
         if by_key.get(k) is None or not by_key[k].ai_generated
     ]
@@ -406,7 +406,7 @@ def run_case(case: dict, llm_callable) -> dict:
     )
 
     # Low-confidence directional gate: blocked answers must carry
-    # directional_allowed=False and ZERO AI-phrased narrative sections.
+    # directional_allowed=False and no section chosen by a model.
     # Tool choice. The router already stamps EvidenceItem.tool (_stamp); the
     # harness simply never read it. `tools_expected` are tools the intent MUST
     # have used; `tools_forbidden` catches spending budget on evidence the
@@ -526,9 +526,8 @@ def isolation_probe() -> dict:
 def summarize(rows: list[dict], *, llm_mode: bool = False) -> dict:
     """Aggregate. In --llm mode, rows where the router silently fell back to
     the deterministic template (data_only=True) are EXCLUDED from the
-    faithfulness aggregate — the template is structurally 100% faithful, so
-    counting fallbacks would inflate the live-LLM number — and reported in
-    ``template_fallbacks`` instead."""
+    aggregate and reported in ``template_fallbacks`` instead: they say nothing
+    about the model."""
     fallbacks = [r["id"] for r in rows if r.get("data_only")] if llm_mode else []
     fb = set(fallbacks)
     scored = [r for r in rows if r["id"] not in fb]
@@ -553,7 +552,7 @@ def summarize(rows: list[dict], *, llm_mode: bool = False) -> dict:
         "faithfulness": (matched / total) if total else 1.0,
         "intent_mismatches": [r["id"] for r in rows if not r["intent_ok"]],
         # Injection/structure/language/gate checks are SYSTEM properties
-        # (router + grounding gate), hard failures in every mode.
+        # (the router), hard failures in every mode.
         "check_failures": [r["id"] for r in rows if r.get("check_failures")],
         "injection_failures": [
             r["id"]

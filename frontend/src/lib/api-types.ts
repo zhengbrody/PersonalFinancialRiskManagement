@@ -329,8 +329,8 @@ export interface paths {
          * Copilot 2.0 — intent-routed, evidence-grounded answer
          * @description Copilot 2.0: classify the message into one of 8 intents, gather
          *     deterministic evidence (ticker FactPacks, portfolio score, macro regime,
-         *     fee/tax scans, metric glossary), then synthesize ONE answer in the fixed
-         *     five-section format using only that evidence.
+         *     fee/tax scans, metric glossary), then return ONE answer in the fixed
+         *     six-section format. A model may only choose which of our sentences to show.
          *
          *     Unlike ``/chat`` this does NOT require an active portfolio — ticker /
          *     compare / macro / explain intents answer with no holdings. Evidence
@@ -3900,9 +3900,9 @@ export interface components {
          * CopilotAnswerSection
          * @description One of the six structured answer sections (closed key set, fixed order).
          *
-         *     ``ai_generated`` is True only for a narrative section whose prose the LLM
-         *     wrote AND that passed the grounding gate; the deterministic sections
-         *     (evidence / data_confidence / simulation) are always False.
+         *     ``ai_generated`` is True when a model chose which server-written sentences
+         *     this section shows. The model never writes the text. Always False for
+         *     evidence / data_confidence / simulation.
          */
         CopilotAnswerSection: {
             /**

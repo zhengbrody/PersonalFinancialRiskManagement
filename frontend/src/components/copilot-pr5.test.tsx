@@ -100,7 +100,7 @@ describe("six-section renderer", () => {
     }
     expect(screen.getByText(/what-if · not a market fact/i)).toBeInTheDocument();
     expect(screen.getByText("Educational analysis, not financial advice.")).toBeInTheDocument();
-    expect(screen.getByText(/AI-phrased · numeric values checked against sources/i)).toBeInTheDocument();
+    expect(screen.getByText(/Facts picked by AI · text and numbers are ours/i)).toBeInTheDocument();
   });
 
   it("evidence rows expand to show the computing tool and source tier", () => {

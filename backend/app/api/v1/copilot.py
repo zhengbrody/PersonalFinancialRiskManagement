@@ -150,8 +150,8 @@ def copilot_ask_endpoint(
 ):
     """Copilot 2.0: classify the message into one of 8 intents, gather
     deterministic evidence (ticker FactPacks, portfolio score, macro regime,
-    fee/tax scans, metric glossary), then synthesize ONE answer in the fixed
-    five-section format using only that evidence.
+    fee/tax scans, metric glossary), then return ONE answer in the fixed
+    six-section format. A model may only choose which of our sentences to show.
 
     Unlike ``/chat`` this does NOT require an active portfolio — ticker /
     compare / macro / explain intents answer with no holdings. Evidence
@@ -338,8 +338,8 @@ def _record_ask_cost_inner(user_id: str, result, started: float, llm: object) ->
     from ...services.ai_telemetry import input_hash, record_ai_call
 
     ev_text = "\n".join(f"{e.label}:{e.value}" for e in result.evidence)
-    # How many LLM-phrased narrative sections the grounding gate replaced with
-    # deterministic text (privacy-safe scalar; None on the all-deterministic path).
+    # How many of the three sections a model may choose kept the standard text
+    # (privacy-safe scalar; None on the all-deterministic path).
     narrative_keys = {"direct_answer", "portfolio_relevance", "what_would_change"}
     sections_failed = (
         sum(1 for s in result.sections if s.key in narrative_keys and not s.ai_generated)

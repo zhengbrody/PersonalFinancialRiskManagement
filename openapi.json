@@ -3869,7 +3869,7 @@
         "type": "object"
       },
       "CopilotAnswerSection": {
-        "description": "One of the six structured answer sections (closed key set, fixed order).\n\n``ai_generated`` is True only for a narrative section whose prose the LLM\nwrote AND that passed the grounding gate; the deterministic sections\n(evidence / data_confidence / simulation) are always False.",
+        "description": "One of the six structured answer sections (closed key set, fixed order).\n\n``ai_generated`` is True when a model chose which server-written sentences\nthis section shows. The model never writes the text. Always False for\nevidence / data_confidence / simulation.",
         "properties": {
           "ai_generated": {
             "default": false,
@@ -27242,7 +27242,7 @@
     },
     "/api/v1/copilot/ask": {
       "post": {
-        "description": "Copilot 2.0: classify the message into one of 8 intents, gather\ndeterministic evidence (ticker FactPacks, portfolio score, macro regime,\nfee/tax scans, metric glossary), then synthesize ONE answer in the fixed\nfive-section format using only that evidence.\n\nUnlike ``/chat`` this does NOT require an active portfolio \u2014 ticker /\ncompare / macro / explain intents answer with no holdings. Evidence\ngathering is fail-soft (a dead provider just thins the evidence).\nCredit-gated (LLM); fail-open on a metering blip; data-only without a key.",
+        "description": "Copilot 2.0: classify the message into one of 8 intents, gather\ndeterministic evidence (ticker FactPacks, portfolio score, macro regime,\nfee/tax scans, metric glossary), then return ONE answer in the fixed\nsix-section format. A model may only choose which of our sentences to show.\n\nUnlike ``/chat`` this does NOT require an active portfolio \u2014 ticker /\ncompare / macro / explain intents answer with no holdings. Evidence\ngathering is fail-soft (a dead provider just thins the evidence).\nCredit-gated (LLM); fail-open on a metering blip; data-only without a key.",
         "operationId": "copilot_ask_endpoint_api_v1_copilot_ask_post",
         "requestBody": {
           "content": {
