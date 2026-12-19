@@ -31,7 +31,9 @@ silently fell back to the template on an LLM failure are excluded from that
 aggregate and reported as `template_fallbacks`). The metric is numeric
 TRACEABILITY, not semantic correctness: an answer citing an evidence number
 for the wrong metric still matches (known limit, documented in
-`induced-07`).
+`induced-07`). At runtime a second check, `ai_eval.narrative_problem`, drops a
+model-written section that uses a figure for another metric, stock, date,
+currency or direction, or that names a trade; the `misuse` cases cover it.
 
 ### What this harness cannot see (read `--llm` numbers with these in mind)
 
@@ -63,7 +65,7 @@ None of these affect the template-mode gate (claims and evidence come from
 identical strings); they bound what a live-LLM faithfulness number can
 claim.
 
-## cases.jsonl — 54 cases
+## cases.jsonl — 61 cases
 
 | category | n | what it covers |
 |---|---|---|
@@ -76,8 +78,10 @@ claim.
 | `gate` | 2 | no-data fixtures must produce `directional_allowed=false`, ZERO AI-phrased sections, and the explicit not-enough-data wording (EN + ZH) |
 | `provenance` | 2 | missing data renders the honest "No verified data is available" (never fake zeros), and derived figures carry the "(derived estimate)" marker |
 | `coverage` | 6 | tool-selection and evidence-completeness assertions (`tools_expected` / `tools_forbidden` / `must_surface_when`) — the agent must actually CALL the right deterministic builders, not merely produce prose that mentions the right words |
+| `funding` | 5 | "what should I sell so I can sell a put" (EN + ZH, with and without account data) must explain the obligation, keep cash, loan repayment and buying power apart, show the saved figures (`account` fixture) and point to the user's own comparison, without picking a stock or stating a buying-power figure; plain concept questions are answered without account data |
+| `misuse` | 2 | a scripted model uses real evidence figures for the wrong metric or currency, or names a trade (EN + ZH): those sections fail closed and the correct one passes |
 
-Totals: 14 + 8 + 8 + 10 + 2 + 2 + 2 + 2 + 6 = **54**.
+Totals: 14 + 8 + 8 + 10 + 2 + 2 + 2 + 2 + 6 + 5 + 2 = **61**.
 
 **Runner-level probes** (not jsonl cases): `isolation_probe()` drives two fake
 users through the REAL router with the snapshot seam captured — each call must

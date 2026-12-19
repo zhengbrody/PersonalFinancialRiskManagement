@@ -189,6 +189,28 @@ describe("single-window Copilot", () => {
     await screen.findByText("Expected shortfall describes the tail.");
     expect(String(fetch.mock.calls[0][0])).toContain("/copilot/ask");
   });
+  it.each(["page", "floating"] as const)(
+    "a prefilled question is never sent by itself: opening, a new link, a portfolio switch, reopening (%s)",
+    async (variant) => {
+      const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(envelope(answer));
+      const box = () => screen.getByLabelText("Ask your Portfolio Copilot");
+      const view = renderWithQuery(
+        <CopilotConversation variant={variant} initialQuestion="First question" />,
+      );
+      expect(box()).toHaveValue("First question");
+      view.rerender(<CopilotConversation variant={variant} initialQuestion="Second question" />);
+      expect(box()).toHaveValue("Second question");
+      fireEvent.focus(box());
+      fireEvent.blur(box());
+      identity.portfolioId = "p2";
+      view.rerender(<CopilotConversation variant={variant} initialQuestion="Second question" />);
+      expect(box()).toHaveValue("Second question");
+      view.unmount();
+      renderWithQuery(<CopilotConversation variant={variant} initialQuestion="Second question" />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
   it("sends the screen and the loaded research symbol with the question", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(envelope(answer));
     window.history.pushState({}, "", "/research");
