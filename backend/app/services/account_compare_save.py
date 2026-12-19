@@ -276,7 +276,7 @@ def default_title(result: PlanResult) -> str:
     if not result.plan.changes:
         return "Keep the account as it is"
     parts = [
-        f"{'Sell' if c.amount_usd < 0 else 'Buy'} ${abs(c.amount_usd):,.2f} of {c.ticker}"
+        f"{'Sell' if c.amount_usd < 0 else 'Buy'} {account_compare.dollars(abs(c.amount_usd))} of {c.ticker}"
         for c in result.plan.changes
     ]
     title = "What if: " + ", ".join(parts)
@@ -455,7 +455,7 @@ def _watched(saved: SavedAccountPlan, side: CompareSide) -> float | None:
 
 def _watched_text(metric: str, value: float) -> str:
     if metric == "scenario_loss":
-        return f"${value:,.2f}"
+        return account_compare.dollars(value)
     return f"{value:.2f}x" if metric == "leverage" else f"{value:.1%}"
 
 
@@ -483,10 +483,13 @@ def _material(saved: SavedAccountPlan, now: CompareSide) -> tuple[bool | None, s
     moved = abs(now_value - then_value) >= MATERIAL_MOVE * abs(then_value) and (
         now_value != then_value
     )
+    label = _WATCH_LABEL[saved.watch_metric]
+    then_text = _watched_text(saved.watch_metric, then_value)
+    now_text = _watched_text(saved.watch_metric, now_value)
     text = (
-        f"{_WATCH_LABEL[saved.watch_metric]} was "
-        f"{_watched_text(saved.watch_metric, then_value)} and is now "
-        f"{_watched_text(saved.watch_metric, now_value)}."
+        f"{label} is still {now_text}."
+        if then_text == now_text
+        else f"{label} was {then_text} and is now {now_text}."
     )
     return crossed or moved, text
 
@@ -575,7 +578,8 @@ def _stale(
             worth = usd(Decimal(str(shares_now)) * closes[ticker])
             if worth < -amount:
                 notes.append(
-                    f"Your {ticker} is worth ${worth:,.2f}, less than the ${-amount:,.2f} in the plan."
+                    f"Your {ticker} is worth {account_compare.dollars(worth)}, less than the "
+                    f"{account_compare.dollars(-amount)} in the plan."
                 )
     for ticker in sorted(set(context.holdings) - set(signed.account.holdings)):
         notes.append(f"{ticker} is new in your holdings.")
@@ -590,7 +594,8 @@ def _stale(
     ):
         if then != current_value:
             notes.append(
-                f"Your recorded {label} was ${then:,.2f} and is now ${current_value:,.2f}."
+                f"Your recorded {label} was {account_compare.dollars(then)} and is now "
+                f"{account_compare.dollars(current_value)}."
             )
     if preference != saved.snapshot.risk_preference:
         notes.append("You changed your risk preference. This review still uses the old one.")

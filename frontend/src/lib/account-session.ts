@@ -34,6 +34,8 @@ export function useAmounts() {
     usd: (v: number | null | undefined, o?: { cents?: boolean }) => (hidden ? HIDDEN_TEXT : usd(v, o)),
     signedUsd: (v: number | null | undefined, o?: { cents?: boolean }) =>
       hidden ? HIDDEN_TEXT : signedUsd(v, o),
+    /** A sentence or plan name that can carry dollar amounts of its own. */
+    text: (s: string) => (hidden ? s.replace(/[−+-]?\$\d[\d,]*(\.\d+)?/g, HIDDEN_TEXT) : s),
   };
 }
 

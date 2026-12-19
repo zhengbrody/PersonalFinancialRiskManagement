@@ -291,7 +291,7 @@ function Simulation({
         {partial && <p className="text-sm text-muted-foreground">Fix the missing values above to run this.</p>}
         {error && !isIncomplete(error) && (
           <p role="alert" className="text-sm text-destructive">
-            {runErrorText(error)}
+            {money.text(runErrorText(error))}
           </p>
         )}
       </div>

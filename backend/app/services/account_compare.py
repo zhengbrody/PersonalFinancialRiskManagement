@@ -100,8 +100,9 @@ def _exact(value: object) -> Decimal:
     return Decimal(str(value)).quantize(Decimal("1e-8"))
 
 
-def _dollars(value: Decimal) -> str:
-    return f"${usd(value):,.2f}"
+def dollars(value: Decimal | float) -> str:
+    """For a sentence: cents only when there are some."""
+    return f"${usd(Decimal(str(value))):,.2f}".removesuffix(".00")
 
 
 # ── what can be valued ─────────────────────────────────────────────
@@ -305,8 +306,8 @@ def _apply(book: _Book, plan: UserPlan, number: int) -> tuple[_Book, Decimal]:
             if sold > held:
                 reject(
                     "sell_exceeds_holding",
-                    f"You hold {_dollars(held)} of {change.ticker}, less than the "
-                    f"{_dollars(sold)} you want to sell.",
+                    f"You hold {dollars(held)} of {change.ticker}, less than the "
+                    f"{dollars(sold)} you want to sell.",
                     plan=number,
                     ticker=change.ticker,
                     available=usd(held),
@@ -327,7 +328,7 @@ def _apply(book: _Book, plan: UserPlan, number: int) -> tuple[_Book, Decimal]:
         if net_bought > cash:
             reject(
                 "not_enough_cash",
-                f"This needs {_dollars(net_bought)} in cash and the account has {_dollars(cash)}.",
+                f"This needs {dollars(net_bought)} in cash and the account has {dollars(cash)}.",
                 plan=number,
                 available=usd(cash),
             )
@@ -337,7 +338,7 @@ def _apply(book: _Book, plan: UserPlan, number: int) -> tuple[_Book, Decimal]:
         if loan <= -CENT:
             reject(
                 "repayment_exceeds_loan",
-                f"This would repay {_dollars(-net_bought)} and the loan is {_dollars(book.loan)}.",
+                f"This would repay {dollars(-net_bought)} and the loan is {dollars(book.loan)}.",
                 plan=number,
                 available=usd(book.loan),
             )
@@ -354,7 +355,7 @@ def _kind(plan: UserPlan, flow: Decimal, same_preference: bool) -> tuple[Compare
     if flow != 0:
         moved = "adds" if flow > 0 else "takes out"
         return "hypothetical_mix", (
-            f"This {moved} {_dollars(abs(flow))}, so the two sides hold different amounts of "
+            f"This {moved} {dollars(abs(flow))}, so the two sides hold different amounts of "
             "money. A smaller or larger loss would come partly from that."
         )
     if not same_preference:
@@ -406,8 +407,8 @@ def _side(
     if equity <= 0 or gross / equity > MAX_LEVERAGE:
         reject(
             "unsupported_leverage",
-            f"The account would be worth {_dollars(equity)} after the loan, with "
-            f"{_dollars(gross)} invested or in cash. That is outside what can be compared here.",
+            f"The account would be worth {dollars(equity)} after the loan, with "
+            f"{dollars(gross)} invested or in cash. That is outside what can be compared here.",
         )
     down = parallel_shock(book.values, shock_pct)
     up = parallel_shock(book.values, -shock_pct)
@@ -436,6 +437,13 @@ def _side(
 
 
 # ── the comparison ─────────────────────────────────────────────────
+
+
+_BASIS_NOTE = {
+    "split_adjusted_price": "Past price moves leave out dividends.",
+    "adjusted_close": "Past price moves count dividends.",
+    "mixed": "Some past price moves count dividends and some do not, so read them as rough.",
+}
 
 
 def _price_basis(basis: dict[str, str], symbols: list[str]):
@@ -574,13 +582,7 @@ def _limitations(
             "they can differ from the Today page. They assume 4.5% a year on cash and on the "
             "loan, and a real loss can be larger."
         )
-        if basis == "split_adjusted_price":
-            notes.append("Past swings use share prices only, so dividends are left out.")
-        elif basis == "mixed":
-            notes.append(
-                "Past prices come from mixed sources: some include dividends and some do not. "
-                "Read the past swings as rough."
-            )
+        notes.append(_BASIS_NOTE[basis])
     else:
         notes.append(
             "There are too few shared days of price history for past swings or a health score."

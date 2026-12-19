@@ -50,13 +50,13 @@ export function PlanReview({
       {review?.status === "account_incomplete" && (
         <p role="status">
           Some holdings have no usable value today, so we cannot compare. These are the figures you saved.{" "}
-          {review.status_detail}{" "}
+          {money.text(review.status_detail ?? "")}{" "}
           <Link href="/portfolios" className="font-medium text-primary underline">
             Fix this in Holdings
           </Link>
         </p>
       )}
-      {now && review?.status_detail && <p className="font-medium">{review.status_detail}</p>}
+      {now && review?.status_detail && <p className="font-medium">{money.text(review.status_detail)}</p>}
 
       <CompareTable
         columns={[
@@ -67,8 +67,10 @@ export function PlanReview({
         limitUsd={saved.loss_limit_usd}
       />
       <p className="text-muted-foreground">
-        Prices from {day(saved.snapshot.price_as_of)}
-        {now && ` and ${day(review?.now_price_as_of)}`}. Fees, tax and loan interest are not included.
+        {now && review?.now_price_as_of === saved.snapshot.price_as_of
+          ? `Both sides use prices from ${day(saved.snapshot.price_as_of)}`
+          : `Prices from ${day(saved.snapshot.price_as_of)}${now ? ` and ${day(review?.now_price_as_of)}` : ""}`}
+        . Fees, tax and loan interest are not included.
       </p>
 
       {now && review?.net_equity_change && (
@@ -99,7 +101,7 @@ export function PlanReview({
           <h4 className="font-medium">What no longer matches</h4>
           <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
             {review.stale_assumptions.map((text) => (
-              <li key={text}>{text}</li>
+              <li key={text}>{money.text(text)}</li>
             ))}
           </ul>
         </section>

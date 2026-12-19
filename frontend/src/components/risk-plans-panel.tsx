@@ -10,6 +10,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useAmounts } from "@/lib/account-session";
 import { PlanReview } from "@/components/simulate/plan-review";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -105,6 +106,7 @@ function PlanItem({ plan, onRunAgain }: { plan: RiskPlan; onRunAgain: (seed: Sav
   const update = useUpdateRiskPlan();
   const del = useDeleteRiskPlan();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const amounts = useAmounts();
 
   // Which endpoint opens it. Only a hint: the server decides what is verified.
   const isAccountPlan =
@@ -132,7 +134,7 @@ function PlanItem({ plan, onRunAgain }: { plan: RiskPlan; onRunAgain: (seed: Sav
     <li className="space-y-3 py-4 text-sm first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <p className="break-words text-base font-medium">{plan.title}</p>
+          <p className="break-words text-base font-medium">{amounts.text(plan.title)}</p>
           <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
             <Source plan={plan} checked={cannotVerify(error) ? "failed" : open.data ? "yes" : "no"} />
             <span>

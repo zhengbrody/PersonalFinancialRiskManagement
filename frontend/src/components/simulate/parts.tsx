@@ -11,6 +11,7 @@ export function useMoney() {
     v != null && Math.round(v * 100) % 100 !== 0;
   return {
     hidden: amounts.hidden,
+    text: amounts.text,
     usd: (v: number | null | undefined) => amounts.usd(v, { cents: cents(v) }),
     signedUsd: (v: number | null | undefined) => amounts.signedUsd(v, { cents: cents(v) }),
   };

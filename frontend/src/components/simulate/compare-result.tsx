@@ -9,12 +9,6 @@ import { moved, sameAmount, useMoney } from "@/components/simulate/parts";
 import { SavePlan } from "@/components/simulate/save-plan";
 import { describePlan, isComparable, isExampleData } from "@/lib/whatif";
 
-const BASIS: Record<AccountComparison["snapshot"]["price_basis"], string> = {
-  split_adjusted_price: "Price moves only, without dividends.",
-  adjusted_close: "Dividends are counted in the price history.",
-  mixed: "Some price histories count dividends and some do not.",
-};
-
 export function CompareResult({
   comparison,
   outdated,
@@ -88,9 +82,8 @@ export function CompareResult({
         <div className="space-y-4 pb-4">
           <MoreNumbers columns={columns} stacked={stacked} />
           <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
-            <li>{BASIS[snapshot.price_basis]}</li>
             {comparison.limitations.map((text) => (
-              <li key={text}>{text}</li>
+              <li key={text}>{money.text(text)}</li>
             ))}
           </ul>
         </div>
@@ -128,7 +121,7 @@ function Summary({ comparison, plan }: { comparison: AccountComparison; plan: Pl
     return (
       <p className="text-sm">
         This cannot be compared with your account, so no difference is shown.
-        {plan.not_comparable_reason ? ` ${plan.not_comparable_reason}` : ""}
+        {plan.not_comparable_reason ? ` ${money.text(plan.not_comparable_reason)}` : ""}
       </p>
     );
   }

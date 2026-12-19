@@ -145,6 +145,30 @@ describe("where the figures came from", () => {
 });
 
 describe("then and now", () => {
+  it("keeps hidden amounts hidden, in plan names and in sentences from the server too", async () => {
+    sessionStorage.setItem("mm:account:hide-amounts", "true");
+    try {
+      server.plans = [{ ...verified, title: "What if: Sell $2,000 of AAA" }];
+      server.review = () =>
+        reply(review(saved, { stale_assumptions: ["Your recorded cash was $5,000 and is now $7,700.50."] }));
+      show();
+      await compareToday();
+      await screen.findByText(/Your recorded cash was Hidden and is now Hidden\./);
+      expect(screen.getByText("What if: Sell Hidden of AAA")).toBeInTheDocument();
+      expect(document.body.textContent).not.toContain("$");
+    } finally {
+      sessionStorage.clear();
+    }
+  });
+
+  it("names one date when both sides use the same prices", async () => {
+    server.plans = [verified];
+    server.review = () => reply(review(saved, { now_price_as_of: saved.snapshot.price_as_of }));
+    show();
+    await compareToday();
+    expect(await screen.findByText(/Both sides use prices from Dec 14/)).toBeInTheDocument();
+  });
+
   it("shows both sides in the same terms, and splits why net equity changed", async () => {
     server.plans = [verified];
     server.review = () => 
@@ -164,7 +188,7 @@ describe("then and now", () => {
     expect(cells(/Net equity/)).toEqual(["$25,000", "$26,000+$1,000"]);
     const text = document.body.textContent!;
     expect(text).toContain("you expected −$1,800 with the change instead of −$2,000.");
-    expect(text).toContain("The loss in your scenario was $2,000.00 and is now $2,100.00.");
+    expect(text).toContain("The loss in your scenario was $2,000 and is now $2,100.");
     expect(text).toContain("Prices from Dec 14 and Jan 14, 2027");
     expect(text).toContain("What moved net equity (+$1,000)");
     const why = screen.getByRole("region", { name: "What moved net equity" });

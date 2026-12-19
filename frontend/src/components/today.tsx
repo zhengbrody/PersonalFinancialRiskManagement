@@ -369,6 +369,7 @@ function AlsoWorthALook({
   actions: TodayAction[];
   continueTitle: string | undefined;
 }) {
+  const amounts = useAmounts();
   if (actions.length === 0 && !continueTitle) return null;
   return (
     <section aria-labelledby="also-look">
@@ -383,7 +384,7 @@ function AlsoWorthALook({
           <ActionRow
             action={{
               kind: "review_plan",
-              title: continueTitle,
+              title: amounts.text(continueTitle),
               description: "Continue this saved plan.",
               href: "/analyze?view=plan",
             }}

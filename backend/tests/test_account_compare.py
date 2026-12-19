@@ -382,7 +382,7 @@ def test_outside_money_is_never_comparable(call):
     assert (result["kind"], result["comparable"]) == ("hypothetical_mix", False)
     assert result["side"]["net_equity"] == 27000
     assert result["side"]["cash"] == 5000
-    assert "$2,000.00" in result["not_comparable_reason"]
+    assert "$2,000," in result["not_comparable_reason"]
     assert result["receipt"] is None and data["save_available"] is False
 
 
@@ -419,11 +419,11 @@ def test_buying_spends_cash_or_adds_to_the_loan(call):
     ("plan", "code", "text"),
     [
         ({"changes": [change("AAA", 5000.01)]}, "not_enough_cash", "$5,000.01"),
-        ({"changes": [change("AAA", -10000.01)]}, "sell_exceeds_holding", "$10,000.00"),
+        ({"changes": [change("AAA", -10000.01)]}, "sell_exceeds_holding", "$10,000 "),
         (
             {"changes": [change("AAA", -3000.01)], "funding": "margin"},
             "repayment_exceeds_loan",
-            "$3,000.00",
+            "$3,000.01 and the loan is $3,000.",
         ),
         ({"changes": [change("NEW", -10)]}, "ticker_not_held", "NEW"),
         ({"changes": [change("ZZZ", 10)]}, "ticker_not_priced", "ZZZ"),
@@ -567,15 +567,15 @@ def test_the_price_basis_is_the_one_used_not_a_guess_from_the_provider(call, wor
     world.sources = {"AAA": "massive", "BBB": "yfinance", "CCC": "massive"}
     data = call("POST", COMPARE, request(KEEP))
     assert data["snapshot"]["price_basis"] == "split_adjusted_price"
-    assert any("dividends are left out" in note for note in data["limitations"])
+    assert "Past price moves leave out dividends." in data["limitations"]
     world.basis = dict.fromkeys(("AAA", "BBB", "CCC"), "adjusted_close")
     data = call("POST", COMPARE, request(KEEP))
     assert data["snapshot"]["price_basis"] == "adjusted_close"
-    assert not any("dividend" in note for note in data["limitations"])
+    assert "Past price moves count dividends." in data["limitations"]
     world.basis = {"BBB": "adjusted_close"}
     data = call("POST", COMPARE, request(KEEP))
     assert data["snapshot"]["price_basis"] == "mixed"
-    assert any("mixed sources" in note for note in data["limitations"])
+    assert any("read them as rough" in note for note in data["limitations"])
 
 
 def test_wrong_portfolio_and_a_switch_midway_are_conflicts(call, world):
@@ -680,7 +680,7 @@ def test_a_lost_response_can_be_checked_and_retried(call, world, compared):
     assert error["code"] == "comparison_save_unconfirmed"
     world.db.lose_response = False
     found = call("GET", read_url(compared))
-    assert found["title"] == "What if: Sell $2,000.00 of AAA"
+    assert found["title"] == "What if: Sell $2,000 of AAA"
     assert call("POST", save_url(compared), save_body(compared)) == found
     assert len(world.db.confirmations) == 1
 
@@ -871,11 +871,11 @@ def test_review_splits_the_change_in_dollars_that_add_up(call, world, saved):
     # 10% of 18,800 against 10% of 20,000: 6% less, past the 5% line.
     assert result["now"]["scenario_pnl_usd"] == -1880
     assert result["material_change"] is True
-    assert result["status_detail"].endswith("was $2,000.00 and is now $1,880.00.")
+    assert result["status_detail"].endswith("was $2,000 and is now $1,880.")
     text = " ".join(result["stale_assumptions"])
     assert "You held 100 shares of AAA and now hold 80." in text
     assert "The price of AAA is +10.0% since the plan." in text
-    assert "cash was $5,000.00 and is now $7,700.00" in text
+    assert "cash was $5,000 and is now $7,700" in text
 
 
 def test_a_cent_of_rounding_is_not_called_a_trade(call, world):
