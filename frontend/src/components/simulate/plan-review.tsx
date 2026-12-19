@@ -72,9 +72,9 @@ export function PlanReview({
       </p>
 
       {now && review?.net_equity_change && (
-        <section aria-label="Why net equity changed" className="space-y-1">
+        <section aria-label="What moved net equity" className="space-y-1">
           <h4 className="font-medium">
-            Why net equity changed by {money.signedUsd(now.net_equity - saved.baseline.net_equity)}
+            What moved net equity ({money.signedUsd(now.net_equity - saved.baseline.net_equity)})
           </h4>
           <dl className="divide-y divide-border">
             {(
@@ -82,7 +82,7 @@ export function PlanReview({
                 ["Prices moved", review.net_equity_change.price_effect_usd],
                 ["You changed what you hold", review.net_equity_change.holdings_effect_usd],
                 ["Your cash and loan changed", review.net_equity_change.cash_and_loan_effect_usd],
-                ["We cannot explain", review.net_equity_change.unexplained_usd],
+                ["Not explained", review.net_equity_change.unexplained_usd],
               ] as const
             ).map(([label, value]) => (
               <div key={label} className="flex justify-between gap-3 py-2">

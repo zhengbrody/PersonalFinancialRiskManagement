@@ -50,7 +50,8 @@ export function ChoiceGroup<T extends string>({
           <label
             key={o.value}
             className={cn(
-              "relative flex min-h-11 cursor-pointer flex-col justify-center rounded-xl border border-border px-4 py-2 text-sm",
+              // One grid cell, not positioned, so a sticky panel title stays on top of it.
+              "grid min-h-11 cursor-pointer items-center rounded-xl border border-border px-4 py-2 text-sm",
               "has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:checked]:text-primary",
               "has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[hsl(var(--ring))]",
             )}
@@ -61,10 +62,12 @@ export function ChoiceGroup<T extends string>({
               value={o.value}
               checked={value === o.value}
               onChange={() => onChange(o.value)}
-              className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+              className="col-start-1 row-start-1 h-full w-full cursor-pointer appearance-none opacity-0"
             />
-            <span className="font-medium">{o.label}</span>
-            {o.hint && <span className="text-xs text-muted-foreground">{o.hint}</span>}
+            <span className="col-start-1 row-start-1 flex flex-col">
+              <span className="font-medium">{o.label}</span>
+              {o.hint && <span className="text-xs text-muted-foreground">{o.hint}</span>}
+            </span>
           </label>
         ))}
       </div>

@@ -136,8 +136,7 @@ function PlanItem({ plan, onRunAgain }: { plan: RiskPlan; onRunAgain: (seed: Sav
           <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
             <Source plan={plan} checked={cannotVerify(error) ? "failed" : open.data ? "yes" : "no"} />
             <span>
-              {STATUS[plan.status]}
-              {plan.created_at && `, saved ${day(plan.created_at)}`}
+              {[STATUS[plan.status], plan.created_at && `saved ${day(plan.created_at)}`].filter(Boolean).join(", ")}
             </span>
           </div>
           {plan.review_at && (
@@ -206,12 +205,7 @@ function PlanItem({ plan, onRunAgain }: { plan: RiskPlan; onRunAgain: (seed: Sav
   );
 }
 
-const STATUS: Record<RiskPlan["status"], string> = {
-  draft: "Open",
-  active: "Open",
-  resolved: "Done",
-  archived: "Archived",
-};
+const STATUS: Partial<Record<RiskPlan["status"], string>> = { resolved: "done", archived: "archived" };
 
 /** Plans made in Copilot are read and compared there, with their own method. */
 function CopilotPlan({ plan }: { plan: RiskPlan }) {

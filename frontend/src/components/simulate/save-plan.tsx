@@ -72,11 +72,14 @@ function tomorrow(): string {
 export function SavePlan({
   comparison,
   plan,
+  option,
   outdated,
   onSaved,
 }: {
   comparison: AccountComparison;
   plan: PlanResult;
+  /** Which of two options this is, such as "Option 1". */
+  option?: string;
   outdated: boolean;
   onSaved: () => void;
 }) {
@@ -198,13 +201,13 @@ export function SavePlan({
 
       {canStart && (
         <Button type="button" variant="outline" className="h-11" onClick={() => setOpen(true)}>
-          Save as a plan
+          {option ? `Save ${option} as a plan` : "Save as a plan"}
         </Button>
       )}
 
       {open && !outdated && (
         <form
-          aria-label="Save as a plan"
+          aria-label={option ? `Save ${option} as a plan` : "Save as a plan"}
           className="space-y-4 rounded-xl border border-border p-4"
           onSubmit={(e) => {
             e.preventDefault();
@@ -212,7 +215,7 @@ export function SavePlan({
           }}
         >
           <h4 ref={formRef} tabIndex={-1} className="text-base font-semibold outline-none">
-            Check this before you save
+            {option ? `${option}: check this before you save` : "Check this before you save"}
           </h4>
           <div className="space-y-1 text-sm">
             <p className="font-medium">What you assumed</p>
@@ -232,12 +235,19 @@ export function SavePlan({
           </div>
           <div className="space-y-1 text-sm">
             <p className="font-medium">What you expect to change</p>
-            <p className="text-muted-foreground">
-              In this case: {money.signedUsd(base.scenario_pnl_usd)} now,{" "}
-              {money.signedUsd(after.scenario_pnl_usd)} with the change. The other way:{" "}
-              {money.signedUsd(base.opposite_pnl_usd)} now, {money.signedUsd(after.opposite_pnl_usd)} with
-              the change.
-            </p>
+            <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+              {(
+                [
+                  [comparison.shock_pct, base.scenario_pnl_usd, after.scenario_pnl_usd],
+                  [-comparison.shock_pct, base.opposite_pnl_usd, after.opposite_pnl_usd],
+                ] as const
+              ).map(([move, now, then]) => (
+                <li key={move}>
+                  If they {moved(move)}: <span className="whitespace-nowrap">{money.signedUsd(now)} now</span>,{" "}
+                  <span className="whitespace-nowrap">{money.signedUsd(then)}</span> with the change.
+                </li>
+              ))}
+            </ul>
           </div>
           <ChoiceGroup legend="What to watch" options={WATCH} value={watch} onChange={setWatch} />
           <div className="grid gap-4 sm:grid-cols-2">

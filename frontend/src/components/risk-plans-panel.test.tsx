@@ -147,7 +147,13 @@ describe("where the figures came from", () => {
 describe("then and now", () => {
   it("shows both sides in the same terms, and splits why net equity changed", async () => {
     server.plans = [verified];
-    server.review = () => reply(review(saved, { execution_evidence: "ledger_matches_direction" }));
+    server.review = () => 
+      reply(
+        review(saved, {
+          execution_evidence: "ledger_matches_direction",
+          net_equity_change: { price_effect_usd: null, holdings_effect_usd: 0, cash_and_loan_effect_usd: 0, unexplained_usd: 1000 },
+        }),
+      );
     show();
     await compareToday();
     const table = await screen.findByRole("table", { name: "Side by side" });
@@ -160,10 +166,11 @@ describe("then and now", () => {
     expect(text).toContain("you expected −$1,800 with the change instead of −$2,000.");
     expect(text).toContain("The loss in your scenario was $2,000.00 and is now $2,100.00.");
     expect(text).toContain("Prices from Dec 14 and Jan 14, 2027");
-    expect(text).toContain("Why net equity changed by +$1,000");
-    const why = screen.getByRole("region", { name: "Why net equity changed" });
-    expect(why).toHaveTextContent("Prices moved+$1,000");
-    expect(why).toHaveTextContent("We cannot explainNot known"); // null, not $0
+    expect(text).toContain("What moved net equity (+$1,000)");
+    const why = screen.getByRole("region", { name: "What moved net equity" });
+    expect(why).toHaveTextContent("Prices movedNot known"); // null, not $0
+    expect(why).toHaveTextContent("You changed what you hold$0");
+    expect(why).toHaveTextContent("Not explained+$1,000");
     expect(text).toContain("The price of AAA is +10.0% since the plan.");
     expect(text).toContain("Holdings changes do not prove this plan was carried out.");
     expect(calls.find((c) => c.path.endsWith("/review"))).toEqual({
@@ -192,7 +199,7 @@ describe("then and now", () => {
     expect(await screen.findByText(words)).toBeVisible();
     expect(screen.getAllByRole("columnheader")).toHaveLength(2); // the labels and the saved side
     expect(screen.queryByText(/bigger loss|\+\$1,000/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Why net equity changed" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "What moved net equity" })).not.toBeInTheDocument();
     expect(screen.getByText(/Holdings changes do not prove/)).toBeVisible();
     expect(track).not.toHaveBeenCalledWith("journey_step_completed", expect.anything());
   });

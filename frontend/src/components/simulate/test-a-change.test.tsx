@@ -192,6 +192,7 @@ describe("the same account, kept or changed", () => {
     expect(await row(/^Loan/)).toEqual(["$3,000", "$3,000No change", "$1,000−$2,000"]);
     const [, first, second] = await row(/fell 10%/);
     expect(first).toBe(second);
+    expect(screen.getByRole("button", { name: "Save Option 2 as a plan" })).toBeEnabled();
     expect(await result()).toHaveTextContent("Your borrowing rate is unknown, so any difference in loan interest is not shown.");
     expect(ran()).toHaveLength(1);
   });
@@ -424,7 +425,8 @@ describe("saving", () => {
       "Sell $2,000 of AAA. The money stays in the account as cash.",
       "Every stock and fund fell 10% at once, from prices on Dec 14.",
       "The most you would accept losing is $1,800.",
-      "In this case: −$2,000 now, −$1,800 with the change. The other way: +$2,000 now, +$1,800 with the change.",
+      "If they fell 10%: −$2,000 now, −$1,800 with the change.",
+      "If they rose 10%: +$2,000 now, +$1,800 with the change.",
       "This saves an analysis. It does not change your holdings.",
     ]) {
       expect(form).toHaveTextContent(text);

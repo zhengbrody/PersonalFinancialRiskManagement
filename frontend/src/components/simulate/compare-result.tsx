@@ -98,15 +98,14 @@ export function CompareResult({
 
       {comparison.plans.map((plan, i) =>
         plan.kind === "same_account" && isComparable(comparison, plan) ? (
-          <section key={plan.result_id} aria-label={`Save ${name(i)}`} className="space-y-2">
-            {comparison.plans.length > 1 && <h4 className="text-sm font-medium">{name(i)}</h4>}
-            <SavePlan
-              comparison={comparison}
-              plan={plan}
-              outdated={outdated}
-              onSaved={() => onSaved(plan.result_id)}
-            />
-          </section>
+          <SavePlan
+            key={plan.result_id}
+            comparison={comparison}
+            plan={plan}
+            option={comparison.plans.length > 1 ? name(i) : undefined}
+            outdated={outdated}
+            onSaved={() => onSaved(plan.result_id)}
+          />
         ) : null,
       )}
     </div>
