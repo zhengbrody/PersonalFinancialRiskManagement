@@ -1,307 +1,115 @@
-/**
- * `/portfolios` page state-machine.
- *
- * Branches asserted:
- *   1. Anonymous (auth loaded, no user) → redirected to /login.
- *   2. Authed + envelope OK + empty list → empty-state CTA visible.
- *   3. Authed + envelope OK + 1 row → portfolio card with name + tickers.
- *   4. Authed + envelope error → destructive panel with API code.
- */
+/** Holdings: the active book's rows, every portfolio's actions, and the states
+ *  around them. Figures are Book 1 (see e2e/support/account-book.ts). */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQuery } from "@/test-utils";
+import { overviewOf } from "../../../e2e/support/account-book";
 
 const replaceMock = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: replaceMock, push: vi.fn() }),
 }));
-
-const useAuthMock = vi.fn();
-vi.mock("@/lib/auth-context", () => ({
-  useAuth: () => useAuthMock(),
+const auth = vi.hoisted(() => ({
+  user: null as { id: string; email: string } | null,
+  accessToken: null as string | null,
+  loading: false,
+  configured: true,
 }));
+vi.mock("@/lib/auth-context", () => ({ useAuth: () => auth }));
 
 import PortfoliosPage from "./page";
 
-function authed() {
-  useAuthMock.mockReturnValue({
-    user: { id: "u-1", email: "owner@mindmarket.test" },
-    accessToken: "test-jwt",
-    loading: false,
-    configured: true,
-    signIn: vi.fn(),
-    signOut: vi.fn(),
-  });
-}
-
-function mockEnvelope(body: unknown, init: { status?: number } = {}) {
-  return vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-    new Response(JSON.stringify(body), {
-      status: init.status ?? 200,
-      headers: { "Content-Type": "application/json" },
+const book = (id: string, name: string, is_default: boolean, holdings: object = { AAA: { shares: 100 } }) => ({
+  id, user_id: "u-1", name, holdings, is_default, margin_loan: 0, contributed_capital: 23000,
+  cash_balance: 5000, created_at: null, updated_at: null,
+});
+const reply = (data: unknown, status = 200) =>
+  new Response(
+    JSON.stringify({
+      data: status === 200 ? data : null,
+      error: status === 200 ? null : { code: "server_error", message: "x" },
+      meta: { request_id: "r" },
     }),
+    { status, headers: { "Content-Type": "application/json" } },
   );
+
+/** `books: null` and `overviewStatus` make that request fail. */
+function open(books: ReturnType<typeof book>[] | null, overviewStatus = 200) {
+  auth.user = { id: "u-1", email: "owner@mindmarket.test" };
+  auth.accessToken = "jwt";
+  const state = { books, overviewStatus };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname.endsWith("/portfolios/me")) {
+      return reply({ user_id: "u-1", email: null, portfolios: state.books }, state.books ? 200 : 500);
+    }
+    const asked = url.searchParams.get("expected_portfolio_id")!;
+    return reply(overviewOf(asked, Number(url.searchParams.get("shock_pct"))), state.overviewStatus);
+  });
+  renderWithQuery(<PortfoliosPage />);
+  return state;
 }
 
 afterEach(() => {
+  auth.user = null;
+  auth.accessToken = null;
+  sessionStorage.clear();
   vi.clearAllMocks();
   vi.restoreAllMocks();
 });
 
-describe("PortfoliosPage", () => {
-  it("redirects to /login when signed out", () => {
-    useAuthMock.mockReturnValue({
-      user: null,
-      accessToken: null,
-      loading: false,
-      configured: true,
-      signIn: vi.fn(),
-      signOut: vi.fn(),
-    });
-
+describe("Holdings", () => {
+  it("sends a signed-out visitor to /login and back", () => {
     renderWithQuery(<PortfoliosPage />);
     expect(replaceMock).toHaveBeenCalledWith("/login?next=%2Fportfolios");
   });
 
-  it("renders the empty-state CTA when the user has no portfolios", async () => {
-    authed();
-    mockEnvelope({
-      data: { user_id: "u-1", email: "owner@mindmarket.test", portfolios: [] },
-      error: null,
-      meta: { request_id: "r-1" },
-    });
-
-    renderWithQuery(<PortfoliosPage />);
-    expect(
-      await screen.findByText(/no portfolios yet/i),
-    ).toBeInTheDocument();
+  it("takes an account without portfolios straight to adding one", async () => {
+    open([]);
+    await vi.waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/portfolios/new"));
   });
 
-  it("renders a portfolio card on a successful response", async () => {
-    authed();
-    mockEnvelope({
-      data: {
-        user_id: "u-1",
-        email: "owner@mindmarket.test",
-        portfolios: [
-          {
-            id: "p-1",
-            user_id: "u-1",
-            name: "Default",
-            holdings: { SPY: { shares: 100 }, BND: { shares: 50 } },
-            margin_loan: 0,
-            contributed_capital: 40000,
-            cash_balance: 1000,
-            is_default: true,
-            created_at: null,
-            updated_at: null,
-          },
-        ],
-      },
-      error: null,
-      meta: { request_id: "r-2" },
-    });
-
-    renderWithQuery(<PortfoliosPage />);
-    // Card title: matches once (exact-case). The lowercase "default"
-    // badge has its own selector below.
-    expect(await screen.findByText("Default")).toBeInTheDocument();
-    expect(screen.getByText(/SPY, BND/)).toBeInTheDocument();
-    // Two matches expected: card title + badge. Specifically assert both.
-    expect(screen.getAllByText(/default/i)).toHaveLength(2);
+  it("shows the active book's value and rows, and every portfolio below", async () => {
+    open([book("p-1", "Everyday", true), book("p-2", "Second", false)]);
+    expect(await screen.findByTestId("today-net-equity")).toHaveTextContent("$25,000");
+    const rows = screen.getByRole("region", { name: "What you hold" });
+    expect(within(rows).getByRole("button", { name: /^AAA/ })).toHaveTextContent("$10,000");
+    const all = screen.getByRole("region", { name: "Your portfolios" });
+    expect(within(all).getByText(/^Active · 1 holding · Cash \$5,000 · Loan \$0 · Paid in \$23,000$/)).toBeInTheDocument();
+    expect(within(all).getByRole("button", { name: "Switch to Second" })).toBeInTheDocument();
+    expect(within(all).queryByRole("button", { name: "Switch to Everyday" })).not.toBeInTheDocument();
   });
 
-  // ── Score flow (Phase 4) ──────────────────────────────────────────
-
-  it("renders a Score button only on the default portfolio card", async () => {
-    authed();
-    mockEnvelope({
-      data: {
-        user_id: "u-1",
-        email: "owner@mindmarket.test",
-        portfolios: [
-          {
-            id: "p-default",
-            user_id: "u-1",
-            name: "Default",
-            holdings: { SPY: { shares: 100 } },
-            margin_loan: 0,
-            contributed_capital: 40000,
-            cash_balance: 0,
-            is_default: true,
-            created_at: null,
-            updated_at: null,
-          },
-          {
-            id: "p-spec",
-            user_id: "u-1",
-            name: "Speculative",
-            holdings: { TQQQ: { shares: 10 } },
-            margin_loan: 0,
-            contributed_capital: 5000,
-            cash_balance: 0,
-            is_default: false,
-            created_at: null,
-            updated_at: null,
-          },
-        ],
-      },
-      error: null,
-      meta: { request_id: "r-score-1" },
-    });
-
-    renderWithQuery(<PortfoliosPage />);
-    await screen.findByText("Default");
-    // Exactly one Score button — the non-default card omits it so the
-    // user can't accidentally score the wrong portfolio.
-    expect(screen.getAllByRole("button", { name: /^score$/i })).toHaveLength(1);
+  it("tests every holding with the move chosen on Today", async () => {
+    sessionStorage.setItem("mm:account:scenario:p-1", JSON.stringify({ shockPct: -0.2, limitUsd: null }));
+    open([book("p-1", "Everyday", true)]);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "If stocks fell 20%" }));
+    expect(screen.getByRole("button", { name: /^AAA/ })).toHaveTextContent("−$2,000");
   });
 
-  it("calls /score_from_active and renders the inline result", async () => {
-    authed();
-    // First fetch: portfolios list. Second fetch: score response.
-    mockEnvelope({
-      data: {
-        user_id: "u-1",
-        email: "owner@mindmarket.test",
-        portfolios: [
-          {
-            id: "p-default",
-            user_id: "u-1",
-            name: "Default",
-            holdings: { SPY: { shares: 100 } },
-            margin_loan: 0,
-            contributed_capital: 40000,
-            cash_balance: 0,
-            is_default: true,
-            created_at: null,
-            updated_at: null,
-          },
-        ],
-      },
-      error: null,
-      meta: { request_id: "r-list" },
-    });
-    mockEnvelope({
-      data: {
-        overall_score: 612,
-        risk_preference: 3,
-        risk_target: {},
-        metrics: {
-          annual_return: 0.08,
-          annual_volatility: 0.12,
-          sharpe_ratio: 0.5,
-          max_drawdown: -0.07,
-          var_95_daily: -0.012,
-          cvar_95_daily: -0.017,
-          beta_to_benchmark: null,
-          total_value: 52000,
-          cash_weight: 0,
-          data_coverage: 1,
-          observations: 252,
-          data_quality_notes: [],
-        },
-        dimensions: {
-          risk_match: { name: "Risk Match", score: 700, status: "good", detail: "" },
-          risk_adjusted_return: {
-            name: "Risk-Adjusted Return",
-            score: 540,
-            status: "fair",
-            detail: "",
-          },
-          downside_protection: {
-            name: "Downside Protection",
-            score: 600,
-            status: "fair",
-            detail: "",
-          },
-        },
-      },
-      error: null,
-      meta: { request_id: "r-score" },
-    });
-
-    const user = userEvent.setup();
-    renderWithQuery(<PortfoliosPage />);
-    const btn = await screen.findByRole("button", { name: /^score$/i });
-    await user.click(btn);
-
-    expect(await screen.findByText("612")).toBeInTheDocument();
-    expect(screen.getByText("Risk Match")).toBeInTheDocument();
-    expect(screen.getByText("Downside Protection")).toBeInTheDocument();
-    // After a successful score the button label becomes Re-score.
-    expect(
-      screen.getByRole("button", { name: /re-?score/i }),
-    ).toBeInTheDocument();
+  it("missing prices can be retried, and the portfolios stay editable", async () => {
+    const server = open([book("p-1", "Everyday", true)], 503);
+    expect(await screen.findByText("We could not load the prices of your holdings.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Edit Everyday" })).toBeInTheDocument();
+    server.overviewStatus = 200;
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTestId("today-net-equity")).toHaveTextContent("$25,000");
   });
 
-  it("renders the 'No active portfolio' error copy on the specific code", async () => {
-    authed();
-    mockEnvelope({
-      data: {
-        user_id: "u-1",
-        email: "owner@mindmarket.test",
-        portfolios: [
-          {
-            id: "p-default",
-            user_id: "u-1",
-            name: "Default",
-            holdings: { SPY: { shares: 100 } },
-            margin_loan: 0,
-            contributed_capital: 40000,
-            cash_balance: 0,
-            is_default: true,
-            created_at: null,
-            updated_at: null,
-          },
-        ],
-      },
-      error: null,
-      meta: { request_id: "r-list-2" },
-    });
-    mockEnvelope(
-      {
-        data: null,
-        error: {
-          code: "no_active_portfolio",
-          message: "No active portfolio. Create one before scoring.",
-        },
-        meta: { request_id: "r-score-err" },
-      },
-      { status: 422 },
-    );
-
-    const user = userEvent.setup();
-    renderWithQuery(<PortfoliosPage />);
-    const btn = await screen.findByRole("button", { name: /^score$/i });
-    await user.click(btn);
-
-    // Consumer copy for the structured error code (the raw status·code line was
-    // removed for the consumer-facing product).
-    expect(
-      await screen.findByText(/no active portfolio/i),
-    ).toBeInTheDocument();
+  it("a portfolio without holdings asks for them instead of showing $0", async () => {
+    open([book("p-1", "Everyday", true, {})]);
+    expect(await screen.findByRole("link", { name: "Add holdings" })).toHaveAttribute("href", "/portfolios/p-1/edit");
+    expect(screen.queryByTestId("today-net-equity")).not.toBeInTheDocument();
   });
 
-  it("renders the error panel when the envelope returns an error", async () => {
-    authed();
-    mockEnvelope(
-      {
-        data: null,
-        error: { code: "server_error", message: "Could not load portfolios." },
-        meta: { request_id: "r-3" },
-      },
-      { status: 500 },
-    );
-
-    renderWithQuery(<PortfoliosPage />);
-    // Card title "Could not load portfolios" + body "Could not load
-    // portfolios." both match; assert via findAllByText so the wait
-    // resolves once the panel mounts, then assert count.
-    const matches = await screen.findAllByText(/could not load portfolios/i);
-    expect(matches.length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText(/server_error/i)).toBeInTheDocument();
+  it("a list that failed to load is not an empty account", async () => {
+    const server = open(null);
+    expect(await screen.findByText("We could not load your portfolios.")).toBeInTheDocument();
+    expect(replaceMock).not.toHaveBeenCalled();
+    server.books = [book("p-1", "Everyday", true)];
+    await userEvent.setup().click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "Everyday" })).toBeInTheDocument();
   });
 });

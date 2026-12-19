@@ -1,5 +1,5 @@
 /**
- * PortfolioContextBar — always shows the current book, lists books to switch,
+ * PortfolioSwitcher — always shows the current book, lists books to switch,
  * and stays hidden until there's something to show.
  */
 
@@ -33,7 +33,7 @@ const authState = { user: { id: "u1" } as { id: string } | null };
 vi.mock("@/lib/portfolio-context", () => ({ usePortfolioContext: () => ctx }));
 vi.mock("@/lib/auth-context", () => ({ useAuth: () => authState }));
 
-import { PortfolioContextBar } from "./portfolio-context-bar";
+import { PortfolioSwitcher } from "./portfolio-context-bar";
 
 beforeEach(() => {
   switchPortfolioMock.mockReset();
@@ -41,16 +41,18 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe("PortfolioContextBar", () => {
-  it("shows the current book name and holdings count", () => {
-    renderWithQuery(<PortfolioContextBar />);
-    expect(screen.getByText("Book A")).toBeInTheDocument();
-    expect(screen.getByText(/2 holdings/)).toBeInTheDocument();
+describe("PortfolioSwitcher", () => {
+  it("names the current book, and the list shows each book's holdings count", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<PortfolioSwitcher />);
+    await user.click(screen.getByRole("button", { name: "Book A" }));
+    expect(screen.getByRole("option", { name: /Book A.*2 holdings/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Book B.*0 holdings/ })).toBeInTheDocument();
   });
 
   it("lists both books and switches on click of the inactive one", async () => {
     const user = userEvent.setup();
-    renderWithQuery(<PortfolioContextBar />);
+    renderWithQuery(<PortfolioSwitcher />);
     await user.click(screen.getByRole("button", { name: /Book A/ }));
     // both books appear in the listbox; Book B is the switch target
     const options = screen.getAllByRole("option");
@@ -61,17 +63,17 @@ describe("PortfolioContextBar", () => {
 
   it("renders nothing when signed out", () => {
     authState.user = null;
-    const { container } = renderWithQuery(<PortfolioContextBar />);
+    const { container } = renderWithQuery(<PortfolioSwitcher />);
     expect(container.innerHTML).toBe("");
   });
 
   it("keeps the user's keyboard position when portfolio metadata rerenders", async () => {
     const user = userEvent.setup();
-    const { rerender } = renderWithQuery(<PortfolioContextBar />);
+    const { rerender } = renderWithQuery(<PortfolioSwitcher />);
     await user.click(screen.getByRole("button", { name: "Book A" }));
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("option", { name: /Book B/ })).toHaveFocus();
-    rerender(<PortfolioContextBar />);
+    rerender(<PortfolioSwitcher />);
     expect(screen.getByRole("option", { name: /Book B/ })).toHaveFocus();
   });
 
@@ -79,7 +81,7 @@ describe("PortfolioContextBar", () => {
     const user = userEvent.setup();
     renderWithQuery(
       <>
-        <PortfolioContextBar />
+        <PortfolioSwitcher />
         <button>Outside action</button>
       </>,
     );

@@ -82,13 +82,13 @@ for (const theme of ["light", "dark"]) {
       await expect(page.locator("main h1")).toBeVisible();
       if (path === "/")
         await expect(
-          page.getByText("Do this next", { exact: true }),
+          page.getByRole("link", { name: /See your Health Score/ }),
         ).toBeVisible();
       if (path === "/analyze")
         await expect(page.getByTestId("analyze-overall-score")).toBeVisible();
       if (path === "/portfolios")
         await expect(
-          page.getByRole("button", { name: "Risk report", exact: true }),
+          page.getByRole("button", { name: /^AAA/ }),
         ).toBeVisible();
       await expect(
         page.getByRole("button", { name: "My Portfolio", exact: true }),
@@ -178,7 +178,7 @@ test("landscape navigation remains above the bottom navigation", async ({
   await expect(signOut).not.toBeVisible();
   await page.getByRole("button", { name: "My Portfolio", exact: true }).click();
   const manage = page.getByRole("link", {
-    name: "Manage portfolios →",
+    name: "Manage portfolios",
     exact: true,
   });
   await manage.scrollIntoViewIfNeeded();

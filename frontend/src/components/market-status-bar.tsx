@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Terminal-style market status strip under the site header — the
- * institutional signature (Bloomberg / trading-floor feel): session state,
- * VIX, Fear & Greed, and the yield curve in one dense mono line.
+ * One quiet line under the desktop header: session state, VIX, Fear & Greed
+ * and the yield curve. Phones keep the space for the account; the same figures
+ * are in Today's market context and on Markets.
  *
  * All values come from the public, server-cached /macro/regime endpoint
  * (the same data the /markets page renders) — nothing is computed here.
@@ -39,8 +39,8 @@ export function MarketStatusBar() {
   const spread = d.yield_curve?.spread_3m_10y;
 
   return (
-    <div className="border-b border-border bg-muted/40">
-      <div className="mx-auto flex max-w-[1400px] items-center gap-x-5 overflow-x-auto whitespace-nowrap px-4 py-1.5 text-[11px] text-muted-foreground lg:px-8">
+    <div className="hidden border-t border-border lg:block">
+      <div className="mx-auto flex max-w-7xl items-center gap-x-5 overflow-x-auto whitespace-nowrap px-8 py-1.5 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <span
             aria-hidden
@@ -48,9 +48,7 @@ export function MarketStatusBar() {
               open ? "bg-[hsl(var(--success))]" : "bg-muted-foreground/50"
             }`}
           />
-          <span className="uppercase tracking-wider">
-            US market {open ? "open" : "closed"}
-          </span>
+          <span>US market {open ? "open" : "closed"}</span>
         </span>
         {vix != null && (
           <Quote
@@ -80,9 +78,7 @@ export function MarketStatusBar() {
 
 function Label({ children }: { children: React.ReactNode }) {
   return (
-    <span className="uppercase tracking-wider text-muted-foreground/70">
-      {children}
-    </span>
+    <span>{children}</span>
   );
 }
 

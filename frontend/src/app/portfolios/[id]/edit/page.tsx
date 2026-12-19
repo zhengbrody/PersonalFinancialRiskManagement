@@ -25,6 +25,7 @@ import {
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { authHref } from "@/lib/auth-redirect";
+import { usePortfolioContext } from "@/lib/portfolio-context";
 import {
   useMyPortfolios,
   useUpdatePortfolio,
@@ -45,6 +46,7 @@ export default function EditPortfolioPage() {
   const portfoliosQuery = useMyPortfolios();
   const mutation = useUpdatePortfolio(portfolioId);
   const historySave = useImportedHistorySave();
+  const { adoptActivePortfolio } = usePortfolioContext();
   const [serverError, setServerError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -118,7 +120,10 @@ export default function EditPortfolioPage() {
             onSubmit={async (values, history) => {
               setServerError(null);
               try {
-                await mutation.mutateAsync(valuesToCreateInput(values));
+                const row = await mutation.mutateAsync(valuesToCreateInput(values));
+                // Everything computed from the old holdings goes, here and in
+                // the account's other tabs.
+                if (row.is_default) await adoptActivePortfolio(row);
                 await historySave.saveThen(portfolioId, history, () =>
                   router.replace("/portfolios"),
                 );
