@@ -181,13 +181,20 @@
   }
 }
 
-/* Buttons and fields are big enough for a finger, and 16px text keeps iOS from
-   zooming into a field. */
+/* Buttons, fields and links that stand alone (.ui-link) are big enough for a
+   finger, and 16px text keeps iOS from zooming into a field. */
 @media (pointer: coarse) {
-  .workspace-shell .ui-control {
+  .workspace-shell :is(button, select, summary, .ui-control, .ui-link) {
     min-height: 2.75rem;
   }
-  .workspace-shell input.ui-control {
+  .workspace-shell summary {
+    align-content: center;
+  }
+  .workspace-shell .ui-link {
+    display: inline-flex;
+    align-items: center;
+  }
+  .workspace-shell :is(input.ui-control, select) {
     font-size: 1rem;
   }
 }

@@ -116,7 +116,7 @@ export function RiskAlertsCard({
           <Link
             href={`/copilot?q=${encodeURIComponent("What other risks in my portfolio crossed a warning level?")}`}
             onClick={() => track("copilot_opened", { source: `alerts_${source}` })}
-            className="inline-block pt-1 text-xs text-primary hover:underline"
+            className="ui-link inline-block pt-1 text-xs text-primary hover:underline"
           >
             Ask Copilot about the other {visible.length - top.length}
           </Link>
@@ -164,13 +164,13 @@ function AlertRow({
         <Link
           href={`/copilot?q=${encodeURIComponent(a.ask_copilot)}`}
           onClick={() => track("copilot_followup_clicked", { source: `alert_${source}`, alert: a.type })}
-          className="shrink-0 rounded-md border border-border px-2 py-0.5 hover:bg-accent"
+          className="ui-link shrink-0 rounded-md border border-border px-2 py-0.5 hover:bg-accent"
         >
           Ask Copilot
         </Link>
         <Link
           href="/analyze?view=stress"
-          className="shrink-0 rounded-md border border-border px-2 py-0.5 hover:bg-accent"
+          className="ui-link shrink-0 rounded-md border border-border px-2 py-0.5 hover:bg-accent"
         >
           Test this risk
         </Link>

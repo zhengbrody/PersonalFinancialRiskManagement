@@ -265,7 +265,7 @@ export function ScoreChangeReport({ score }: { score: ScoreResponse }) {
             )}
 
             <p className="pt-1 text-xs text-muted-foreground">
-              <Link href="/analyze?view=drivers" className="text-primary hover:underline">
+              <Link href="/analyze?view=drivers" className="ui-link text-primary hover:underline">
                 See the full Risk Report →
               </Link>
             </p>

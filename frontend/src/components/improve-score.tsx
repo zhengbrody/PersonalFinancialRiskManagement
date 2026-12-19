@@ -130,14 +130,14 @@ export function ImproveScore({ score }: { score: ScoreResponse }) {
             <div className="mt-2 flex flex-wrap gap-3 text-sm">
               <Link
                 href={`/copilot?q=${encodeURIComponent(l.q)}`}
-                className="text-primary hover:underline"
+                className="ui-link text-primary hover:underline"
               >
                 Ask Copilot
               </Link>
-              <Link href="/portfolios" className="text-muted-foreground hover:underline">
+              <Link href="/portfolios" className="ui-link text-muted-foreground hover:underline">
                 Edit holdings
               </Link>
-              <Link href="/analyze?view=stress#test-a-change" className="text-muted-foreground hover:underline">
+              <Link href="/analyze?view=stress#test-a-change" className="ui-link text-muted-foreground hover:underline">
                 Test a change
               </Link>
             </div>
