@@ -24,7 +24,11 @@ from __future__ import annotations
 import logging
 import os
 import time
-from typing import Any, Optional
+from datetime import date as _date
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Optional
+
+from libs.mindmarket_core.market_calendar import close_is_final, last_completed_session
 
 from ...schemas.providers import CompanyProfile, PriceBar, ProviderResult
 
@@ -51,6 +55,8 @@ _REFERENCE_PATH = os.getenv("MASSIVE_REFERENCE_PATH") or "/v3/reference/tickers/
 _TTL_PRICE = 20 * 60
 _TTL_HISTORY = 12 * 60 * 60
 _TTL_REFERENCE = 24 * 60 * 60
+# A history missing the last finished session is asked for again after this long.
+_RETRY_BEHIND = 30 * 60
 
 _MAX_HISTORY_DAYS = 365 * 2  # Basic: cap at 2 years of daily bars.
 
@@ -59,6 +65,17 @@ _cache: dict[str, tuple[float, ProviderResult]] = {}
 
 def reset_cache() -> None:
     _cache.clear()
+
+
+def history_fetched_at(ticker: str) -> Optional[datetime]:
+    """When the cached daily history was downloaded (UTC), or None."""
+    hit = _cache.get(f"history:{(ticker or '').strip().upper()}")
+    return None if hit is None else datetime.fromtimestamp(hit[0], tz=timezone.utc)
+
+
+def _history_behind(result: ProviderResult) -> bool:
+    latest = last_completed_session(datetime.now(timezone.utc)).isoformat()
+    return bool(result.data) and (result.as_of or "") < latest
 
 
 def _key() -> str:
@@ -132,8 +149,18 @@ class _RateLimited(Exception):
     """Massive returned HTTP 429 (free-tier 5 calls/min exceeded)."""
 
 
-def _cached(domain: str, ticker: str, ttl: int, producer) -> ProviderResult:
-    """Run ``producer`` behind the TTL cache + the fail-soft contract."""
+def _cached(
+    domain: str,
+    ticker: str,
+    ttl: int,
+    producer,
+    *,
+    behind: Optional[Callable[[ProviderResult], bool]] = None,
+) -> ProviderResult:
+    """Run ``producer`` behind the TTL cache + the fail-soft contract.
+
+    ``behind`` says a cached answer is out of date before its TTL is up. It is
+    then refreshed, and still served if the refresh fails."""
     from .. import metrics
 
     if not _key():
@@ -143,7 +170,8 @@ def _cached(domain: str, ticker: str, ttl: int, producer) -> ProviderResult:
     ck = f"{domain}:{ticker}"
     now = time.time()
     hit = _cache.get(ck)
-    if hit is not None and now - hit[0] < ttl:
+    usable = hit is not None and now - hit[0] < ttl
+    if usable and not (behind and behind(hit[1]) and now - hit[0] >= _RETRY_BEHIND):
         metrics.record_provider("massive", "cache_hit")
         return hit[1]
 
@@ -152,10 +180,17 @@ def _cached(domain: str, ticker: str, ttl: int, producer) -> ProviderResult:
     except _RateLimited:
         _log.warning("massive.rate_limited domain=%s ticker=%s", domain, ticker)
         metrics.record_provider("massive", "rate_limited")
+        if usable:
+            # The warning still tells the caller to stop asking this minute.
+            return hit[1].model_copy(
+                update={"warnings": [*hit[1].warnings, "massive_rate_limited"]}
+            )
         return ProviderResult(data=None, source="massive", warnings=["massive_rate_limited"])
     except Exception as exc:  # noqa: BLE001 - any upstream failure → fail-soft
         _log.warning("massive.error domain=%s ticker=%s err=%s", domain, ticker, type(exc).__name__)
         metrics.record_provider("massive", "error")
+        if usable:
+            return hit[1]
         return ProviderResult(
             data=None, source="massive", warnings=[f"massive_error:{type(exc).__name__}"]
         )
@@ -191,16 +226,18 @@ def get_latest_price(ticker: str) -> ProviderResult[PriceBar]:
 def get_daily_history(ticker: str, *, days: int = 365) -> ProviderResult[list[PriceBar]]:
     """Daily close bars for one ticker, oldest→newest, capped at 2 years.
 
+    ``adjusted=true`` here means adjusted for splits only: dividends are not in
+    these prices. A bar for a session still trading is left out.
+
     Always fetches the full window and trims it: the cache is shared by every
     caller of a ticker, so caching a 30-day request would hand the next
     365-day one a month of data (and a risk score nothing to work with)."""
     tk = (ticker or "").strip().upper()
     if not tk:
         return ProviderResult(data=None, source="massive", warnings=["bad_ticker"])
-    from datetime import date as _date
-    from datetime import timedelta
 
     def _produce() -> ProviderResult:
+        now = datetime.now(timezone.utc)
         end = _date.today()
         start = end - timedelta(days=_MAX_HISTORY_DAYS)
         path = _HISTORY_PATH.format(ticker=tk, **{"from": start.isoformat(), "to": end.isoformat()})
@@ -209,14 +246,14 @@ def get_daily_history(ticker: str, *, days: int = 365) -> ProviderResult[list[Pr
         for r in _results(raw):
             close = _num(_pick(r, "c", "close", "price"))
             date = _epoch_ms_to_date(_pick(r, "t", "date", "timestamp"))
-            if close is not None and date:
+            if close is not None and date and close_is_final(_date.fromisoformat(date), now):
                 bars.append(PriceBar(date=date, close=close))
         if not bars:
             return ProviderResult(data=None, source="massive", warnings=["no_history"])
         bars.sort(key=lambda b: b.date)  # oldest → newest
         return ProviderResult(data=bars, source="massive", as_of=bars[-1].date, coverage=1.0)
 
-    full = _cached("history", tk, _TTL_HISTORY, _produce)
+    full = _cached("history", tk, _TTL_HISTORY, _produce, behind=_history_behind)
     if not full.data:
         return full
     first = (_date.today() - timedelta(days=max(int(days), 1))).isoformat()

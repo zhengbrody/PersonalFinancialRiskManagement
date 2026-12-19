@@ -16,6 +16,14 @@ fallback and still backs local tests through the optional ``cache_provider``
 hook. Both paths cache aggressively, so the second user to ask for SPY's price
 within the TTL pays no network cost.
 
+**Adjustment basis.** Massive adjusts closes for splits only; yfinance's
+default also adjusts for dividends. Their returns are different things (price
+return, total return), so one frame uses one basis: as soon as Massive serves
+any ticker, yfinance fills the rest with split-adjusted closes too. The basis
+actually used is reported per ticker in ``provenance["basis"]``. What a holding
+is worth always comes from split-adjusted closes (``get_latest_prices``): an
+old dividend-adjusted close is below what the share really traded at.
+
 This module is the only place that talks to ``data_provider``
 internals; routes and schemas don't import yfinance / pandas
 directly. That keeps the seam between "external market data" and
@@ -29,10 +37,16 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from datetime import timedelta
-from typing import Iterable, Optional
+from datetime import date, datetime, timedelta, timezone
+from typing import Iterable, NamedTuple, Optional
 
 import pandas as pd
+
+from libs.mindmarket_core.market_calendar import (
+    exchange_time,
+    last_completed_session,
+    previous_session,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -41,7 +55,19 @@ _logger = logging.getLogger(__name__)
 # overlay a ~15-min-delayed intraday last price from free yfinance, with a tiny
 # in-process TTL so a volatile-session refresh storm doesn't get us rate-limited.
 _QUOTE_TTL_SECONDS = 90
-_quote_cache: dict[str, tuple[float, dict[str, tuple[float, str]]]] = {}
+
+
+SPLIT_ADJUSTED_PRICE = "split_adjusted_price"
+ADJUSTED_CLOSE = "adjusted_close"
+
+
+class Quote(NamedTuple):
+    price: float
+    as_of: str  # the trade's date on the exchange's calendar
+    time: Optional[datetime]  # None when the feed did not say which zone it is in
+
+
+_quote_cache: dict[str, tuple[float, dict[str, Quote]]] = {}
 
 
 def reset_quote_cache() -> None:
@@ -49,8 +75,18 @@ def reset_quote_cache() -> None:
     _quote_cache.clear()
 
 
-def _intraday_quotes(tickers: list[str]) -> dict[str, tuple[float, str]]:
-    """Best-effort intraday last price per ticker → ``{ticker: (price, as_of)}``.
+def _last_quote(series: pd.Series) -> Optional[Quote]:
+    trades = series.dropna()
+    if trades.empty:
+        return None
+    stamp = pd.Timestamp(trades.index[-1])
+    at = None if stamp.tzinfo is None else stamp.to_pydatetime()
+    day = stamp.date() if at is None else exchange_time(at).date()
+    return Quote(float(trades.iloc[-1]), day.isoformat(), at)
+
+
+def _intraday_quotes(tickers: list[str]) -> dict[str, Quote]:
+    """Best-effort last regular-hours trade per ticker, with its time.
 
     One batched 1-minute download; fail-soft to ``{}`` (off-hours, rate limit,
     delisted) so callers fall back to the daily close. Cached ~90s."""
@@ -61,7 +97,7 @@ def _intraday_quotes(tickers: list[str]) -> dict[str, tuple[float, str]]:
     if hit is not None and hit[0] > time.monotonic():
         return hit[1]
 
-    out: dict[str, tuple[float, str]] = {}
+    out: dict[str, Quote] = {}
     try:
         import yfinance as yf
 
@@ -76,20 +112,11 @@ def _intraday_quotes(tickers: list[str]) -> dict[str, tuple[float, str]]:
         if raw is not None and not raw.empty and "Close" in raw.columns:
             close = raw["Close"]
             if isinstance(close, pd.Series):  # single ticker
-                s = close.dropna()
-                if not s.empty:
-                    out[tickers[0]] = (
-                        float(s.iloc[-1]),
-                        pd.Timestamp(s.index[-1]).strftime("%Y-%m-%d"),
-                    )
-            else:  # multi-ticker → columns are tickers
-                for col in close.columns:
-                    s = close[col].dropna()
-                    if not s.empty:
-                        out[str(col)] = (
-                            float(s.iloc[-1]),
-                            pd.Timestamp(s.index[-1]).strftime("%Y-%m-%d"),
-                        )
+                close = close.to_frame(tickers[0])
+            for col in close.columns:
+                quote = _last_quote(close[col])
+                if quote is not None:
+                    out[str(col)] = quote
     except Exception as exc:  # pragma: no cover - network/shape variability
         _logger.warning("market_data.intraday_failed err=%s", type(exc).__name__)
         out = {}
@@ -117,12 +144,17 @@ _MAX_MASSIVE_FALLBACK = 5
 
 @dataclass(frozen=True)
 class LatestPrice:
-    """One ticker's most recent observation."""
+    """One ticker's most recent observation, and the closes before it."""
 
     ticker: str
     price: float
     as_of: str  # ISO date YYYY-MM-DD of the bar
-    source: str = "massive"  # "massive" | "yfinance" — price provenance
+    source: str = "massive"  # "massive" | "yfinance" — where ``price`` came from
+    # When ``price`` traded. None: it is a daily close, or its time is unknown.
+    quote_time: Optional[datetime] = None
+    # Recent split-adjusted daily closes, oldest first, as (ISO date, close).
+    closes: tuple[tuple[str, float], ...] = ()
+    close_source: Optional[str] = None
 
 
 def massive_fallback_tickers(by_ticker: dict) -> list[str]:
@@ -138,6 +170,11 @@ def yfinance_fallback_tickers(by_ticker: dict) -> list[str]:
     return sorted(t for t, s in by_ticker.items() if s == "yfinance")
 
 
+def is_ticker(raw: object) -> bool:
+    """Whether a symbol is worth asking a price source for."""
+    return bool(_TICKER_RE.match(str(raw or "").strip().upper()))
+
+
 def _normalise_tickers(tickers: Iterable[str]) -> list[str]:
     """Uppercase, dedupe, validate, sort.
 
@@ -149,7 +186,7 @@ def _normalise_tickers(tickers: Iterable[str]) -> list[str]:
     out: list[str] = []
     for raw in tickers:
         t = str(raw or "").strip().upper()
-        if not t or not _TICKER_RE.match(t):
+        if not is_ticker(t):
             raise ValueError(f"Invalid ticker: {raw!r}")
         if t in seen:
             continue
@@ -170,13 +207,15 @@ def _build_cache_provider():
     return CachedDataProvider()
 
 
-def _fetch_one_history(cache_provider, ticker: str, start: str, end: str) -> Optional[pd.DataFrame]:
+def _fetch_one_history(
+    cache_provider, ticker: str, start: str, end: str, data_type: str = "prices"
+) -> Optional[pd.DataFrame]:
     """Fetch one ticker's price history through the cache. Returns
     None when yfinance has nothing for the symbol (delisted, typo)."""
     from . import metrics
 
     try:
-        df = cache_provider.fetch_with_cache(ticker, start, end, data_type="prices")
+        df = cache_provider.fetch_with_cache(ticker, start, end, data_type=data_type)
         metrics.record_provider("yfinance", "ok" if df is not None and not df.empty else "empty")
         return df
     except Exception as exc:
@@ -204,6 +243,58 @@ def _is_rate_limited(res: object) -> bool:
     return "massive_rate_limited" in (getattr(res, "warnings", None) or [])
 
 
+def _keep_massive(ticker: str, res: object, frames: dict, src_map: dict) -> None:
+    series = _bars_to_series(getattr(res, "data", None))
+    if series is not None and not series.empty:
+        frames[ticker] = series
+        src_map[ticker] = "massive"
+
+
+def _fill_from_yfinance(
+    provider, tickers: list[str], window: tuple[str, str], data_type: str, frames, src_map, meta
+) -> None:
+    """Fetch ``tickers`` in parallel. A ticker yfinance cannot serve is left as
+    it was."""
+    if not tickers:
+        return
+    start, end = window
+    fetched_at = getattr(provider, "fetched_at", None)
+    with ThreadPoolExecutor(max_workers=min(8, len(tickers))) as pool:
+        futures = {
+            pool.submit(_fetch_one_history, provider, t, start, end, data_type): t for t in tickers
+        }
+        for fut in as_completed(futures):
+            t = futures[fut]
+            df = fut.result()
+            series = None if df is None or df.empty else _extract_close_series(df)
+            if series is None or series.empty:
+                continue
+            frames[t] = series
+            src_map[t] = "yfinance"
+            split_only = data_type != "prices"
+            meta["basis"][t] = SPLIT_ADJUSTED_PRICE if split_only else ADJUSTED_CLOSE
+            meta["fetched_at"][t] = fetched_at(t, start, end, data_type) if fetched_at else None
+
+
+def _describe_massive(src_map: dict, meta: dict) -> None:
+    from .providers import massive_provider as massive
+
+    for t, source in src_map.items():
+        if source == "massive":
+            meta["basis"][t] = SPLIT_ADJUSTED_PRICE
+            meta["fetched_at"][t] = massive.history_fetched_at(t)
+
+
+def _describe_dates(frames: dict, meta: dict) -> None:
+    """Each ticker's last close, and which are more than a session behind."""
+    expected = previous_session(last_completed_session(datetime.now(timezone.utc)))
+    for t, series in frames.items():
+        last = pd.Timestamp(series.index[-1]).date()
+        meta["as_of"][t] = last.isoformat()
+        if last < expected:
+            meta["stale"][t] = f"last price is from {last.isoformat()}"
+
+
 def _massive_fallback(missing: list[str], days: int, frames: dict, src_map: dict) -> None:
     """Backfill yfinance-missing tickers from Massive (fallback only). Mutates
     ``frames``/``src_map`` in place. Fail-soft: a dead Massive just leaves the
@@ -229,14 +320,10 @@ def _massive_fallback(missing: list[str], days: int, frames: dict, src_map: dict
                 "market_data.massive_fallback_error ticker=%s err=%s", t, type(exc).__name__
             )
             continue
+        _keep_massive(t, res, frames, src_map)
         if _is_rate_limited(res):
             _logger.warning("market_data.massive_fallback_budget_exhausted")
             return
-        if res.ok and res.data:
-            series = _bars_to_series(res.data)
-            if series is not None and not series.empty:
-                frames[t] = series
-                src_map[t] = "massive"
 
 
 def _massive_max_days() -> float:
@@ -275,6 +362,7 @@ def _massive_primary(tickers: list[str], days: int, frames: dict, src_map: dict)
                 "market_data.massive_primary_error ticker=%s err=%s", t, type(exc).__name__
             )
             continue
+        _keep_massive(t, res, frames, src_map)
         if _is_rate_limited(res):
             _logger.warning(
                 "market_data.massive_primary_budget_exhausted served=%d remaining=%d",
@@ -282,11 +370,6 @@ def _massive_primary(tickers: list[str], days: int, frames: dict, src_map: dict)
                 len(tickers) - len(frames),
             )
             return
-        if res.ok and res.data:
-            series = _bars_to_series(res.data)
-            if series is not None and not series.empty:
-                frames[t] = series
-                src_map[t] = "massive"
 
 
 def get_price_history(
@@ -295,17 +378,24 @@ def get_price_history(
     days: int = 365,
     cache_provider=None,
     provenance: Optional[dict] = None,
+    total_return: bool = True,
 ) -> pd.DataFrame:
     """Return a date-indexed DataFrame of adjusted close, one column
-    per ticker.
+    per ticker, with no price filled in.
 
     Massive is attempted first when configured; yfinance fills whatever remains
     missing. Windows longer than Massive can serve (~2y) are the exception:
     yfinance goes first and Massive only backfills, so a long request is never
-    silently truncated. Pass a ``provenance`` dict to receive
-    ``{"by_ticker": {tk: "massive"|"yfinance"}, "missing": [...]}`` (the param
-    is additive — existing callers are unaffected). We do NOT raise on partial
-    coverage — most risk-engine math handles missing columns.
+    silently truncated.
+
+    ``total_return=False`` asks for split-adjusted closes: what a share traded
+    at, which is what a holding is worth. Dividends are in the default basis
+    only when yfinance serves every ticker (see the module docstring).
+
+    Pass a ``provenance`` dict to receive, per ticker, ``by_ticker`` (source),
+    ``basis``, ``as_of``, ``fetched_at`` and ``stale`` (a reason, only when
+    behind), plus the ``missing`` list. We do NOT raise on partial coverage —
+    most risk-engine math handles missing columns.
     """
     tk = _normalise_tickers(tickers)
     end = pd.Timestamp.today().normalize()
@@ -331,21 +421,21 @@ def get_price_history(
     if cache_provider is None and not long_window:
         _massive_primary(tk, max(days, 30), frames, src_map)
 
+    from data_provider import SPLIT_ADJUSTED
+
+    meta: dict[str, dict] = {"basis": {}, "fetched_at": {}, "as_of": {}, "stale": {}}
     provider = cache_provider or _build_cache_provider()
-    yf_tickers = [t for t in tk if t not in frames]
-    with ThreadPoolExecutor(max_workers=min(8, len(yf_tickers) or 1)) as pool:
-        futures = {
-            pool.submit(_fetch_one_history, provider, t, start_s, end_s): t for t in yf_tickers
-        }
-        for fut in as_completed(futures):
-            t = futures[fut]
-            df = fut.result()
-            if df is None or df.empty:
-                continue
-            series = _extract_close_series(df)
-            if series is not None and not series.empty:
-                frames[t] = series
-                src_map[t] = "yfinance"
+    window = (start_s, end_s)
+    asked_split_only = not total_return or bool(frames)
+    _fill_from_yfinance(
+        provider,
+        [t for t in tk if t not in frames],
+        window,
+        SPLIT_ADJUSTED if asked_split_only else "prices",
+        frames,
+        src_map,
+        meta,
+    )
 
     # Legacy/test path: if a test cache provider produced gaps and Massive is
     # configured, preserve the old backfill behaviour.
@@ -354,7 +444,21 @@ def get_price_history(
         _massive_fallback(missing, max(days, 30), frames, src_map)
     elif long_window:
         _massive_primary(missing, max(days, 30), frames, src_map)
+    if not asked_split_only and "massive" in src_map.values():
+        # A late backfill brought in split-only prices: match the rest to it.
+        _fill_from_yfinance(
+            provider,
+            [t for t, source in src_map.items() if source == "yfinance"],
+            window,
+            SPLIT_ADJUSTED,
+            frames,
+            src_map,
+            meta,
+        )
     if provenance is not None:
+        _describe_massive(src_map, meta)
+        _describe_dates(frames, meta)
+        provenance.update(meta)
         provenance["by_ticker"] = src_map
         provenance["missing"] = [t for t in tk if t not in frames]
 
@@ -400,22 +504,24 @@ def get_latest_prices(
     cache_provider=None,
     provenance: Optional[dict] = None,
 ) -> list[LatestPrice]:
-    """Return the most recent close + its date for each ticker.
+    """Return each ticker's most recent price and the closes behind it.
 
-    A ~15-min-delayed intraday last price is overlaid on top of the daily close
-    (the 30-day file-cached window) so the DISPLAYED quote tracks the session;
-    if the intraday fetch is unavailable (off-hours, rate-limited) we fall back
-    to the daily close, so this never fails. Risk math still uses daily closes
-    via ``get_price_history`` — only this display endpoint goes intraday.
+    ``price`` is the last regular-hours trade (free yfinance, ~15 min delayed)
+    when it is from a later day than the last finished close, else that close,
+    so this never fails for a missing quote. Risk math still uses daily closes
+    via ``get_price_history``.
 
-    Each ``LatestPrice`` carries its ``source`` ("yfinance" | "massive"). A
-    Massive-sourced tickers keep their EOD close — no intraday overlay, since
-    Massive Basic has no live intraday. Pass ``provenance`` to also receive the
-    by-ticker/missing summary.
+    ``closes`` are split-adjusted from either source. ``source`` names whoever
+    supplied ``price``; ``close_source`` whoever supplied the closes. Pass
+    ``provenance`` to also receive the per-ticker summary.
     """
     inner_prov: dict = {}
     frame = get_price_history(
-        tickers, days=30, cache_provider=cache_provider, provenance=inner_prov
+        tickers,
+        days=30,
+        cache_provider=cache_provider,
+        provenance=inner_prov,
+        total_return=False,
     )
     src_by_ticker: dict = inner_prov.get("by_ticker", {})
     if provenance is not None:
@@ -423,27 +529,35 @@ def get_latest_prices(
     if frame.empty:
         return []
 
-    # Intraday overlay only for yfinance tickers (Massive has no live intraday).
-    yf_cols = [str(t) for t in frame.columns if src_by_ticker.get(str(t), "yfinance") == "yfinance"]
-    intraday = _intraday_quotes(yf_cols)
+    intraday = _intraday_quotes([str(t) for t in frame.columns])
 
     out: list[LatestPrice] = []
     for ticker in frame.columns:
         tk = str(ticker)
         source = src_by_ticker.get(tk, "yfinance")
-        fresh = intraday.get(tk)
-        if fresh is not None:
-            out.append(LatestPrice(ticker=tk, price=fresh[0], as_of=fresh[1], source=source))
-            continue
         series = frame[ticker].dropna()
-        if series.empty:
+        closes = tuple((_iso(day), float(value)) for day, value in series.items())
+        fresh = intraday.get(tk)
+        if fresh is not None and (not closes or fresh.as_of > closes[-1][0]):
+            price, as_of, quote_time, priced_by = *fresh, "yfinance"
+        elif closes:
+            (as_of, price), quote_time, priced_by = closes[-1], None, source
+        else:
             continue
         out.append(
             LatestPrice(
                 ticker=tk,
-                price=float(series.iloc[-1]),
-                as_of=pd.Timestamp(series.index[-1]).strftime("%Y-%m-%d"),
-                source=source,
+                price=price,
+                as_of=as_of,
+                source=priced_by,
+                quote_time=quote_time,
+                closes=closes,
+                close_source=source,
             )
         )
     return out
+
+
+def _iso(day) -> str:
+    stamp = pd.Timestamp(day)
+    return date(stamp.year, stamp.month, stamp.day).isoformat()

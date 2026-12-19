@@ -14,6 +14,8 @@ hit in Phase 9 staging."""
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import pandas as pd
 import pytest
 
@@ -198,21 +200,44 @@ def test_get_price_history_returns_empty_when_no_ticker_resolves(monkeypatch):
 # ── intraday overlay for get_latest_prices (the live quote) ─────────
 
 
-def test_get_latest_prices_overlays_intraday(monkeypatch):
-    """When an intraday quote exists, it wins over the daily close + carries
-    today's date."""
+def _latest(monkeypatch, closes, quote):
     from backend.app.services import market_data as md
 
-    idx = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=5)
-    frame = pd.DataFrame({"SPY": [500, 501, 502, 503, 504.0]}, index=idx)
+    frame = pd.DataFrame({"SPY": list(closes.values())}, index=pd.to_datetime(list(closes)))
     monkeypatch.setattr(md, "get_price_history", lambda tickers, **k: frame)
-    monkeypatch.setattr(md, "_intraday_quotes", lambda tickers: {"SPY": (754.24, "2026-06-05")})
+    monkeypatch.setattr(md, "_intraday_quotes", lambda tickers: {"SPY": quote})
+    return md.get_latest_prices(["SPY"])[0]
 
-    rows = md.get_latest_prices(["SPY"])
-    assert len(rows) == 1
-    assert rows[0].ticker == "SPY"
-    assert rows[0].price == 754.24  # intraday, not the 504 daily close
-    assert rows[0].as_of == "2026-06-05"
+
+def test_get_latest_prices_overlays_a_later_trade(monkeypatch):
+    """A trade after the last finished close wins and keeps its exact time; the
+    closes behind it stay available to compare with."""
+    from backend.app.services.market_data import Quote
+
+    at = datetime(2026, 12, 16, 17, 0, tzinfo=timezone.utc)
+    closes = {"2026-12-14": 503.0, "2026-12-15": 504.0}
+    row = _latest(monkeypatch, closes, Quote(510.5, "2026-12-16", at))
+    assert (row.price, row.as_of, row.quote_time) == (510.5, "2026-12-16", at)
+    assert row.closes == (("2026-12-14", 503.0), ("2026-12-15", 504.0))
+
+
+def test_get_latest_prices_keeps_a_finished_close_over_a_trade_of_that_day(monkeypatch):
+    from backend.app.services.market_data import Quote
+
+    at = datetime(2026, 12, 15, 20, 59, tzinfo=timezone.utc)
+    row = _latest(monkeypatch, {"2026-12-15": 504.0}, Quote(503.2, "2026-12-15", at))
+    assert (row.price, row.as_of, row.quote_time) == (504.0, "2026-12-15", None)
+
+
+def test_a_quote_is_dated_by_the_exchange_not_by_utc():
+    """20:30 in New York is already the next day in UTC."""
+    from backend.app.services.market_data import _last_quote
+
+    late = pd.Series([1.0, 2.0], index=pd.to_datetime(["2026-07-15 23:00", "2026-07-16 00:30"]))
+    quote = _last_quote(late.tz_localize("UTC"))
+    assert (quote.price, quote.as_of) == (2.0, "2026-07-15")
+    assert quote.time == datetime(2026, 7, 16, 0, 30, tzinfo=timezone.utc)
+    assert _last_quote(late).time is None  # no zone: the time cannot be verified
 
 
 def test_get_latest_prices_falls_back_to_daily_close(monkeypatch):
