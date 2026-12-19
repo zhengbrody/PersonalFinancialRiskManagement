@@ -21,6 +21,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compare the active account with up to two user-typed changes */
+        post: operations["compare_account_api_v1_account_compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/compare/{result_id}/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save one comparison as a plan to look at again (never an order) */
+        post: operations["save_comparison_api_v1_account_compare__result_id__save_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Account value, price change of the current holdings, and one plain price move */
+        get: operations["account_overview_endpoint_api_v1_account_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/plans/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A saved account plan, as signed when it was saved */
+        get: operations["read_plan_api_v1_account_plans__plan_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/plans/{plan_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The saved account next to today's, by the same rules */
+        post: operations["review_plan_api_v1_account_plans__plan_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/value_history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Account values recorded on past visits */
+        get: operations["account_value_history_endpoint_api_v1_account_value_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/billing/admin/anthropic-topup": {
         parameters: {
             query?: never;
@@ -1268,11 +1370,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Plain-language explanation of the option book's risk (deterministic skeleton → LLM)
-         * @description Explain the option exposure: a deterministic skeleton (severity, primary
-         *     driver, educational inspection actions) the LLM may only rephrase — it never
-         *     invents numbers or changes severity/actions. FREE (no credit gate); cost is
-         *     logged. Cached by input hash so identical exposure skips the LLM.
+         * Plain-language explanation of the option book's risk
+         * @description Deterministic unless the request sets ``use_ai``, which only an explicit
+         *     user action may do. The model then picks an order and a phrasing by id and
+         *     never writes text. Free to the user; any model cost is still recorded.
          */
         post: operations["option_explain_endpoint_api_v1_options_explain_post"];
         delete?: never;
@@ -1960,7 +2061,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Structured AI risk diagnosis over already-computed metrics */
+        /** Plain-English risk diagnosis over already-computed metrics */
         post: operations["explain_endpoint_api_v1_risk_explain_post"];
         delete?: never;
         options?: never;
@@ -2001,9 +2102,9 @@ export interface paths {
         put?: never;
         /**
          * Replay real market crises on the active portfolio
-         * @description What the caller's ACTUAL holdings would have done through COVID / 2022 /
-         *     2018Q4 / GFC — realised return, drawdown, S&P 500 over the same window, and
-         *     recovery time. Deterministic, no credits.
+         * @description What the holdings the caller has TODAY would have done through COVID / 2022 /
+         *     2018Q4 / GFC: return, drawdown, the S&P 500 over the same dates, and recovery
+         *     time. A replay, not the account's history. Deterministic, no credits.
          */
         post: operations["historical_scenarios_endpoint_api_v1_risk_historical_scenarios_post"];
         delete?: never;
@@ -2079,7 +2180,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Compare a plan's baseline to current metrics (deterministic, no advice) */
+        /** Show a plan's own numbers next to the current ones (no conclusion) */
         post: operations["review_plan_endpoint_api_v1_risk_plans__plan_id__review_post"];
         delete?: never;
         options?: never;
@@ -2369,6 +2470,48 @@ export interface components {
             /** Unbounded Loss */
             unbounded_loss: boolean;
         };
+        /** AccountCompareRequest */
+        AccountCompareRequest: {
+            /**
+             * Expected Portfolio Id
+             * Format: uuid
+             */
+            expected_portfolio_id: string;
+            /** Loss Limit Usd */
+            loss_limit_usd?: number | null;
+            /** Plans */
+            plans: components["schemas"]["UserPlan"][];
+            /** Risk Preference */
+            risk_preference?: number | null;
+            /**
+             * Shock Pct
+             * @default -0.1
+             */
+            shock_pct?: number;
+        };
+        /** AccountComparison */
+        AccountComparison: {
+            baseline: components["schemas"]["CompareSide"];
+            /** Limitations */
+            limitations: string[];
+            /** Loss Limit Usd */
+            loss_limit_usd: number | null;
+            /** Plans */
+            plans: components["schemas"]["PlanResult"][];
+            /**
+             * Portfolio Id
+             * Format: uuid
+             */
+            portfolio_id: string;
+            /**
+             * Save Available
+             * @default false
+             */
+            save_available?: boolean;
+            /** Shock Pct */
+            shock_pct: number;
+            snapshot: components["schemas"]["CompareSnapshot"];
+        };
         /** AccountDeleteIn */
         AccountDeleteIn: {
             /** Confirmation */
@@ -2395,6 +2538,61 @@ export interface components {
             net_equity: number;
             /** Option Value */
             option_value: number | null;
+        };
+        /** AccountOverview */
+        AccountOverview: {
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency?: "USD";
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Notes */
+            notes?: string[];
+            /** Portfolio Id */
+            portfolio_id: string;
+            /** Portfolio Name */
+            portfolio_name?: string | null;
+            /** Positions */
+            positions?: components["schemas"]["OverviewPosition"][];
+            price_change: components["schemas"]["HoldingsPriceChange"];
+            scenario?: components["schemas"]["ParallelShock"] | null;
+            valuation: components["schemas"]["AccountValuation"];
+        };
+        /** AccountPlanReview */
+        AccountPlanReview: {
+            /**
+             * Execution Evidence
+             * @default none
+             * @enum {string}
+             */
+            execution_evidence?: "none" | "ledger_matches_direction";
+            /** Material Change */
+            material_change?: boolean | null;
+            net_equity_change?: components["schemas"]["ReviewChange"] | null;
+            now?: components["schemas"]["CompareSide"] | null;
+            /** Now Price As Of */
+            now_price_as_of?: string | null;
+            /**
+             * Reviewed At
+             * Format: date-time
+             */
+            reviewed_at: string;
+            saved: components["schemas"]["SavedAccountPlan"];
+            /** Stale Assumptions */
+            stale_assumptions?: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "comparable" | "version_changed" | "account_incomplete";
+            /** Status Detail */
+            status_detail?: string | null;
         };
         /**
          * AccountReturnOut
@@ -2426,6 +2624,61 @@ export interface components {
             since: string | null;
             /** Withdrawn */
             withdrawn: number;
+        };
+        /**
+         * AccountValuation
+         * @description ``complete``: every holding is valued. ``partial``: some are not, so every
+         *     whole-account figure is ``None`` and only ``known_value`` is shown.
+         */
+        AccountValuation: {
+            /** As Of */
+            as_of?: string | null;
+            /** Cash */
+            cash: number;
+            /** Gaps */
+            gaps?: components["schemas"]["ValuationGap"][];
+            /** Gross Assets */
+            gross_assets?: number | null;
+            /** Holdings Count */
+            holdings_count: number;
+            /** Known Value */
+            known_value: number;
+            /** Margin Loan */
+            margin_loan: number;
+            /** Net Equity */
+            net_equity?: number | null;
+            /** Option Value */
+            option_value?: number | null;
+            /**
+             * Price Basis
+             * @default close
+             * @enum {string}
+             */
+            price_basis?: "close" | "intraday";
+            /** Quote Time */
+            quote_time?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "complete" | "partial" | "unavailable";
+            /** Valued Count */
+            valued_count: number;
+        };
+        /**
+         * AccountValueHistory
+         * @description Account values recorded on past visits. A value series, not a return series.
+         */
+        AccountValueHistory: {
+            /**
+             * Omitted Incomplete
+             * @default 0
+             */
+            omitted_incomplete?: number;
+            /** Points */
+            points?: components["schemas"]["ValuePoint"][];
+            /** Portfolio Id */
+            portfolio_id: string;
         };
         /** ActionCard */
         ActionCard: {
@@ -3349,6 +3602,83 @@ export interface components {
             proceeds: "cash" | "repay_margin";
             /** Ticker */
             ticker: string;
+        };
+        /** ComparePosition */
+        ComparePosition: {
+            /** Market Value */
+            market_value: number;
+            /** Scenario Pnl Usd */
+            scenario_pnl_usd: number;
+            /** Ticker */
+            ticker: string;
+        };
+        /** CompareSide */
+        CompareSide: {
+            /** Cash */
+            cash: number;
+            /** Gross Assets */
+            gross_assets: number;
+            historical?: components["schemas"]["HistoricalRisk"] | null;
+            /** Largest Position */
+            largest_position: string | null;
+            /** Largest Position Weight */
+            largest_position_weight: number | null;
+            /** Leverage */
+            leverage: number;
+            /** Limit Remaining Usd */
+            limit_remaining_usd?: number | null;
+            /** Margin Loan */
+            margin_loan: number;
+            /** Net Equity */
+            net_equity: number;
+            /** Net Equity After Scenario */
+            net_equity_after_scenario: number;
+            /** Opposite Pnl Usd */
+            opposite_pnl_usd: number;
+            /** Positions */
+            positions: components["schemas"]["ComparePosition"][];
+            /** Scenario Pct Of Net Equity */
+            scenario_pct_of_net_equity: number;
+            /** Scenario Pnl Usd */
+            scenario_pnl_usd: number;
+        };
+        /** CompareSnapshot */
+        CompareSnapshot: {
+            /**
+             * Borrowing Rate Known
+             * @default false
+             */
+            borrowing_rate_known?: boolean;
+            /**
+             * Captured At
+             * Format: date-time
+             */
+            captured_at: string;
+            /** History Start */
+            history_start: string;
+            /** Input Digest */
+            input_digest: string;
+            /** Methodology Version */
+            methodology_version: string;
+            /** Observations */
+            observations: number;
+            /** Plan Risk Preference */
+            plan_risk_preference: number;
+            /** Price As Of */
+            price_as_of: string;
+            /**
+             * Price Basis
+             * @enum {string}
+             */
+            price_basis: "split_adjusted_price" | "adjusted_close" | "mixed";
+            /** Risk Preference */
+            risk_preference: number;
+            /** Sources */
+            sources: {
+                [key: string]: string;
+            };
+            /** Window Limited By */
+            window_limited_by?: string[];
         };
         /**
          * ComparisonReceipt
@@ -4300,9 +4630,41 @@ export interface components {
             /** Risk Free Rate */
             risk_free_rate: number;
         };
+        /** Envelope[AccountComparison] */
+        Envelope_AccountComparison_: {
+            data?: components["schemas"]["AccountComparison"] | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
         /** Envelope[AccountDeleteOut] */
         Envelope_AccountDeleteOut_: {
             data?: components["schemas"]["AccountDeleteOut"] | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** Envelope[AccountOverview] */
+        Envelope_AccountOverview_: {
+            data?: components["schemas"]["AccountOverview"] | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** Envelope[AccountPlanReview] */
+        Envelope_AccountPlanReview_: {
+            data?: components["schemas"]["AccountPlanReview"] | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** Envelope[AccountValueHistory] */
+        Envelope_AccountValueHistory_: {
+            data?: components["schemas"]["AccountValueHistory"] | null;
             error?: components["schemas"]["ErrorOut"] | null;
             meta: components["schemas"]["MetaOut"];
         } & {
@@ -4764,6 +5126,14 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** Envelope[SavedAccountPlan] */
+        Envelope_SavedAccountPlan_: {
+            data?: components["schemas"]["SavedAccountPlan"] | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
         /** Envelope[SavedComparison] */
         Envelope_SavedComparison_: {
             data?: components["schemas"]["SavedComparison"] | null;
@@ -5139,7 +5509,14 @@ export interface components {
             /** Ticker */
             ticker: string;
         };
-        /** ExplainMetrics */
+        /**
+         * ExplainMetrics
+         * @description Fractions of net equity. Signs depend on ``RiskExplainInput.source``:
+         *
+         *     * ``max_drawdown``: either sign means the same fall (score 0.45, risk -0.45)
+         *     * ``var_95_daily`` / ``cvar_95_daily``: ``score`` sends a loss size (0.05),
+         *       ``risk`` sends a signed return (-0.05)
+         */
         ExplainMetrics: {
             /** Annual Return */
             annual_return?: number | null;
@@ -5159,6 +5536,11 @@ export interface components {
             total_value?: number | null;
             /** Var 95 Daily */
             var_95_daily?: number | null;
+            /**
+             * Var Horizon Days
+             * @default 1
+             */
+            var_horizon_days?: number;
         };
         /** ExplainSnapshotDelta */
         ExplainSnapshotDelta: {
@@ -5809,6 +6191,24 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HistoricalRisk
+         * @description Over the shared window in ``CompareSnapshot``. Loss magnitudes, on net equity.
+         */
+        HistoricalRisk: {
+            /** Annual Volatility */
+            annual_volatility: number;
+            /** Cvar 95 1D Pct */
+            cvar_95_1d_pct: number;
+            /** Cvar 95 1D Usd */
+            cvar_95_1d_usd: number;
+            /** Health Score */
+            health_score: number;
+            /** Var 95 1D Pct */
+            var_95_1d_pct: number;
+            /** Var 95 1D Usd */
+            var_95_1d_usd: number;
+        };
         /** HistoricalScenarioRow */
         HistoricalScenarioRow: {
             /** Coverage */
@@ -5821,17 +6221,46 @@ export interface components {
             market_return?: number | null;
             /** Max Drawdown */
             max_drawdown?: number | null;
+            /** Missing */
+            missing?: string[];
             /** Portfolio Return */
             portfolio_return?: number | null;
+            /** Recovery As Of */
+            recovery_as_of?: string | null;
             /** Recovery Days */
             recovery_days?: number | null;
+            /**
+             * Recovery Status
+             * @default unknown
+             * @enum {string}
+             */
+            recovery_status?: "recovered" | "not_recovered" | "did_not_fall" | "unknown";
             /** Start */
             start: string;
         };
-        /** HistoricalScenariosOut */
+        /**
+         * HistoricalScenariosOut
+         * @description Today's holdings replayed through past crises. Not a record of the account.
+         */
         HistoricalScenariosOut: {
+            /** Notes */
+            notes?: string[];
+            /** Options Excluded */
+            options_excluded?: string[];
             /** Scenarios */
             scenarios?: components["schemas"]["HistoricalScenarioRow"][];
+            /** Unpriced */
+            unpriced?: string[];
+        };
+        /**
+         * HoldingChange
+         * @description Positive buys, negative sells. Dollars at the captured close.
+         */
+        HoldingChange: {
+            /** Amount Usd */
+            amount_usd: number;
+            /** Ticker */
+            ticker: string;
         };
         /**
          * HoldingFactorBetaRow
@@ -5965,6 +6394,35 @@ export interface components {
             reweighted?: {
                 [key: string]: unknown;
             }[];
+        };
+        /**
+         * HoldingsPriceChange
+         * @description Price move of the holdings as they are NOW since the previous completed
+         *     close. Not account profit: trades, deposits and fees are not in it.
+         */
+        HoldingsPriceChange: {
+            /** Amount Usd */
+            amount_usd?: number | null;
+            /**
+             * Covered Count
+             * @default 0
+             */
+            covered_count?: number;
+            /** Excluded */
+            excluded?: string[];
+            /** From Date */
+            from_date?: string | null;
+            /** Pct */
+            pct?: number | null;
+            /** To Date */
+            to_date?: string | null;
+            /**
+             * Total Count
+             * @default 0
+             */
+            total_count?: number;
+            /** Unavailable Reason */
+            unavailable_reason?: ("no_prior_close" | "dates_differ" | "incomplete") | null;
         };
         /**
          * HypothesisAssumption
@@ -7084,6 +7542,13 @@ export interface components {
         /** OptionExplainInput */
         OptionExplainInput: {
             exposure: components["schemas"]["OptionExposureOut"];
+            /** Portfolio Id */
+            portfolio_id?: string | null;
+            /**
+             * Use Ai
+             * @default false
+             */
+            use_ai?: boolean;
         };
         /** OptionExplainOutput */
         OptionExplainOutput: {
@@ -7370,6 +7835,36 @@ export interface components {
         OptionsReportInput: {
             analysis: components["schemas"]["OptionAnalyzeResponse-Input"];
         };
+        /** OverviewPosition */
+        OverviewPosition: {
+            /** Gap */
+            gap?: ("no_price" | "stale_price" | "option_unpriced" | "invalid_quantity" | "unsupported_asset") | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "equity" | "option";
+            /** Market Value */
+            market_value?: number | null;
+            /** Price */
+            price?: number | null;
+            /** Price As Of */
+            price_as_of?: string | null;
+            /** Price Change Pct */
+            price_change_pct?: number | null;
+            /** Price Change Usd */
+            price_change_usd?: number | null;
+            /** Quantity */
+            quantity?: number | null;
+            /** Scenario Pnl Usd */
+            scenario_pnl_usd?: number | null;
+            /** Source */
+            source?: string | null;
+            /** Ticker */
+            ticker: string;
+            /** Weight */
+            weight?: number | null;
+        };
         /** OwnershipBlock */
         OwnershipBlock: {
             /** Institutional Pct */
@@ -7398,6 +7893,42 @@ export interface components {
             shocks: {
                 [key: string]: number;
             };
+        };
+        /**
+         * ParallelShock
+         * @description Every stock and fund moves by ``shock_pct`` at once. NOT a market-index
+         *     move: no beta is involved. Cash and the loan do not move.
+         */
+        ParallelShock: {
+            /**
+             * Cash Usd
+             * @default 0
+             */
+            cash_usd?: number;
+            /** Contributions */
+            contributions?: components["schemas"]["ScenarioContribution"][];
+            /** Covers Whole Account */
+            covers_whole_account: boolean;
+            /**
+             * Debt Usd
+             * @default 0
+             */
+            debt_usd?: number;
+            /** Excluded */
+            excluded?: string[];
+            /** Net Equity After */
+            net_equity_after?: number | null;
+            /**
+             * Other Usd
+             * @default 0
+             */
+            other_usd?: number;
+            /** Pct Of Net Equity */
+            pct_of_net_equity?: number | null;
+            /** Pnl Usd */
+            pnl_usd: number;
+            /** Shock Pct */
+            shock_pct: number;
         };
         /** PathPoint */
         PathPoint: {
@@ -7522,6 +8053,26 @@ export interface components {
             /** Status Reason */
             status_reason?: string | null;
         };
+        /** PlanResult */
+        PlanResult: {
+            /** Comparable */
+            comparable: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "no_change" | "same_account" | "hypothetical_mix" | "preference_only";
+            /** Not Comparable Reason */
+            not_comparable_reason?: string | null;
+            plan: components["schemas"]["UserPlan"];
+            receipt?: components["schemas"]["ComparisonReceipt"] | null;
+            /**
+             * Result Id
+             * Format: uuid
+             */
+            result_id: string;
+            side: components["schemas"]["CompareSide"];
+        };
         /**
          * PortalSessionRequest
          * @description Body for ``POST /api/v1/billing/portal_session``.
@@ -7587,10 +8138,14 @@ export interface components {
             current_drawdown?: number | null;
             /** Cvar 95 Daily */
             cvar_95_daily?: number | null;
+            /** Daily From */
+            daily_from?: string | null;
             /** Daily Pnl */
             daily_pnl?: number | null;
             /** Daily Return */
             daily_return?: number | null;
+            /** Daily To */
+            daily_to?: string | null;
             /** Data Coverage */
             data_coverage?: number | null;
             /** Data Quality */
@@ -7621,6 +8176,8 @@ export interface components {
             total_return?: number | null;
             /** Total Value */
             total_value?: number | null;
+            /** Unvalued Holdings */
+            unvalued_holdings?: string[];
             /** Var 95 Daily */
             var_95_daily?: number | null;
         };
@@ -7769,11 +8326,25 @@ export interface components {
             by_ticker?: {
                 [key: string]: string;
             };
+            /** Count Coverage */
+            count_coverage?: number | null;
+            /**
+             * Covered Holdings
+             * @default 0
+             */
+            covered_holdings?: number;
+            /** Details */
+            details?: components["schemas"]["TickerPriceOut"][];
             /**
              * Fallback
              * @default yfinance
              */
             fallback?: string;
+            /**
+             * Holdings
+             * @default 0
+             */
+            holdings?: number;
             /** Massive Fallback Used */
             massive_fallback_used?: string[];
             /** Missing */
@@ -7785,6 +8356,8 @@ export interface components {
             primary?: string;
             /** Trading Days */
             trading_days?: number | null;
+            /** Value Coverage */
+            value_coverage?: number | null;
             /** Yfinance Fallback Used */
             yfinance_fallback_used?: string[];
         };
@@ -8588,6 +9161,28 @@ export interface components {
             expected_portfolio_id: string;
             task_state: components["schemas"]["TaskStateToken"];
         };
+        /** ReviewAccountPlan */
+        ReviewAccountPlan: {
+            /**
+             * Expected Portfolio Id
+             * Format: uuid
+             */
+            expected_portfolio_id: string;
+        };
+        /**
+         * ReviewChange
+         * @description Baseline-then to account-now, split without inventing precision.
+         */
+        ReviewChange: {
+            /** Cash And Loan Effect Usd */
+            cash_and_loan_effect_usd?: number | null;
+            /** Holdings Effect Usd */
+            holdings_effect_usd?: number | null;
+            /** Price Effect Usd */
+            price_effect_usd?: number | null;
+            /** Unexplained Usd */
+            unexplained_usd?: number | null;
+        };
         /** ReviewFundingPlanRequest */
         ReviewFundingPlanRequest: {
             /**
@@ -8833,6 +9428,8 @@ export interface components {
             metrics?: components["schemas"]["ExplainMetrics"];
             /** Overall Score */
             overall_score?: number | null;
+            /** Portfolio Id */
+            portfolio_id?: string | null;
             snapshot_delta?: components["schemas"]["ExplainSnapshotDelta"] | null;
             /**
              * Source
@@ -8846,6 +9443,11 @@ export interface components {
             stress_market_shock?: number | null;
             /** Top Component Var */
             top_component_var?: components["schemas"]["ExplainContributor"][];
+            /**
+             * Use Ai
+             * @default false
+             */
+            use_ai?: boolean;
         };
         /** RiskExplainOutput */
         RiskExplainOutput: {
@@ -8858,6 +9460,8 @@ export interface components {
             caveats?: string[];
             /** Confidence Label */
             confidence_label?: string | null;
+            /** Data Gaps */
+            data_gaps?: string[];
             /**
              * Directional Allowed
              * @default true
@@ -8865,6 +9469,8 @@ export interface components {
             directional_allowed?: boolean;
             /** Headline */
             headline: string;
+            /** Price Date */
+            price_date?: string | null;
             /** Primary Driver */
             primary_driver: string;
             /**
@@ -9026,6 +9632,12 @@ export interface components {
             proposed_changes?: {
                 [key: string]: unknown;
             };
+            /**
+             * Provenance
+             * @default source_not_verified
+             * @enum {string}
+             */
+            provenance?: "source_not_verified" | "evidence_not_checked" | "unknown";
             /** Resolved At */
             resolved_at?: string | null;
             /** Review At */
@@ -9077,8 +9689,9 @@ export interface components {
         };
         /**
          * RiskPlanReviewOut
-         * @description A deterministic, advice-free comparison of the plan's baseline vs the
-         *     current metrics: which moved which way, and an overall verdict.
+         * @description The plan's numbers next to the ones sent now. Both come from the browser,
+         *     so the server draws no conclusion: ``verdict`` is always ``inconclusive``
+         *     and ``delta`` / ``improved`` are always null.
          */
         RiskPlanReviewOut: {
             /**
@@ -9095,6 +9708,15 @@ export interface components {
             metrics?: components["schemas"]["RiskPlanMetricDelta"][];
             /** Missing Data */
             missing_data?: string[];
+            /** Next Step */
+            next_step: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Reason Code
+             * @enum {string}
+             */
+            reason_code: "source_not_verified" | "method_changed" | "reviewed_separately";
             /**
              * Verdict
              * @enum {string}
@@ -9144,10 +9766,14 @@ export interface components {
             correlation?: components["schemas"]["CorrelationOut-Input"] | null;
             /** Cvar 95 */
             cvar_95?: number | null;
+            /** Daily From */
+            daily_from?: string | null;
             /** Daily Pnl */
             daily_pnl?: number | null;
             /** Daily Return */
             daily_return?: number | null;
+            /** Daily To */
+            daily_to?: string | null;
             data_confidence?: components["schemas"]["DataConfidence-Input"] | null;
             /** Data Quality Notes */
             data_quality_notes?: string[];
@@ -9204,6 +9830,8 @@ export interface components {
             total_return?: number | null;
             /** Total Value */
             total_value?: number | null;
+            /** Unvalued Holdings */
+            unvalued_holdings?: string[];
             /** Var 95 */
             var_95?: number | null;
             /** Var 99 */
@@ -9240,10 +9868,14 @@ export interface components {
             correlation?: components["schemas"]["backend__app__schemas__risk__CorrelationOut"] | null;
             /** Cvar 95 */
             cvar_95?: number | null;
+            /** Daily From */
+            daily_from?: string | null;
             /** Daily Pnl */
             daily_pnl?: number | null;
             /** Daily Return */
             daily_return?: number | null;
+            /** Daily To */
+            daily_to?: string | null;
             data_confidence?: components["schemas"]["DataConfidence-Output"] | null;
             /** Data Quality Notes */
             data_quality_notes?: string[];
@@ -9300,6 +9932,8 @@ export interface components {
             total_return?: number | null;
             /** Total Value */
             total_value?: number | null;
+            /** Unvalued Holdings */
+            unvalued_holdings?: string[];
             /** Var 95 */
             var_95?: number | null;
             /** Var 99 */
@@ -9379,6 +10013,61 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** SaveAccountPlan */
+        SaveAccountPlan: {
+            /** Confirmed */
+            confirmed: boolean;
+            /**
+             * Expected Portfolio Id
+             * Format: uuid
+             */
+            expected_portfolio_id: string;
+            receipt: components["schemas"]["ComparisonReceipt"];
+            /** Review At */
+            review_at?: string | null;
+            /** Title */
+            title?: string | null;
+            /**
+             * Watch Metric
+             * @default scenario_loss
+             * @enum {string}
+             */
+            watch_metric?: "scenario_loss" | "largest_position" | "leverage" | "volatility";
+        };
+        /**
+         * SavedAccountPlan
+         * @description The evidence as signed when it was saved.
+         */
+        SavedAccountPlan: {
+            baseline: components["schemas"]["CompareSide"];
+            /**
+             * Confirmed At
+             * Format: date-time
+             */
+            confirmed_at: string;
+            /** Loss Limit Usd */
+            loss_limit_usd: number | null;
+            plan: components["schemas"]["PlanResult"];
+            /**
+             * Plan Id
+             * Format: uuid
+             */
+            plan_id: string;
+            /**
+             * Portfolio Id
+             * Format: uuid
+             */
+            portfolio_id: string;
+            /** Review At */
+            review_at?: string | null;
+            /** Shock Pct */
+            shock_pct: number;
+            snapshot: components["schemas"]["CompareSnapshot"];
+            /** Title */
+            title: string;
+            /** Watch Metric */
+            watch_metric: string;
         };
         /** SavedComparison */
         SavedComparison: {
@@ -9537,6 +10226,13 @@ export interface components {
             total_pnl: number;
             /** Underlying Shock */
             underlying_shock: number;
+        };
+        /** ScenarioContribution */
+        ScenarioContribution: {
+            /** Pnl Usd */
+            pnl_usd: number;
+            /** Ticker */
+            ticker: string;
         };
         /**
          * ScenarioPoint
@@ -10431,6 +11127,24 @@ export interface components {
             /** Warnings */
             warnings?: string[];
         };
+        /**
+         * TickerPriceOut
+         * @description Where one ticker's price history came from, and how old it is.
+         */
+        TickerPriceOut: {
+            /** As Of */
+            as_of?: string | null;
+            /** Basis */
+            basis?: ("split_adjusted_price" | "adjusted_close") | null;
+            /** Fetched At */
+            fetched_at?: string | null;
+            /** Problem */
+            problem?: string | null;
+            /** Source */
+            source?: string | null;
+            /** Ticker */
+            ticker: string;
+        };
         /** TickerReportInput */
         TickerReportInput: {
             fact_pack: components["schemas"]["FactPack"];
@@ -10498,6 +11212,25 @@ export interface components {
             ticker: string;
             /** Weight */
             weight: number;
+        };
+        /**
+         * UserPlan
+         * @description One option the USER typed. ``funding`` says where the difference goes or
+         *     comes from:
+         *       cash      sells add to cash, buys spend it (cannot go below zero);
+         *       margin    sells repay the loan (not past zero), buys add to it;
+         *       external  money enters or leaves the account, so the sides hold different
+         *                 amounts and no improvement is claimed.
+         */
+        UserPlan: {
+            /** Changes */
+            changes?: components["schemas"]["HoldingChange"][];
+            /**
+             * Funding
+             * @default cash
+             * @enum {string}
+             */
+            funding?: "cash" | "margin" | "external";
         };
         /** ValidationConditional */
         ValidationConditional: {
@@ -10611,6 +11344,35 @@ export interface components {
             peer_median_pe?: number | null;
             /** Ps */
             ps?: number | null;
+        };
+        /**
+         * ValuationGap
+         * @description One holding the totals cannot include, and what the user can do about it.
+         */
+        ValuationGap: {
+            /** Fix */
+            fix: string;
+            /** Last Price Date */
+            last_price_date?: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "no_price" | "stale_price" | "option_unpriced" | "invalid_quantity" | "unsupported_asset";
+            /** Ticker */
+            ticker: string;
+        };
+        /** ValuePoint */
+        ValuePoint: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Net Equity */
+            net_equity: number;
+            /** Net Flow Usd */
+            net_flow_usd?: number | null;
         };
         /** VarBacktestOut */
         VarBacktestOut: {
@@ -10892,6 +11654,205 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_AccountDeleteOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_account_api_v1_account_compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountCompareRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AccountComparison_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_comparison_api_v1_account_compare__result_id__save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                result_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveAccountPlan"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SavedAccountPlan_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    account_overview_endpoint_api_v1_account_overview_get: {
+        parameters: {
+            query: {
+                expected_portfolio_id: string;
+                shock_pct?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AccountOverview_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_plan_api_v1_account_plans__plan_id__get: {
+        parameters: {
+            query: {
+                expected_portfolio_id: string;
+            };
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SavedAccountPlan_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_plan_api_v1_account_plans__plan_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewAccountPlan"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AccountPlanReview_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    account_value_history_endpoint_api_v1_account_value_history_get: {
+        parameters: {
+            query: {
+                expected_portfolio_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AccountValueHistory_"];
                 };
             };
             /** @description Validation Error */

@@ -12,9 +12,18 @@
  */
 
 import type { components } from "./api-types";
+import type {
+  AccountComparison,
+  AccountOverview,
+  AccountPlanReview,
+  AccountValueHistory,
+  SavedAccountPlan,
+} from "./account-schemas";
 import type { ScoreResponse } from "./schemas";
 
-type Eq<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+// A mismatch is `false`, not `never`: `never` satisfies every constraint, so
+// `Assert<never>` would compile and check nothing.
+type Eq<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Assert<T extends true> = T;
 
 type ApiScoreResponse = components["schemas"]["ScoreResponse"];
@@ -32,3 +41,19 @@ export type ScoreVersionAligned = Assert<
 export type RiskPreferenceAligned = Assert<
   Eq<ScoreResponse["risk_preference"], ApiScoreResponse["risk_preference"]>
 >;
+
+// The account pages read these whole, so every field the pages use must be one
+// the server really sends, with a type the page can handle.
+// OpenAPI marks a field with a default as optional; the server always sends it.
+type Sent<T> = T extends (infer U)[]
+  ? Sent<U>[]
+  : T extends object
+    ? { [K in keyof T]-?: Sent<T[K]> }
+    : T;
+type Reads<Page, Api> = [Sent<Api>] extends [Page] ? true : false;
+type Api = components["schemas"];
+export type AccountOverviewAligned = Assert<Reads<AccountOverview, Api["AccountOverview"]>>;
+export type AccountHistoryAligned = Assert<Reads<AccountValueHistory, Api["AccountValueHistory"]>>;
+export type AccountComparisonAligned = Assert<Reads<AccountComparison, Api["AccountComparison"]>>;
+export type SavedAccountPlanAligned = Assert<Reads<SavedAccountPlan, Api["SavedAccountPlan"]>>;
+export type AccountPlanReviewAligned = Assert<Reads<AccountPlanReview, Api["AccountPlanReview"]>>;

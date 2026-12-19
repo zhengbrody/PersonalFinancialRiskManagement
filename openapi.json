@@ -50,6 +50,124 @@
         "title": "AccountAlternative",
         "type": "object"
       },
+      "AccountCompareRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_portfolio_id": {
+            "format": "uuid",
+            "title": "Expected Portfolio Id",
+            "type": "string"
+          },
+          "loss_limit_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loss Limit Usd"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/UserPlan"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Plans",
+            "type": "array"
+          },
+          "risk_preference": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Preference"
+          },
+          "shock_pct": {
+            "default": -0.1,
+            "maximum": 1.0,
+            "minimum": -0.95,
+            "title": "Shock Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "expected_portfolio_id",
+          "plans"
+        ],
+        "title": "AccountCompareRequest",
+        "type": "object"
+      },
+      "AccountComparison": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/CompareSide"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "loss_limit_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loss Limit Usd"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/PlanResult"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
+          "portfolio_id": {
+            "format": "uuid",
+            "title": "Portfolio Id",
+            "type": "string"
+          },
+          "save_available": {
+            "default": false,
+            "title": "Save Available",
+            "type": "boolean"
+          },
+          "shock_pct": {
+            "title": "Shock Pct",
+            "type": "number"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/CompareSnapshot"
+          }
+        },
+        "required": [
+          "portfolio_id",
+          "snapshot",
+          "shock_pct",
+          "loss_limit_usd",
+          "baseline",
+          "plans",
+          "limitations"
+        ],
+        "title": "AccountComparison",
+        "type": "object"
+      },
       "AccountDeleteIn": {
         "properties": {
           "confirmation": {
@@ -133,6 +251,171 @@
           "leverage"
         ],
         "title": "AccountOut",
+        "type": "object"
+      },
+      "AccountOverview": {
+        "properties": {
+          "currency": {
+            "const": "USD",
+            "default": "USD",
+            "title": "Currency",
+            "type": "string"
+          },
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "portfolio_id": {
+            "title": "Portfolio Id",
+            "type": "string"
+          },
+          "portfolio_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portfolio Name"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewPosition"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "price_change": {
+            "$ref": "#/components/schemas/HoldingsPriceChange"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ParallelShock"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "valuation": {
+            "$ref": "#/components/schemas/AccountValuation"
+          }
+        },
+        "required": [
+          "portfolio_id",
+          "generated_at",
+          "valuation",
+          "price_change"
+        ],
+        "title": "AccountOverview",
+        "type": "object"
+      },
+      "AccountPlanReview": {
+        "properties": {
+          "execution_evidence": {
+            "default": "none",
+            "enum": [
+              "none",
+              "ledger_matches_direction"
+            ],
+            "title": "Execution Evidence",
+            "type": "string"
+          },
+          "material_change": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material Change"
+          },
+          "net_equity_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompareSide"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "now_price_as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Now Price As Of"
+          },
+          "reviewed_at": {
+            "format": "date-time",
+            "title": "Reviewed At",
+            "type": "string"
+          },
+          "saved": {
+            "$ref": "#/components/schemas/SavedAccountPlan"
+          },
+          "stale_assumptions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stale Assumptions",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "comparable",
+              "version_changed",
+              "account_incomplete"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Detail"
+          }
+        },
+        "required": [
+          "saved",
+          "reviewed_at",
+          "status"
+        ],
+        "title": "AccountPlanReview",
         "type": "object"
       },
       "AccountReturnOut": {
@@ -245,6 +528,148 @@
           "annualized_return"
         ],
         "title": "AccountReturnOut",
+        "type": "object"
+      },
+      "AccountValuation": {
+        "description": "``complete``: every holding is valued. ``partial``: some are not, so every\nwhole-account figure is ``None`` and only ``known_value`` is shown.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "cash": {
+            "title": "Cash",
+            "type": "number"
+          },
+          "gaps": {
+            "items": {
+              "$ref": "#/components/schemas/ValuationGap"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "gross_assets": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Assets"
+          },
+          "holdings_count": {
+            "title": "Holdings Count",
+            "type": "integer"
+          },
+          "known_value": {
+            "title": "Known Value",
+            "type": "number"
+          },
+          "margin_loan": {
+            "title": "Margin Loan",
+            "type": "number"
+          },
+          "net_equity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Equity"
+          },
+          "option_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Value"
+          },
+          "price_basis": {
+            "default": "close",
+            "enum": [
+              "close",
+              "intraday"
+            ],
+            "title": "Price Basis",
+            "type": "string"
+          },
+          "quote_time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote Time"
+          },
+          "status": {
+            "enum": [
+              "complete",
+              "partial",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "valued_count": {
+            "title": "Valued Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "known_value",
+          "cash",
+          "margin_loan",
+          "holdings_count",
+          "valued_count"
+        ],
+        "title": "AccountValuation",
+        "type": "object"
+      },
+      "AccountValueHistory": {
+        "description": "Account values recorded on past visits. A value series, not a return series.",
+        "properties": {
+          "omitted_incomplete": {
+            "default": 0,
+            "title": "Omitted Incomplete",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ValuePoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "portfolio_id": {
+            "title": "Portfolio Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "portfolio_id"
+        ],
+        "title": "AccountValueHistory",
         "type": "object"
       },
       "ActionCard": {
@@ -2709,6 +3134,214 @@
           "proceeds"
         ],
         "title": "CompareChange",
+        "type": "object"
+      },
+      "ComparePosition": {
+        "properties": {
+          "market_value": {
+            "title": "Market Value",
+            "type": "number"
+          },
+          "scenario_pnl_usd": {
+            "title": "Scenario Pnl Usd",
+            "type": "number"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "market_value",
+          "scenario_pnl_usd"
+        ],
+        "title": "ComparePosition",
+        "type": "object"
+      },
+      "CompareSide": {
+        "properties": {
+          "cash": {
+            "title": "Cash",
+            "type": "number"
+          },
+          "gross_assets": {
+            "title": "Gross Assets",
+            "type": "number"
+          },
+          "historical": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HistoricalRisk"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "largest_position": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Largest Position"
+          },
+          "largest_position_weight": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Largest Position Weight"
+          },
+          "leverage": {
+            "title": "Leverage",
+            "type": "number"
+          },
+          "limit_remaining_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit Remaining Usd"
+          },
+          "margin_loan": {
+            "title": "Margin Loan",
+            "type": "number"
+          },
+          "net_equity": {
+            "title": "Net Equity",
+            "type": "number"
+          },
+          "net_equity_after_scenario": {
+            "title": "Net Equity After Scenario",
+            "type": "number"
+          },
+          "opposite_pnl_usd": {
+            "title": "Opposite Pnl Usd",
+            "type": "number"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/ComparePosition"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "scenario_pct_of_net_equity": {
+            "title": "Scenario Pct Of Net Equity",
+            "type": "number"
+          },
+          "scenario_pnl_usd": {
+            "title": "Scenario Pnl Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "net_equity",
+          "gross_assets",
+          "cash",
+          "margin_loan",
+          "leverage",
+          "largest_position",
+          "largest_position_weight",
+          "positions",
+          "scenario_pnl_usd",
+          "scenario_pct_of_net_equity",
+          "net_equity_after_scenario",
+          "opposite_pnl_usd"
+        ],
+        "title": "CompareSide",
+        "type": "object"
+      },
+      "CompareSnapshot": {
+        "properties": {
+          "borrowing_rate_known": {
+            "default": false,
+            "title": "Borrowing Rate Known",
+            "type": "boolean"
+          },
+          "captured_at": {
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "history_start": {
+            "title": "History Start",
+            "type": "string"
+          },
+          "input_digest": {
+            "title": "Input Digest",
+            "type": "string"
+          },
+          "methodology_version": {
+            "title": "Methodology Version",
+            "type": "string"
+          },
+          "observations": {
+            "title": "Observations",
+            "type": "integer"
+          },
+          "plan_risk_preference": {
+            "title": "Plan Risk Preference",
+            "type": "integer"
+          },
+          "price_as_of": {
+            "title": "Price As Of",
+            "type": "string"
+          },
+          "price_basis": {
+            "enum": [
+              "split_adjusted_price",
+              "adjusted_close",
+              "mixed"
+            ],
+            "title": "Price Basis",
+            "type": "string"
+          },
+          "risk_preference": {
+            "title": "Risk Preference",
+            "type": "integer"
+          },
+          "sources": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "object"
+          },
+          "window_limited_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Window Limited By",
+            "type": "array"
+          }
+        },
+        "required": [
+          "captured_at",
+          "input_digest",
+          "methodology_version",
+          "price_as_of",
+          "history_start",
+          "observations",
+          "price_basis",
+          "sources",
+          "risk_preference",
+          "plan_risk_preference"
+        ],
+        "title": "CompareSnapshot",
         "type": "object"
       },
       "ComparisonReceipt": {
@@ -5248,6 +5881,39 @@
         "title": "EfficientFrontierOut",
         "type": "object"
       },
+      "Envelope_AccountComparison_": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[AccountComparison]",
+        "type": "object"
+      },
       "Envelope_AccountDeleteOut_": {
         "additionalProperties": true,
         "properties": {
@@ -5279,6 +5945,105 @@
           "meta"
         ],
         "title": "Envelope[AccountDeleteOut]",
+        "type": "object"
+      },
+      "Envelope_AccountOverview_": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountOverview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[AccountOverview]",
+        "type": "object"
+      },
+      "Envelope_AccountPlanReview_": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountPlanReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[AccountPlanReview]",
+        "type": "object"
+      },
+      "Envelope_AccountValueHistory_": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountValueHistory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[AccountValueHistory]",
         "type": "object"
       },
       "Envelope_ActionSimulateOut_": {
@@ -7162,6 +7927,39 @@
         "title": "Envelope[RunOut]",
         "type": "object"
       },
+      "Envelope_SavedAccountPlan_": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedAccountPlan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[SavedAccountPlan]",
+        "type": "object"
+      },
       "Envelope_SavedComparison_": {
         "additionalProperties": true,
         "properties": {
@@ -8566,6 +9364,7 @@
         "type": "object"
       },
       "ExplainMetrics": {
+        "description": "Fractions of net equity. Signs depend on ``RiskExplainInput.source``:\n\n* ``max_drawdown``: either sign means the same fall (score 0.45, risk -0.45)\n* ``var_95_daily`` / ``cvar_95_daily``: ``score`` sends a loss size (0.05),\n  ``risk`` sends a signed return (-0.05)",
         "properties": {
           "annual_return": {
             "anyOf": [
@@ -8665,6 +9464,11 @@
               }
             ],
             "title": "Var 95 Daily"
+          },
+          "var_horizon_days": {
+            "default": 1,
+            "title": "Var Horizon Days",
+            "type": "integer"
           }
         },
         "title": "ExplainMetrics",
@@ -10422,6 +11226,45 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HistoricalRisk": {
+        "description": "Over the shared window in ``CompareSnapshot``. Loss magnitudes, on net equity.",
+        "properties": {
+          "annual_volatility": {
+            "title": "Annual Volatility",
+            "type": "number"
+          },
+          "cvar_95_1d_pct": {
+            "title": "Cvar 95 1D Pct",
+            "type": "number"
+          },
+          "cvar_95_1d_usd": {
+            "title": "Cvar 95 1D Usd",
+            "type": "number"
+          },
+          "health_score": {
+            "title": "Health Score",
+            "type": "integer"
+          },
+          "var_95_1d_pct": {
+            "title": "Var 95 1D Pct",
+            "type": "number"
+          },
+          "var_95_1d_usd": {
+            "title": "Var 95 1D Usd",
+            "type": "number"
+          }
+        },
+        "required": [
+          "annual_volatility",
+          "var_95_1d_pct",
+          "var_95_1d_usd",
+          "cvar_95_1d_pct",
+          "cvar_95_1d_usd",
+          "health_score"
+        ],
+        "title": "HistoricalRisk",
+        "type": "object"
+      },
       "HistoricalScenarioRow": {
         "properties": {
           "coverage": {
@@ -10465,6 +11308,13 @@
             ],
             "title": "Max Drawdown"
           },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
           "portfolio_return": {
             "anyOf": [
               {
@@ -10476,6 +11326,17 @@
             ],
             "title": "Portfolio Return"
           },
+          "recovery_as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery As Of"
+          },
           "recovery_days": {
             "anyOf": [
               {
@@ -10486,6 +11347,17 @@
               }
             ],
             "title": "Recovery Days"
+          },
+          "recovery_status": {
+            "default": "unknown",
+            "enum": [
+              "recovered",
+              "not_recovered",
+              "did_not_fall",
+              "unknown"
+            ],
+            "title": "Recovery Status",
+            "type": "string"
           },
           "start": {
             "title": "Start",
@@ -10501,16 +11373,61 @@
         "type": "object"
       },
       "HistoricalScenariosOut": {
+        "description": "Today's holdings replayed through past crises. Not a record of the account.",
         "properties": {
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "options_excluded": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Options Excluded",
+            "type": "array"
+          },
           "scenarios": {
             "items": {
               "$ref": "#/components/schemas/HistoricalScenarioRow"
             },
             "title": "Scenarios",
             "type": "array"
+          },
+          "unpriced": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unpriced",
+            "type": "array"
           }
         },
         "title": "HistoricalScenariosOut",
+        "type": "object"
+      },
+      "HoldingChange": {
+        "additionalProperties": false,
+        "description": "Positive buys, negative sells. Dollars at the captured close.",
+        "properties": {
+          "amount_usd": {
+            "maximum": 100000000.0,
+            "minimum": -100000000.0,
+            "title": "Amount Usd",
+            "type": "number"
+          },
+          "ticker": {
+            "pattern": "^[A-Z][A-Z0-9.\\-]{0,11}$",
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "amount_usd"
+        ],
+        "title": "HoldingChange",
         "type": "object"
       },
       "HoldingFactorBetaRow": {
@@ -10891,6 +11808,90 @@
           }
         },
         "title": "HoldingsChange",
+        "type": "object"
+      },
+      "HoldingsPriceChange": {
+        "description": "Price move of the holdings as they are NOW since the previous completed\nclose. Not account profit: trades, deposits and fees are not in it.",
+        "properties": {
+          "amount_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Usd"
+          },
+          "covered_count": {
+            "default": 0,
+            "title": "Covered Count",
+            "type": "integer"
+          },
+          "excluded": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded",
+            "type": "array"
+          },
+          "from_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Date"
+          },
+          "pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct"
+          },
+          "to_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Date"
+          },
+          "total_count": {
+            "default": 0,
+            "title": "Total Count",
+            "type": "integer"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_prior_close",
+                  "dates_differ",
+                  "incomplete"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
+          }
+        },
+        "title": "HoldingsPriceChange",
         "type": "object"
       },
       "HypothesisAssumption": {
@@ -14372,6 +15373,23 @@
         "properties": {
           "exposure": {
             "$ref": "#/components/schemas/OptionExposureOut"
+          },
+          "portfolio_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portfolio Id"
+          },
+          "use_ai": {
+            "default": false,
+            "title": "Use Ai",
+            "type": "boolean"
           }
         },
         "required": [
@@ -15082,6 +16100,145 @@
         "title": "OptionsReportInput",
         "type": "object"
       },
+      "OverviewPosition": {
+        "properties": {
+          "gap": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_price",
+                  "stale_price",
+                  "option_unpriced",
+                  "invalid_quantity",
+                  "unsupported_asset"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap"
+          },
+          "kind": {
+            "enum": [
+              "equity",
+              "option"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "market_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Value"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "price_as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price As Of"
+          },
+          "price_change_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Change Pct"
+          },
+          "price_change_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Change Usd"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "scenario_pnl_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario Pnl Usd"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          }
+        },
+        "required": [
+          "ticker",
+          "kind"
+        ],
+        "title": "OverviewPosition",
+        "type": "object"
+      },
       "OwnershipBlock": {
         "properties": {
           "institutional_pct": {
@@ -15148,6 +16305,81 @@
           "candidate_equity"
         ],
         "title": "PairedStress",
+        "type": "object"
+      },
+      "ParallelShock": {
+        "description": "Every stock and fund moves by ``shock_pct`` at once. NOT a market-index\nmove: no beta is involved. Cash and the loan do not move.",
+        "properties": {
+          "cash_usd": {
+            "default": 0,
+            "title": "Cash Usd",
+            "type": "number"
+          },
+          "contributions": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioContribution"
+            },
+            "title": "Contributions",
+            "type": "array"
+          },
+          "covers_whole_account": {
+            "title": "Covers Whole Account",
+            "type": "boolean"
+          },
+          "debt_usd": {
+            "default": 0,
+            "title": "Debt Usd",
+            "type": "number"
+          },
+          "excluded": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Excluded",
+            "type": "array"
+          },
+          "net_equity_after": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Equity After"
+          },
+          "other_usd": {
+            "default": 0,
+            "title": "Other Usd",
+            "type": "number"
+          },
+          "pct_of_net_equity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct Of Net Equity"
+          },
+          "pnl_usd": {
+            "title": "Pnl Usd",
+            "type": "number"
+          },
+          "shock_pct": {
+            "title": "Shock Pct",
+            "type": "number"
+          }
+        },
+        "required": [
+          "shock_pct",
+          "covers_whole_account",
+          "pnl_usd"
+        ],
+        "title": "ParallelShock",
         "type": "object"
       },
       "PathPoint": {
@@ -15465,6 +16697,65 @@
         "title": "PlanMetricReview",
         "type": "object"
       },
+      "PlanResult": {
+        "properties": {
+          "comparable": {
+            "title": "Comparable",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "no_change",
+              "same_account",
+              "hypothetical_mix",
+              "preference_only"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "not_comparable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Comparable Reason"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/UserPlan"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ComparisonReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result_id": {
+            "format": "uuid",
+            "title": "Result Id",
+            "type": "string"
+          },
+          "side": {
+            "$ref": "#/components/schemas/CompareSide"
+          }
+        },
+        "required": [
+          "result_id",
+          "plan",
+          "kind",
+          "comparable",
+          "side"
+        ],
+        "title": "PlanResult",
+        "type": "object"
+      },
       "PortalSessionRequest": {
         "description": "Body for ``POST /api/v1/billing/portal_session``.",
         "properties": {
@@ -15646,6 +16937,17 @@
             ],
             "title": "Cvar 95 Daily"
           },
+          "daily_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily From"
+          },
           "daily_pnl": {
             "anyOf": [
               {
@@ -15667,6 +16969,17 @@
               }
             ],
             "title": "Daily Return"
+          },
+          "daily_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily To"
           },
           "data_coverage": {
             "anyOf": [
@@ -15824,6 +17137,13 @@
               }
             ],
             "title": "Total Value"
+          },
+          "unvalued_holdings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unvalued Holdings",
+            "type": "array"
           },
           "var_95_daily": {
             "anyOf": [
@@ -16169,10 +17489,38 @@
             "title": "By Ticker",
             "type": "object"
           },
+          "count_coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count Coverage"
+          },
+          "covered_holdings": {
+            "default": 0,
+            "title": "Covered Holdings",
+            "type": "integer"
+          },
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/TickerPriceOut"
+            },
+            "title": "Details",
+            "type": "array"
+          },
           "fallback": {
             "default": "yfinance",
             "title": "Fallback",
             "type": "string"
+          },
+          "holdings": {
+            "default": 0,
+            "title": "Holdings",
+            "type": "integer"
           },
           "massive_fallback_used": {
             "items": {
@@ -16203,6 +17551,17 @@
               }
             ],
             "title": "Trading Days"
+          },
+          "value_coverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Coverage"
           },
           "yfinance_fallback_used": {
             "items": {
@@ -18387,6 +19746,72 @@
         "title": "ResumeTask",
         "type": "object"
       },
+      "ReviewAccountPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_portfolio_id": {
+            "format": "uuid",
+            "title": "Expected Portfolio Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_portfolio_id"
+        ],
+        "title": "ReviewAccountPlan",
+        "type": "object"
+      },
+      "ReviewChange": {
+        "description": "Baseline-then to account-now, split without inventing precision.",
+        "properties": {
+          "cash_and_loan_effect_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash And Loan Effect Usd"
+          },
+          "holdings_effect_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holdings Effect Usd"
+          },
+          "price_effect_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Effect Usd"
+          },
+          "unexplained_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unexplained Usd"
+          }
+        },
+        "title": "ReviewChange",
+        "type": "object"
+      },
       "ReviewFundingPlanRequest": {
         "additionalProperties": false,
         "properties": {
@@ -19138,6 +20563,18 @@
             ],
             "title": "Overall Score"
           },
+          "portfolio_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portfolio Id"
+          },
           "snapshot_delta": {
             "anyOf": [
               {
@@ -19185,6 +20622,11 @@
             },
             "title": "Top Component Var",
             "type": "array"
+          },
+          "use_ai": {
+            "default": false,
+            "title": "Use Ai",
+            "type": "boolean"
           }
         },
         "title": "RiskExplainInput",
@@ -19215,6 +20657,13 @@
             ],
             "title": "Confidence Label"
           },
+          "data_gaps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Data Gaps",
+            "type": "array"
+          },
           "directional_allowed": {
             "default": true,
             "title": "Directional Allowed",
@@ -19223,6 +20672,17 @@
           "headline": {
             "title": "Headline",
             "type": "string"
+          },
+          "price_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Date"
           },
           "primary_driver": {
             "title": "Primary Driver",
@@ -19657,6 +21117,16 @@
             "title": "Proposed Changes",
             "type": "object"
           },
+          "provenance": {
+            "default": "source_not_verified",
+            "enum": [
+              "source_not_verified",
+              "evidence_not_checked",
+              "unknown"
+            ],
+            "title": "Provenance",
+            "type": "string"
+          },
           "resolved_at": {
             "anyOf": [
               {
@@ -19836,7 +21306,7 @@
         "type": "object"
       },
       "RiskPlanReviewOut": {
-        "description": "A deterministic, advice-free comparison of the plan's baseline vs the\ncurrent metrics: which moved which way, and an overall verdict.",
+        "description": "The plan's numbers next to the ones sent now. Both come from the browser,\nso the server draws no conclusion: ``verdict`` is always ``inconclusive``\nand ``delta`` / ``improved`` are always null.",
         "properties": {
           "confidence": {
             "enum": [
@@ -19866,6 +21336,23 @@
             "title": "Missing Data",
             "type": "array"
           },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reason_code": {
+            "enum": [
+              "source_not_verified",
+              "method_changed",
+              "reviewed_separately"
+            ],
+            "title": "Reason Code",
+            "type": "string"
+          },
           "verdict": {
             "enum": [
               "improved",
@@ -19878,7 +21365,10 @@
         },
         "required": [
           "verdict",
-          "confidence"
+          "confidence",
+          "reason_code",
+          "reason",
+          "next_step"
         ],
         "title": "RiskPlanReviewOut",
         "type": "object"
@@ -20005,6 +21495,17 @@
             ],
             "title": "Cvar 95"
           },
+          "daily_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily From"
+          },
           "daily_pnl": {
             "anyOf": [
               {
@@ -20026,6 +21527,17 @@
               }
             ],
             "title": "Daily Return"
+          },
+          "daily_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily To"
           },
           "data_confidence": {
             "anyOf": [
@@ -20265,6 +21777,13 @@
             ],
             "title": "Total Value"
           },
+          "unvalued_holdings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unvalued Holdings",
+            "type": "array"
+          },
           "var_95": {
             "anyOf": [
               {
@@ -20400,6 +21919,17 @@
             ],
             "title": "Cvar 95"
           },
+          "daily_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily From"
+          },
           "daily_pnl": {
             "anyOf": [
               {
@@ -20421,6 +21951,17 @@
               }
             ],
             "title": "Daily Return"
+          },
+          "daily_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily To"
           },
           "data_confidence": {
             "anyOf": [
@@ -20660,6 +22201,13 @@
             ],
             "title": "Total Value"
           },
+          "unvalued_holdings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unvalued Holdings",
+            "type": "array"
+          },
           "var_95": {
             "anyOf": [
               {
@@ -20851,6 +22399,143 @@
           "updated_at"
         ],
         "title": "RunOut",
+        "type": "object"
+      },
+      "SaveAccountPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "expected_portfolio_id": {
+            "format": "uuid",
+            "title": "Expected Portfolio Id",
+            "type": "string"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/ComparisonReceipt"
+          },
+          "review_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review At"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "watch_metric": {
+            "default": "scenario_loss",
+            "enum": [
+              "scenario_loss",
+              "largest_position",
+              "leverage",
+              "volatility"
+            ],
+            "title": "Watch Metric",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_portfolio_id",
+          "receipt",
+          "confirmed"
+        ],
+        "title": "SaveAccountPlan",
+        "type": "object"
+      },
+      "SavedAccountPlan": {
+        "description": "The evidence as signed when it was saved.",
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/CompareSide"
+          },
+          "confirmed_at": {
+            "format": "date-time",
+            "title": "Confirmed At",
+            "type": "string"
+          },
+          "loss_limit_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loss Limit Usd"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlanResult"
+          },
+          "plan_id": {
+            "format": "uuid",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "portfolio_id": {
+            "format": "uuid",
+            "title": "Portfolio Id",
+            "type": "string"
+          },
+          "review_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review At"
+          },
+          "shock_pct": {
+            "title": "Shock Pct",
+            "type": "number"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/CompareSnapshot"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "watch_metric": {
+            "title": "Watch Metric",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan_id",
+          "portfolio_id",
+          "title",
+          "confirmed_at",
+          "watch_metric",
+          "snapshot",
+          "shock_pct",
+          "loss_limit_usd",
+          "baseline",
+          "plan"
+        ],
+        "title": "SavedAccountPlan",
         "type": "object"
       },
       "SavedComparison": {
@@ -21171,6 +22856,24 @@
           "total_pnl"
         ],
         "title": "ScenarioCellOut",
+        "type": "object"
+      },
+      "ScenarioContribution": {
+        "properties": {
+          "pnl_usd": {
+            "title": "Pnl Usd",
+            "type": "number"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "pnl_usd"
+        ],
+        "title": "ScenarioContribution",
         "type": "object"
       },
       "ScenarioPoint": {
@@ -23625,6 +25328,79 @@
         "title": "TickerNewsResponse",
         "type": "object"
       },
+      "TickerPriceOut": {
+        "description": "Where one ticker's price history came from, and how old it is.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "enum": [
+                  "split_adjusted_price",
+                  "adjusted_close"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker"
+        ],
+        "title": "TickerPriceOut",
+        "type": "object"
+      },
       "TickerReportInput": {
         "properties": {
           "fact_pack": {
@@ -23845,6 +25621,32 @@
           "reason"
         ],
         "title": "UnmodelledRow",
+        "type": "object"
+      },
+      "UserPlan": {
+        "additionalProperties": false,
+        "description": "One option the USER typed. ``funding`` says where the difference goes or\ncomes from:\n  cash      sells add to cash, buys spend it (cannot go below zero);\n  margin    sells repay the loan (not past zero), buys add to it;\n  external  money enters or leaves the account, so the sides hold different\n            amounts and no improvement is claimed.",
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/HoldingChange"
+            },
+            "maxItems": 100,
+            "title": "Changes",
+            "type": "array"
+          },
+          "funding": {
+            "default": "cash",
+            "enum": [
+              "cash",
+              "margin",
+              "external"
+            ],
+            "title": "Funding",
+            "type": "string"
+          }
+        },
+        "title": "UserPlan",
         "type": "object"
       },
       "ValidationConditional": {
@@ -24180,6 +25982,79 @@
           }
         },
         "title": "ValuationBlock",
+        "type": "object"
+      },
+      "ValuationGap": {
+        "description": "One holding the totals cannot include, and what the user can do about it.",
+        "properties": {
+          "fix": {
+            "title": "Fix",
+            "type": "string"
+          },
+          "last_price_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Price Date"
+          },
+          "reason": {
+            "enum": [
+              "no_price",
+              "stale_price",
+              "option_unpriced",
+              "invalid_quantity",
+              "unsupported_asset"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "reason",
+          "fix"
+        ],
+        "title": "ValuationGap",
+        "type": "object"
+      },
+      "ValuePoint": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "net_equity": {
+            "title": "Net Equity",
+            "type": "number"
+          },
+          "net_flow_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Flow Usd"
+          }
+        },
+        "required": [
+          "at",
+          "net_equity"
+        ],
+        "title": "ValuePoint",
         "type": "object"
       },
       "VarBacktestOut": {
@@ -24979,6 +26854,304 @@
           }
         },
         "summary": "Delete Account",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/compare": {
+      "post": {
+        "operationId": "compare_account_api_v1_account_compare_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountCompareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AccountComparison_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare the active account with up to two user-typed changes",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/compare/{result_id}/save": {
+      "post": {
+        "operationId": "save_comparison_api_v1_account_compare__result_id__save_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "result_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Result Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAccountPlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SavedAccountPlan_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save one comparison as a plan to look at again (never an order)",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/overview": {
+      "get": {
+        "operationId": "account_overview_endpoint_api_v1_account_overview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "expected_portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expected Portfolio Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "shock_pct",
+            "required": false,
+            "schema": {
+              "default": -0.1,
+              "maximum": 1.0,
+              "minimum": -0.95,
+              "title": "Shock Pct",
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AccountOverview_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Account value, price change of the current holdings, and one plain price move",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/plans/{plan_id}": {
+      "get": {
+        "operationId": "read_plan_api_v1_account_plans__plan_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expected Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SavedAccountPlan_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "A saved account plan, as signed when it was saved",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/plans/{plan_id}/review": {
+      "post": {
+        "operationId": "review_plan_api_v1_account_plans__plan_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "plan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Plan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewAccountPlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AccountPlanReview_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The saved account next to today's, by the same rules",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/account/value_history": {
+      "get": {
+        "operationId": "account_value_history_endpoint_api_v1_account_value_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "expected_portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expected Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AccountValueHistory_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Account values recorded on past visits",
         "tags": [
           "account"
         ]
@@ -27537,7 +29710,7 @@
     },
     "/api/v1/options/explain": {
       "post": {
-        "description": "Explain the option exposure: a deterministic skeleton (severity, primary\ndriver, educational inspection actions) the LLM may only rephrase \u2014 it never\ninvents numbers or changes severity/actions. FREE (no credit gate); cost is\nlogged. Cached by input hash so identical exposure skips the LLM.",
+        "description": "Deterministic unless the request sets ``use_ai``, which only an explicit\nuser action may do. The model then picks an order and a phrasing by id and\nnever writes text. Free to the user; any model cost is still recorded.",
         "operationId": "option_explain_endpoint_api_v1_options_explain_post",
         "requestBody": {
           "content": {
@@ -27571,7 +29744,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Plain-language explanation of the option book's risk (deterministic skeleton \u2192 LLM)",
+        "summary": "Plain-language explanation of the option book's risk",
         "tags": [
           "options"
         ]
@@ -29099,7 +31272,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Structured AI risk diagnosis over already-computed metrics",
+        "summary": "Plain-English risk diagnosis over already-computed metrics",
         "tags": [
           "risk"
         ]
@@ -29149,7 +31322,7 @@
     },
     "/api/v1/risk/historical_scenarios": {
       "post": {
-        "description": "What the caller's ACTUAL holdings would have done through COVID / 2022 /\n2018Q4 / GFC \u2014 realised return, drawdown, S&P 500 over the same window, and\nrecovery time. Deterministic, no credits.",
+        "description": "What the holdings the caller has TODAY would have done through COVID / 2022 /\n2018Q4 / GFC: return, drawdown, the S&P 500 over the same dates, and recovery\ntime. A replay, not the account's history. Deterministic, no credits.",
         "operationId": "historical_scenarios_endpoint_api_v1_risk_historical_scenarios_post",
         "responses": {
           "200": {
@@ -29457,7 +31630,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Compare a plan's baseline to current metrics (deterministic, no advice)",
+        "summary": "Show a plan's own numbers next to the current ones (no conclusion)",
         "tags": [
           "risk-ops"
         ]
