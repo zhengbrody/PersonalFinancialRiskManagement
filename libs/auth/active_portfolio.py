@@ -30,6 +30,7 @@ Caller pattern (in app.py / pages):
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
@@ -285,6 +286,16 @@ def _resolve(
     return context.holdings, context.margin_loan
 
 
+def _finite_number(value: Any) -> Optional[float]:
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 def _normalise_portfolio_row(
     portfolio: dict,
 ) -> tuple[Dict[str, Dict[str, Any]], float]:
@@ -306,9 +317,10 @@ def _normalise_portfolio_row(
         # Dropping them turns real option spreads into ambiguous/unpriceable legs.
         # Downstream validators remain responsible for accepting supported metadata.
         h: Dict[str, Any] = dict(v)
-        h["shares"] = float(v.get("shares", 0))
-        if "avg_cost" in v and v["avg_cost"] is not None:
-            h["avg_cost"] = float(v["avg_cost"])
+        # None: the saved quantity is not one. Valuation names the holding.
+        h["shares"] = _finite_number(v.get("shares", 0))
+        if "avg_cost" in v:
+            h["avg_cost"] = _finite_number(v["avg_cost"])
         if "sector" in v and v["sector"]:
             h["sector"] = str(v["sector"]).strip()
         h["account"] = v.get("account", "margin")

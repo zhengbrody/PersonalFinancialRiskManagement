@@ -14,6 +14,7 @@ from libs.mindmarket_core.market_calendar import (
     is_session,
     last_completed_session,
     previous_session,
+    spans,
 )
 
 
@@ -43,16 +44,25 @@ def test_the_session_before_a_long_weekend():
 @pytest.mark.parametrize(
     "utc,expected",
     [
-        # 16:00 in New York is 21:00 UTC in winter and 20:00 UTC in summer.
-        ((2026, 1, 14, 20, 59), date(2026, 1, 13)),
-        ((2026, 1, 14, 21, 0), date(2026, 1, 14)),
-        ((2026, 7, 15, 19, 59), date(2026, 7, 14)),
-        ((2026, 7, 15, 20, 0), date(2026, 7, 15)),
+        # A delayed feed has the 16:00 close by 16:20 in New York: 21:20 UTC in
+        # winter, 20:20 UTC in summer.
+        ((2026, 1, 14, 21, 19), date(2026, 1, 13)),
+        ((2026, 1, 14, 21, 20), date(2026, 1, 14)),
+        ((2026, 7, 15, 20, 19), date(2026, 7, 14)),
+        ((2026, 7, 15, 20, 20), date(2026, 7, 15)),
         ((2026, 12, 20, 12, 0), date(2026, 12, 18)),  # Sunday
     ],
 )
 def test_last_completed_session_follows_daylight_saving(utc, expected):
     assert last_completed_session(datetime(*utc, tzinfo=timezone.utc)) == expected
+
+
+def test_a_period_is_spanned_only_with_its_first_and_last_session():
+    """Friday 10 to Wednesday 15 April 2020, when the 10th was Good Friday."""
+    days = pd.DatetimeIndex(["2020-04-13", "2020-04-14", "2020-04-15"])
+    assert spans(days, "2020-04-10", "2020-04-15")
+    assert not spans(days[:-1], "2020-04-10", "2020-04-15")
+    assert not spans(days[1:], "2020-04-10", "2020-04-15")
 
 
 def test_a_time_without_a_zone_is_refused():

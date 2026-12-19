@@ -91,7 +91,7 @@ def test_monday_is_compared_with_friday_across_a_weekend_and_a_holiday():
 def test_a_bar_still_trading_is_not_a_close():
     closes = [(MON, 100), (TUE, 101), (WED, 102)]
     assert value(TEN, price("AAA", closes)).change.to_date == TUE
-    after_close = datetime(2026, 12, 16, 21, 1, tzinfo=timezone.utc)  # 16:01, winter time
+    after_close = datetime(2026, 12, 16, 21, 21, tzinfo=timezone.utc)  # 16:21, winter time
     assert value(TEN, price("AAA", closes), now=after_close).change.to_date == WED
 
 

@@ -697,7 +697,9 @@ def current_price_map(tickers: list[str]) -> dict:
     out: dict = {}
     for start in range(0, len(known), cap):
         try:
-            rows = market_data.get_latest_prices(known[start : start + cap])
+            # A year back: "its last price is from March" tells the user more than
+            # "no price", which reads as a wrong symbol.
+            rows = market_data.get_latest_prices(known[start : start + cap], days=365)
         except Exception as exc:  # noqa: BLE001 - unpriced, not a failure
             _log.warning("risk.current_prices_failed reason=%s", type(exc).__name__)
             continue

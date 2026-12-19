@@ -43,6 +43,7 @@ from typing import Iterable, NamedTuple, Optional
 import pandas as pd
 
 from libs.mindmarket_core.market_calendar import (
+    close_is_final,
     exchange_time,
     last_completed_session,
     previous_session,
@@ -250,18 +251,29 @@ def _keep_massive(ticker: str, res: object, frames: dict, src_map: dict) -> None
         src_map[ticker] = "massive"
 
 
+def _window(ticker: str, days: int) -> tuple[str, str]:
+    """``(start, end)`` of a daily history, ``end`` not included. Today is in it
+    once the session is over; a pair that trades round the clock has no close
+    until the day is."""
+    now = datetime.now(timezone.utc)
+    end = exchange_time(now).date()
+    if not ticker.endswith("-USD") and close_is_final(end, now):
+        end += timedelta(days=1)
+    return (end - timedelta(days=days)).isoformat(), end.isoformat()
+
+
 def _fill_from_yfinance(
-    provider, tickers: list[str], window: tuple[str, str], data_type: str, frames, src_map, meta
+    provider, tickers: list[str], days: int, data_type: str, frames, src_map, meta
 ) -> None:
     """Fetch ``tickers`` in parallel. A ticker yfinance cannot serve is left as
     it was."""
     if not tickers:
         return
-    start, end = window
+    windows = {t: _window(t, days) for t in tickers}
     fetched_at = getattr(provider, "fetched_at", None)
     with ThreadPoolExecutor(max_workers=min(8, len(tickers))) as pool:
         futures = {
-            pool.submit(_fetch_one_history, provider, t, start, end, data_type): t for t in tickers
+            pool.submit(_fetch_one_history, provider, t, *windows[t], data_type): t for t in tickers
         }
         for fut in as_completed(futures):
             t = futures[fut]
@@ -273,7 +285,7 @@ def _fill_from_yfinance(
             src_map[t] = "yfinance"
             split_only = data_type != "prices"
             meta["basis"][t] = SPLIT_ADJUSTED_PRICE if split_only else ADJUSTED_CLOSE
-            meta["fetched_at"][t] = fetched_at(t, start, end, data_type) if fetched_at else None
+            meta["fetched_at"][t] = fetched_at(t, *windows[t], data_type) if fetched_at else None
 
 
 def _describe_massive(src_map: dict, meta: dict) -> None:
@@ -398,10 +410,7 @@ def get_price_history(
     most risk-engine math handles missing columns.
     """
     tk = _normalise_tickers(tickers)
-    end = pd.Timestamp.today().normalize()
-    start = end - timedelta(days=max(days, 30))
-    start_s = start.strftime("%Y-%m-%d")
-    end_s = end.strftime("%Y-%m-%d")
+    days = max(days, 30)
 
     frames: dict[str, pd.Series] = {}
     src_map: dict[str, str] = {}
@@ -417,20 +426,19 @@ def get_price_history(
     # episode before ~2024). Long windows therefore go to yfinance first; Massive
     # only backfills what yfinance could not serve (a short series beats none,
     # and provenance still says "massive" for those).
-    long_window = max(days, 30) > _massive_max_days()
+    long_window = days > _massive_max_days()
     if cache_provider is None and not long_window:
-        _massive_primary(tk, max(days, 30), frames, src_map)
+        _massive_primary(tk, days, frames, src_map)
 
     from data_provider import SPLIT_ADJUSTED
 
     meta: dict[str, dict] = {"basis": {}, "fetched_at": {}, "as_of": {}, "stale": {}}
     provider = cache_provider or _build_cache_provider()
-    window = (start_s, end_s)
     asked_split_only = not total_return or bool(frames)
     _fill_from_yfinance(
         provider,
         [t for t in tk if t not in frames],
-        window,
+        days,
         SPLIT_ADJUSTED if asked_split_only else "prices",
         frames,
         src_map,
@@ -441,15 +449,15 @@ def get_price_history(
     # configured, preserve the old backfill behaviour.
     missing = [t for t in tk if t not in frames]
     if cache_provider is not None:
-        _massive_fallback(missing, max(days, 30), frames, src_map)
+        _massive_fallback(missing, days, frames, src_map)
     elif long_window:
-        _massive_primary(missing, max(days, 30), frames, src_map)
+        _massive_primary(missing, days, frames, src_map)
     if not asked_split_only and "massive" in src_map.values():
         # A late backfill brought in split-only prices: match the rest to it.
         _fill_from_yfinance(
             provider,
             [t for t, source in src_map.items() if source == "yfinance"],
-            window,
+            days,
             SPLIT_ADJUSTED,
             frames,
             src_map,
@@ -498,9 +506,13 @@ def _extract_close_series(df: pd.DataFrame) -> Optional[pd.Series]:
     return None
 
 
+_CLOSES_KEPT = 25
+
+
 def get_latest_prices(
     tickers: Iterable[str],
     *,
+    days: int = 30,
     cache_provider=None,
     provenance: Optional[dict] = None,
 ) -> list[LatestPrice]:
@@ -511,14 +523,16 @@ def get_latest_prices(
     so this never fails for a missing quote. Risk math still uses daily closes
     via ``get_price_history``.
 
-    ``closes`` are split-adjusted from either source. ``source`` names whoever
+    ``days`` is how far back a last close is looked for: a ticker silent for
+    longer is absent. ``closes`` are the last few, split-adjusted from either
+    source. ``source`` names whoever
     supplied ``price``; ``close_source`` whoever supplied the closes. Pass
     ``provenance`` to also receive the per-ticker summary.
     """
     inner_prov: dict = {}
     frame = get_price_history(
         tickers,
-        days=30,
+        days=days,
         cache_provider=cache_provider,
         provenance=inner_prov,
         total_return=False,
@@ -535,7 +549,7 @@ def get_latest_prices(
     for ticker in frame.columns:
         tk = str(ticker)
         source = src_by_ticker.get(tk, "yfinance")
-        series = frame[ticker].dropna()
+        series = frame[ticker].dropna().iloc[-_CLOSES_KEPT:]
         closes = tuple((_iso(day), float(value)) for day, value in series.items())
         fresh = intraday.get(tk)
         if fresh is not None and (not closes or fresh.as_of > closes[-1][0]):
