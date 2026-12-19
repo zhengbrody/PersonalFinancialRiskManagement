@@ -419,12 +419,35 @@ def _asks_concept(message: str) -> bool:
     return bool(_DEFINITION_CUE.search(text) and not _ABOUT_ME.search(text) and _definitions(text))
 
 
-# "put" the option, never the verb ("should I put cash in stocks").
-_PUT_OPTION = re.compile(
-    r"\bputs\b|\bput (?:options?|contracts?)\b|\bcash[- ]secured\b"
-    r"|\b(?:a|the|one|another|this|that|sell|selling|write|writing|short|secured|naked|(?-i:[A-Z]{2,5}))"
-    r" put\b(?! (?:in|into|on|my|money|cash)\b)"
-    r"|看跌|认沽|(?:卖|做|开|写|接|个|张|份)\s?put(?![a-z])",
+# Who sells the put? The word that governs "put" decides. "Sell a put" and "the put I
+# sold" are sales; "my puts" and "buy a put" are not. The words allowed in between
+# stop at another verb, so "which stock should I sell to buy a put" is a purchase.
+_EN_PUT = r"\bputs?\b(?! (?:my|money|cash|it|them)\b)"
+_EN_WORD = (
+    r"(?:(?!(?:to|so|for|and|or|then|if|when|while|before|after|that|what|which|with|on|of|from"
+    r"|i|you|we|it|is|are|buy\w*|bought|sell\w*|sold|writ\w*|wrote|short\w*|long|own\w*|hold\w*"
+    r"|held|purchas\w*|shares?|stocks?|holdings?|cash|secured|naked|at(?![- ]the[- ]money))\b)"
+    r"[\w.$%'-]+\s+)"
+)
+_EN_THAT_I = (
+    r"(?:\s+(?:that|which))?\s+(?:i|we)(?:'ve|'m| have| am)?(?:\s+(?:already|just|now))?\s+"
+)
+_ZH_PUT = r"(?:看跌|认沽|沽|(?<![a-z])puts?(?![a-z]))"
+_ZH_WORD = r"(?:股票的|[^买卖持股仓够金前后再来，。？！；,.?!;\n])"
+_SELLS_PUT = re.compile(
+    rf"\b(?:sell|selling|sold|write|writing|wrote|written|short|shorting|naked)\s+{_EN_WORD}{{0,4}}{_EN_PUT}"
+    rf"|{_EN_PUT}{_EN_THAT_I}(?:sold|wrote|written|short|selling|writing)\b"
+    r"|\bput[- ](?:selling|writing|sales?)\b|\bcash[- ]secured\b"
+    rf"|(?:卖|做空|沽出){_ZH_WORD}{{0,12}}{_ZH_PUT}|(?:写|接)\s?put(?![a-z])|现金担保",
+    re.IGNORECASE,
+)
+_HOLDS_PUT = re.compile(
+    r"\b(?:buy|buying(?! power)|bought|purchas(?:e|ed|ing)|own|owned|owning|hold|holding|held"
+    rf"|have|got|long|protective|married)\s+{_EN_WORD}{{0,4}}{_EN_PUT}"
+    rf"|\b(?:my|our)\s+{_EN_WORD}{{0,2}}{_EN_PUT}"
+    rf"|{_EN_PUT}{_EN_THAT_I}(?:bought|own|owned|hold|held|have(?! to)|purchased)\b"
+    rf"|(?:买(?!方|家|力|权)|购入|做多|持有|保护性){_ZH_WORD}{{0,12}}{_ZH_PUT}"
+    rf"|(?:我的|手[里上头](?:的|有)?)[\sa-z0-9这那几两一张份些]{{0,8}}{_ZH_PUT}",
     re.IGNORECASE,
 )
 _RAISE_MONEY = re.compile(
@@ -438,9 +461,15 @@ _RAISE_MONEY = re.compile(
 
 def _asks_put_funding(message: str) -> bool:
     """ "What should I sell so I can sell a put?": the user wants money for an
-    option obligation. Answered from a fixed text, never by a model."""
+    option obligation. Answered from a fixed text, never by a model. A put the
+    user buys or owns carries no such obligation, so that reading wins."""
     text = message or ""
-    return bool(_PUT_OPTION.search(text) and _RAISE_MONEY.search(text) and not _asks_concept(text))
+    return bool(
+        _SELLS_PUT.search(text)
+        and not _HOLDS_PUT.search(text)
+        and _RAISE_MONEY.search(text)
+        and not _asks_concept(text)
+    )
 
 
 _PROFIT_MARGIN = re.compile(
@@ -825,7 +854,7 @@ _OPTION_TERMS = (
 
 def _mentions_options(message: str) -> bool:
     m = (message or "").lower()
-    return any(t in m for t in _OPTION_TERMS)
+    return any(t in m for t in _OPTION_TERMS) or bool(_HOLDS_PUT.search(m))
 
 
 def _option_specs(holdings: dict) -> list:

@@ -654,3 +654,62 @@ def test_a_concept_question_is_answered_directly_without_account_data(
 )
 def test_other_questions_do_not_get_the_put_answer(question):
     assert cr._asks_put_funding(question) is False
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What happens to my long puts if I repay the loan?",
+        "How much margin do I need to buy puts?",
+        "我买了认沽期权做保护，现金够不够付权利金？",
+        "Which stock should I sell to buy a put on SPY?",
+        "Should I sell my puts to raise cash?",
+        "I already own two protective puts. Do I need cash to exercise them?",
+        "Do I have enough cash for the puts I bought last week?",
+        "If I hold NVDA puts, can I still borrow on margin?",
+        "I own a put. How much cash do I need to sell another put?",  # owning wins
+        "How much cash do I need for a put?",  # neither side: not a selling question
+        "卖掉哪只股票才能买看跌期权？",
+        "我持有的 put 到期前需要准备多少现金？",
+        "买入认沽期权可以用融资吗？",
+        "我手里的看跌期权能抵消融资风险吗？",
+    ],
+)
+def test_a_put_the_user_buys_or_owns_does_not_get_the_selling_answer(account, question):
+    ans = cr.answer(question, user=object(), llm_callable=None)
+    assert "a hundred shares per contract" not in ans.answer_markdown
+    assert "每张合约买入一百股" not in ans.answer_markdown
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How much cash do I need to sell a put on SPY?",
+        "What collateral does writing an NVDA put need?",
+        "Is my cash enough for two cash-secured puts?",
+        "Do I have the cash if the put I sold is assigned?",
+        "I own 100 shares of AAPL. How much cash do I need to sell a put?",  # owns shares
+        "How much margin does my short put use?",
+        "Which holding could I trim so that I can write puts?",
+        "为了卖 Put 该卖掉什么",
+        "卖出认沽期权需要多少现金",
+        "我持有100股苹果，卖出一张NVDA的看跌期权需要多少保证金？",
+        "做现金担保认沽，我的购买力够吗？",
+        "我卖出的 put 被行权要准备多少现金？",
+    ],
+)
+def test_a_put_the_user_sells_still_gets_the_selling_answer(account, question):
+    ans = cr.answer(question, user=object(), llm_callable=None)
+    assert ans.intent == "options_risk"
+    body = _sections(ans)["direct_answer"]
+    assert "a hundred shares per contract" in body or "每张合约买入一百股" in body
+
+
+@pytest.mark.parametrize(
+    "question", ["What happens to my long puts if I repay the loan?", "我买的看跌期权有什么风险？"]
+)
+def test_a_question_about_the_users_own_puts_reads_their_options(account, question, monkeypatch):
+    seen = []
+    monkeypatch.setattr(cr, "_option_specs", lambda holdings: seen.append(holdings) or [])
+    cr.answer(question, user=object(), llm_callable=None)
+    assert seen == [account.holdings]
