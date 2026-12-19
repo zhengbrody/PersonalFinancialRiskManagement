@@ -292,7 +292,6 @@ function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
     [score.data],
   );
   useScoreViewed(score.data);
-  const weakest = score.data ? weakestDimension(score.data) : null;
 
   useEffect(() => {
     if (score.data && !firedRef.current) {
@@ -347,25 +346,6 @@ function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
               source="score"
             />
             <RiskAlertsCard input={alertsInput} source="score" />
-            {weakest && (
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">Focus first</CardTitle>
-                </CardHeader>
-                <CardContent className="text-sm text-muted-foreground">
-                  <span className="font-medium text-foreground">{weakest}</span>{" "}
-                  is the weakest dimension right now. Open <b>Drivers</b> to see
-                  why.
-                  <Link
-                    href="/analyze?view=drivers"
-                    className="mt-3 flex min-h-11 items-center gap-2 font-medium text-primary hover:underline"
-                  >
-                    Inspect this risk{" "}
-                    <WorkspaceIcon name="arrow" className="h-4 w-4" />
-                  </Link>
-                </CardContent>
-              </Card>
-            )}
           </div>
         )}
       </div>
@@ -463,7 +443,7 @@ function DriversStage({ onFirstLoad }: { onFirstLoad: () => void }) {
       {report.isError ? (
         <RiskErrorPanel error={report.error as Error} />
       ) : (
-        report.data && <ReportSections report={report.data} />
+        report.data && <ReportSections report={report.data} overallScore={score.data?.overall_score} />
       )}
       {/* Options are analyzed on their own, so they still show when the
           report could not run (for example a book with no priced stock).
@@ -593,21 +573,6 @@ export function stageRunKey(
   return bookLoading
     ? undefined
     : runKeyForActivePortfolio(userId, activePortfolioId);
-}
-
-export function weakestDimension(
-  s: Pick<ScoreResponse, "dimensions">,
-): string | null {
-  // Read the actual public contract, not the obsolete `dimension_scores` field.
-  const dimensions = Object.values(s.dimensions ?? {}).filter((dimension) =>
-    Number.isFinite(dimension.score),
-  );
-  const weakest = dimensions.reduce<(typeof dimensions)[number] | null>(
-    (worst, dimension) =>
-      !worst || dimension.score < worst.score ? dimension : worst,
-    null,
-  );
-  return weakest?.name ?? null;
 }
 
 function NoPortfolio() {

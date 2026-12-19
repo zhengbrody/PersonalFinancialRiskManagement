@@ -12,15 +12,18 @@ Thresholds live here, documented in one place, so the rules are auditable.
 from __future__ import annotations
 
 from ..schemas.risk_alerts import RiskAlert, RiskAlertsInput
-from .risk_explain import drawdown_loss, return_to_loss
+from .risk_explain import (
+    CONCENTRATION_HIGH,
+    CONCENTRATION_NOTE,
+    LEVERAGE_HIGH,
+    LEVERAGE_NOTE,
+    SECTOR_HIGH,
+    SECTOR_NOTE,
+    drawdown_loss,
+    return_to_loss,
+)
 
-# ── tunable thresholds (aligned with risk_explain.py where shared) ──────────
-_CONC_HIGH = 0.40  # one name ≥40% of VaR
-_CONC_MOD = 0.30
-_SECTOR_HIGH = 0.50  # one sector ≥50% of the book
-_SECTOR_MOD = 0.35
-_LEV_HIGH = 2.0  # gross/equity leverage
-_LEV_MOD = 1.5
+# ── tunable thresholds (the diagnosis shares the ones imported above) ───────
 _STRESS_HIGH = 0.25  # ≥25% loss under the stress shock
 _STRESS_MOD = 0.15
 _VOL_HIGH = 0.30  # 30% annualized
@@ -66,7 +69,11 @@ def build_risk_alerts(inp: RiskAlertsInput, *, limit: int = 5) -> list[RiskAlert
     name = top.ticker if top else (conc.top_holding_ticker if conc else None)
     weight = top.pct if top else (conc.top_holding_weight if conc else None)
     if name and weight is not None:
-        sev = "high" if weight >= _CONC_HIGH else "elevated" if weight >= _CONC_MOD else None
+        sev = (
+            "high"
+            if weight >= CONCENTRATION_HIGH
+            else "elevated" if weight >= CONCENTRATION_NOTE else None
+        )
         if sev:
             alerts.append(
                 RiskAlert(
@@ -87,7 +94,7 @@ def build_risk_alerts(inp: RiskAlertsInput, *, limit: int = 5) -> list[RiskAlert
     # ── sector / theme concentration ────────────────────────────────────────
     if conc and conc.top_sector and conc.top_sector_weight is not None:
         w = conc.top_sector_weight
-        sev = "high" if w >= _SECTOR_HIGH else "elevated" if w >= _SECTOR_MOD else None
+        sev = "high" if w >= SECTOR_HIGH else "elevated" if w >= SECTOR_NOTE else None
         if sev:
             alerts.append(
                 RiskAlert(
@@ -104,7 +111,7 @@ def build_risk_alerts(inp: RiskAlertsInput, *, limit: int = 5) -> list[RiskAlert
     # ── margin fragility ────────────────────────────────────────────────────
     if inp.leverage and inp.leverage > 1.0001:
         lev = inp.leverage
-        sev = "high" if lev >= _LEV_HIGH else "elevated" if lev >= _LEV_MOD else "moderate"
+        sev = "high" if lev >= LEVERAGE_HIGH else "elevated" if lev >= LEVERAGE_NOTE else "moderate"
         cost = inp.margin_cost_annual
         cost_txt = f", costing ~{cost * 100:.1f}%/yr" if cost else ""
         alerts.append(

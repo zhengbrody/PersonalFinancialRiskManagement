@@ -39,8 +39,13 @@ _log = logging.getLogger(__name__)
 _SEVERITY_ORDER: list[Severity] = ["low", "moderate", "elevated", "high"]
 
 # Tunable thresholds — documented here so the rules are auditable in one place.
-_CONCENTRATION_HIGH = 0.40  # one ticker ≥40% of VaR
-_CONCENTRATION_NOTE = 0.30  # worth calling out
+# The first six are also the limits of the alerts (risk_alerts.py).
+CONCENTRATION_HIGH = 0.40  # one ticker ≥40% of VaR, or of the holdings
+CONCENTRATION_NOTE = 0.30  # worth calling out
+SECTOR_HIGH = 0.50  # one sector ≥50% of the holdings
+SECTOR_NOTE = 0.35
+LEVERAGE_HIGH = 2.0  # gross assets over own money
+LEVERAGE_NOTE = 1.5
 # Loss sizes, as positive fractions (see read_losses).
 _STRESS_SEVERE = 0.25
 _DRAWDOWN_SEVERE = 0.40
@@ -54,7 +59,7 @@ _ILLIQUID_DAYS = 5.0
 _WEAK_DIMENSION_SCORE = 3.5
 
 # Part of the cache key. Raise it whenever the rules or the wording change.
-EXPLAIN_VERSION = "risk-explain-2"
+EXPLAIN_VERSION = "risk-explain-3"
 
 _DIMENSION_NAMES = {
     "risk_match": "Risk match",
@@ -261,6 +266,7 @@ class Skeleton:
     candidate_actions: list[SuggestedAction] = field(default_factory=list)
     watch_items: list[str] = field(default_factory=list)
     caveats: dict[str, str] = field(default_factory=dict)  # id → text, in order
+    checked: tuple[str, ...] = ()  # the checks that had a number to look at
 
 
 def _band(score: Optional[int]) -> Optional[str]:
@@ -292,6 +298,17 @@ def _top_contributor(payload: RiskExplainInput):
     return max(adding, key=lambda c: c.pct) if adding else None
 
 
+def _largest_holding(payload: RiskExplainInput) -> tuple[str, Optional[float]]:
+    """(ticker, share of the holdings), for a page without VaR shares."""
+    c = payload.concentration
+    return (c.top_holding_ticker or "", _finite(c.top_holding_weight)) if c else ("", None)
+
+
+def _largest_sector(payload: RiskExplainInput) -> Optional[float]:
+    c = payload.concentration
+    return _finite(c.top_sector_weight) if c else None
+
+
 def build_skeleton(payload: RiskExplainInput) -> Skeleton:
     """Pure, rule-based. Derives severity, primary driver, ranked findings and
     suggested checks from the input numbers only."""
@@ -305,7 +322,12 @@ def build_skeleton(payload: RiskExplainInput) -> Skeleton:
         _band(payload.overall_score) or "", 1
     )
     top = _top_contributor(payload)
-    if top is not None and top.pct >= _CONCENTRATION_HIGH:
+    holding, weight = _largest_holding(payload)
+    share = top.pct if top is not None else weight
+    sector, leverage = _largest_sector(payload), _finite(m.leverage)
+    if (share or 0) >= CONCENTRATION_HIGH or (sector or 0) >= SECTOR_HIGH:
+        level += 1
+    if (leverage or 0) >= LEVERAGE_HIGH:
         level += 1
     if loss.stress is not None and loss.stress >= _STRESS_SEVERE:
         level += 1
@@ -326,7 +348,18 @@ def build_skeleton(payload: RiskExplainInput) -> Skeleton:
         findings.append(Finding(id=id_, title=title, weight=weight))
         actions.append(SuggestedAction(reason=reason, evidence=evidence, next_step=next_step))
 
-    if top is not None and top.pct >= _CONCENTRATION_NOTE:
+    if top is None and weight is not None and weight >= CONCENTRATION_NOTE:
+        pct, name = fmt_pct(weight, 0), safe_ticker(holding)
+        add(
+            "concentration",
+            5,
+            f"{name} is {pct} of your holdings, more than any other.",
+            f"A large share of your money is in {name}",
+            f"{name} is {pct} of your holdings.",
+            "In Analyze, test what changes if you hold less of your largest position.",
+        )
+
+    if top is not None and top.pct >= CONCENTRATION_NOTE:
         pct, name = fmt_pct(top.pct, 0), safe_ticker(top.ticker)
         add(
             "concentration",
@@ -335,6 +368,28 @@ def build_skeleton(payload: RiskExplainInput) -> Skeleton:
             f"A large share of the risk comes from {name}",
             f"{name} adds {pct} of total portfolio VaR.",
             "In Analyze, test what changes if you hold less of your largest position.",
+        )
+
+    if leverage is not None and leverage >= LEVERAGE_NOTE:
+        size = fmt_ratio(leverage, 1)
+        add(
+            "leverage",
+            5,
+            f"Your loan makes every move {size} times as large, gains and losses alike.",
+            "A loan makes losses larger",
+            f"What you hold is {size} times your own money.",
+            "In Analyze, test what changes if you repay part of the loan.",
+        )
+
+    if sector is not None and sector >= SECTOR_NOTE:
+        pct = fmt_pct(sector, 0)
+        add(
+            "sector",
+            4,
+            f"One sector is {pct} of your holdings, so one piece of news can move most of them.",
+            "Most of your money is in one sector",
+            f"One sector is {pct} of your holdings.",
+            "In Analyze, open the concentration details to see which one.",
         )
 
     deep_fall = loss.drawdown is not None and loss.drawdown >= _DRAWDOWN_NOTE
@@ -418,6 +473,19 @@ def build_skeleton(payload: RiskExplainInput) -> Skeleton:
         candidate_actions=actions,
         watch_items=_watch_items(payload, loss, top),
         caveats=_caveats(confidence),
+        checked=tuple(
+            name
+            for name, value in (
+                ("your largest holding", share),
+                ("your largest sector", sector),
+                ("your loan", leverage),
+                ("past falls", loss.drawdown),
+                ("the worst days", loss.cvar_1d),
+                ("return for the risk", sharpe_v),
+                ("market moves", beta_v),
+            )
+            if value is not None
+        ),
     )
 
 
@@ -433,8 +501,17 @@ def _stress_txt(loss: Losses) -> str:
 
 
 def _primary_driver(payload, top, loss: Losses, sharpe: Optional[float]) -> str:
-    if top is not None and top.pct >= _CONCENTRATION_NOTE:
+    if top is not None and top.pct >= CONCENTRATION_NOTE:
         return f"{safe_ticker(top.ticker)} drives {fmt_pct(top.pct, 0)} of your daily risk"
+    holding, weight = _largest_holding(payload)
+    if top is None and weight is not None and weight >= CONCENTRATION_NOTE:
+        return f"{safe_ticker(holding)} is {fmt_pct(weight, 0)} of your holdings"
+    leverage = _finite(payload.metrics.leverage)
+    if leverage is not None and leverage >= LEVERAGE_NOTE:
+        return f"Your loan makes every move {fmt_ratio(leverage, 1)} times as large"
+    sector = _largest_sector(payload)
+    if sector is not None and sector >= SECTOR_NOTE:
+        return f"One sector is {fmt_pct(sector, 0)} of your holdings"
     if loss.stress is not None and loss.stress >= _STRESS_SEVERE:
         return _stress_txt(loss)
     if sharpe is not None and sharpe < 0:
@@ -522,8 +599,8 @@ def render_template(skeleton: Skeleton, choice: Optional[Choice] = None) -> Risk
             if choice.caveat:
                 caveats = {choice.caveat: caveats[choice.caveat], **caveats}
         bullets = [f.title for f in findings[:4]]
-        if not bullets:
-            bullets = ["None of the checks on this page crossed a warning level."]
+        if not bullets and skeleton.checked:
+            bullets = [f"Below our warning levels: {_list_txt(skeleton.checked)}."]
     else:
         # Not enough data to say which risk matters most: explain the checks,
         # name the gaps, and list what is known without ranking it.

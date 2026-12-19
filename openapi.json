@@ -9237,6 +9237,17 @@
             ],
             "title": "Cvar 95 Daily"
           },
+          "leverage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leverage"
+          },
           "max_drawdown": {
             "anyOf": [
               {
@@ -20343,6 +20354,16 @@
       "RiskExplainInput": {
         "description": "Compact deterministic summary the page already has. Every field is\noptional so the one endpoint serves both the Health Score page (score\nside) and the Risk Report page (report side).",
         "properties": {
+          "concentration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlertConcentration"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "data_confidence": {
             "anyOf": [
               {

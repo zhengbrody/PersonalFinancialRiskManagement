@@ -318,8 +318,8 @@ def _concentration_insight(score, positions, prev, confidence, now) -> Optional[
             )
         ),
         why_it_matters=(
-            "Above the one-quarter-of-book line, one name's bad day moves your "
-            "whole portfolio more than diversification can absorb."
+            "More than a quarter of your invested money is in one place, so its bad "
+            "day is a bad day for the whole account."
         ),
         evidence=evidence,
         confidence=confidence,

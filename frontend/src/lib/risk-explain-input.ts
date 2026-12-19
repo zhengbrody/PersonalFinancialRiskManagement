@@ -9,6 +9,7 @@ import type { RiskExplainInput } from "@/lib/queries";
 import type { RiskReport, LastSnapshot } from "@/lib/queries";
 import type { DataConfidence, ScoreResponse } from "@/lib/schemas";
 import { portfolioBeta } from "@/lib/portfolio-beta";
+import { concentrationInput } from "@/lib/risk-alerts-input";
 
 const _TOP_VAR = 6; // how many VaR contributors to ship
 const _ILLIQUID_DAYS = 3; // surface holdings slower than this to exit
@@ -52,7 +53,9 @@ export function explainInputFromScore(
       beta_to_benchmark: m.beta_to_benchmark,
       total_value: m.total_value,
       cash_weight: m.cash_weight,
+      leverage: m.leverage,
     },
+    concentration: concentrationInput(score.concentration),
     data_confidence: confidenceInput(score.data_confidence),
   };
   if (snapshot && snapshot.overall_score != null) {
@@ -66,10 +69,12 @@ export function explainInputFromScore(
   return input;
 }
 
-/** Risk Report page → explain input (folds in the report-only context). */
-export function explainInputFromReport(report: RiskReport): RiskExplainInput {
+/** Risk Report page → explain input (folds in the report-only context). The
+ *  score, where the page has one, keeps the risk label the same as Overview's. */
+export function explainInputFromReport(report: RiskReport, overallScore?: number): RiskExplainInput {
   return {
     source: "risk",
+    overall_score: overallScore == null ? undefined : Math.round(overallScore),
     metrics: {
       annual_return: report.annual_return,
       annual_volatility: report.annual_volatility,
@@ -93,6 +98,7 @@ export function explainInputFromReport(report: RiskReport): RiskExplainInput {
         .filter((f) => f.beta != null)
         .map((f) => [f.factor, f.beta as number]),
     ),
+    concentration: concentrationInput(report.concentration),
     stress_loss: report.stress_loss,
     stress_market_shock: report.stress_market_shock,
     liquidity_outliers: report.liquidity

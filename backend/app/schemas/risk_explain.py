@@ -16,6 +16,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from .confidence import DataConfidence
+from .risk_alerts import AlertConcentration
 
 Severity = Literal["low", "moderate", "elevated", "high"]
 
@@ -51,6 +52,7 @@ class ExplainMetrics(BaseModel):
     beta_to_benchmark: Optional[float] = None
     total_value: Optional[float] = None
     cash_weight: Optional[float] = None
+    leverage: Optional[float] = None  # gross assets over own money; 1 = no loan
 
 
 class ExplainContributor(BaseModel):
@@ -81,6 +83,9 @@ class RiskExplainInput(BaseModel):
     overall_score: Optional[int] = Field(default=None, ge=0, le=1000)
     dimensions: dict[str, ExplainDimension] = Field(default_factory=dict)
     metrics: ExplainMetrics = Field(default_factory=ExplainMetrics)
+
+    # The same block the alerts on the page are built from.
+    concentration: Optional[AlertConcentration] = None
 
     # Risk-report-only context (left empty on the score page).
     top_component_var: list[ExplainContributor] = Field(default_factory=list)

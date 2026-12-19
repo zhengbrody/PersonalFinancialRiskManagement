@@ -64,8 +64,8 @@ import { explainInputFromReport } from "@/lib/risk-explain-input";
  * sortable/filterable tables. The scenario sweep is fetched once alongside the
  * report so the shock selector switches with zero refetch.
  */
-export function ReportSections({ report }: { report: RiskReport }) {
-  const explainInput = useMemo(() => explainInputFromReport(report), [report]);
+export function ReportSections({ report, overallScore }: { report: RiskReport; overallScore?: number }) {
+  const explainInput = useMemo(() => explainInputFromReport(report, overallScore), [report, overallScore]);
   const explain = useRiskExplain(explainInput);
 
   // Proactive risk-alert input from the report we already have (report-level
@@ -275,7 +275,7 @@ function RiskDrivers({ report }: { report: RiskReport }) {
           total VaR. <LearnHint topic="var-cvar-explained" label="What is VaR" />
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-4 p-4 md:grid-cols-2">
+      <CardContent className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
         <ol className="space-y-2 text-sm">
           {top.map((r, i) => (
             <li
@@ -435,7 +435,7 @@ function FactorBetasTable({ report }: { report: RiskReport }) {
           <LearnHint topic="factor-exposure" label="What factor exposure means" />
         </CardDescription>
       </CardHeader>
-      <CardContent className="grid gap-4 p-4 md:grid-cols-2">
+      <CardContent className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
         <HorizontalBarChart data={bars} valueFormatter={(v) => v.toFixed(2)} ariaLabel="Factor betas" />
         <DataTable
           rows={report.factor_betas}

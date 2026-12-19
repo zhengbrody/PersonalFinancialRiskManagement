@@ -468,3 +468,83 @@ def test_the_route_calls_no_model_unless_asked(test_client, mint_token, monkeypa
 
     assert post(use_ai=True) is True
     assert calls == {"built": 1, "run": 1}
+
+
+# ── one page, one story: the diagnosis and the alerts read the same limits ──
+
+
+def _score_page(**over):
+    """What the Overview sends: a healthy score and no VaR shares."""
+    return _payload(
+        source="score",
+        overall_score=767,
+        top_component_var=[],
+        stress_loss=None,
+        liquidity_outliers=[],
+        dimensions={"risk_match": {"name": "Risk match", "score": 7.3}},
+        metrics={
+            "sharpe_ratio": 0.86,
+            "max_drawdown": 0.07,
+            "cvar_95_daily": 0.013,
+            "beta_to_benchmark": 0.9,
+            **over.pop("metrics", {}),
+        },
+        **over,
+    )
+
+
+def _alerts(payload):
+    """The alerts the same page builds from the same numbers."""
+    from backend.app.schemas.risk_alerts import RiskAlertsInput
+    from backend.app.services.risk_alerts import build_risk_alerts
+
+    return build_risk_alerts(
+        RiskAlertsInput(concentration=payload.concentration, leverage=payload.metrics.leverage)
+    )
+
+
+@pytest.mark.parametrize(
+    "over, driver",
+    [
+        (
+            {"concentration": {"top_holding_ticker": "AAA", "top_holding_weight": 0.5}},
+            "AAA is 50% of your holdings",
+        ),
+        (
+            {"concentration": {"top_sector": "Technology", "top_sector_weight": 0.62}},
+            "One sector is 62% of your holdings",
+        ),
+        ({"metrics": {"leverage": 2.4}}, "Your loan makes every move 2.4 times as large"),
+    ],
+)
+def test_a_high_alert_is_never_next_to_a_low_risk_diagnosis(over, driver):
+    """767 with half the money in AAA read "Low risk. None of the checks on this
+    page crossed a warning level", beside a High alert about AAA."""
+    payload = _score_page(**over)
+    assert [a.severity for a in _alerts(payload)] == ["high"]
+    out = rx.explain(payload)
+    assert out.severity != "low"
+    assert out.primary_driver == driver
+    assert out.summary_bullets[0].startswith(driver)
+
+
+def test_names_only_the_checks_it_made():
+    quiet = {"top_holding_ticker": "AAA", "top_holding_weight": 0.2, "top_sector_weight": 0.3}
+    out = rx.explain(_score_page(concentration=quiet, metrics={"leverage": 1.0}))
+    assert (out.severity, _alerts(_score_page(concentration=quiet))) == ("low", [])
+    assert out.summary_bullets == [
+        "Below our warning levels: your largest holding, your largest sector, your loan, "
+        "past falls, the worst days, return for the risk and market moves."
+    ]
+    # Nothing is claimed about a check that had no number.
+    only_falls = rx.explain(_score_page(metrics={"sharpe_ratio": None, "cvar_95_daily": None}))
+    assert only_falls.summary_bullets == ["Below our warning levels: past falls and market moves."]
+
+
+def test_a_largest_holding_is_not_counted_twice():
+    """The report knows both shares. The share of risk is the one it explains."""
+    both = {"top_holding_ticker": "AAA", "top_holding_weight": 0.5}
+    alone = _payload(top_component_var=[{"ticker": "AAA", "pct": 0.67}])
+    with_weight = _payload(top_component_var=[{"ticker": "AAA", "pct": 0.67}], concentration=both)
+    assert rx.explain(with_weight).severity == rx.explain(alone).severity
+    assert rx.explain(with_weight).primary_driver == "AAA drives 67% of your daily risk"

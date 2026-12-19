@@ -7,7 +7,8 @@
 import type { RiskAlertsInput, RiskReport } from "@/lib/queries";
 import type { Concentration, ScoreResponse } from "@/lib/schemas";
 
-function concentrationInput(
+/** The same block goes to the alerts and to the diagnosis beside them. */
+export function concentrationInput(
   c: Concentration | null | undefined,
 ): RiskAlertsInput["concentration"] {
   return c

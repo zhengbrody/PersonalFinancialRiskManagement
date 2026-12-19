@@ -87,7 +87,7 @@ function AttributionResult({ data }: { data: Attribution }) {
               (selection) drive the active return?
             </CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-4 p-4 md:grid-cols-2">
+          <CardContent className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
             <dl className="space-y-1 text-sm">
               <Row label="Allocation effect" value={pct(data.brinson.allocation_effect)} />
               <Row label="Selection effect" value={pct(data.brinson.selection_effect)} />

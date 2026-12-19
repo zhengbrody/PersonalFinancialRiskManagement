@@ -125,7 +125,7 @@
 
 /* App-only treatment: marketing keeps its own palette and art direction. */
 @layer components {
-  .workspace-shell {
+  .workspace-shell, body:has(.workspace-shell) {
     --background: 150 20% 99%;
     --foreground: 160 20% 8%;
     --card: 0 0% 100%;
@@ -143,7 +143,7 @@
     --success: 152 78% 26%;
     --warning: 30 92% 32%;
   }
-  .dark .workspace-shell {
+  .dark .workspace-shell, .dark body:has(.workspace-shell) {
     --background: 160 10% 5%;
     --foreground: 150 10% 96%;
     --card: 160 8% 8%;

@@ -77,6 +77,25 @@ describe("what the two pages tell the explainer", () => {
     });
   });
 
+  it("sends what the alerts beside it are built from, and the score with the report", () => {
+    const concentration = { top_holding_ticker: "AAA", top_holding_weight: 0.5 };
+    const score = {
+      ...SCORE,
+      metrics: { ...SCORE.metrics, leverage: 2.4 },
+      concentration,
+    } as unknown as ScoreResponse;
+    expect(explainInputFromScore(score)).toMatchObject({
+      overall_score: 700,
+      metrics: { leverage: 2.4 },
+      concentration,
+    });
+    expect(explainInputFromReport(report({ concentration }), 700.4)).toMatchObject({
+      overall_score: 700,
+      concentration,
+    });
+    expect(explainInputFromReport(report()).overall_score).toBeUndefined();
+  });
+
   it("never fills a daily field from a 21-day figure", () => {
     const without = explainInputFromReport(report({ losses: null })).metrics!;
     expect([without.var_95_daily, without.cvar_95_daily]).toEqual([null, null]);

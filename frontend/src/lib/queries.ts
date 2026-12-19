@@ -2395,7 +2395,9 @@ export type RiskExplainInput = {
     beta_to_benchmark?: number | null;
     total_value?: number | null;
     cash_weight?: number | null;
+    leverage?: number | null;
   };
+  concentration?: RiskAlertsInput["concentration"];
   /** How complete and recent the numbers are. Null: unknown, never "fine". */
   data_confidence?: DataConfidence | null;
   top_component_var?: { ticker: string; pct: number }[];

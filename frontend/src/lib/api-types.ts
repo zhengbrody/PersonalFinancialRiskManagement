@@ -5457,6 +5457,8 @@ export interface components {
             cash_weight?: number | null;
             /** Cvar 95 Daily */
             cvar_95_daily?: number | null;
+            /** Leverage */
+            leverage?: number | null;
             /** Max Drawdown */
             max_drawdown?: number | null;
             /** Sharpe Ratio */
@@ -9345,6 +9347,7 @@ export interface components {
          *     side) and the Risk Report page (report side).
          */
         RiskExplainInput: {
+            concentration?: components["schemas"]["AlertConcentration"] | null;
             data_confidence?: components["schemas"]["DataConfidence-Input"] | null;
             /** Dimensions */
             dimensions?: {

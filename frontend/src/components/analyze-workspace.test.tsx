@@ -165,7 +165,7 @@ vi.mock("@/components/risk-plans-panel", () => ({
   ),
 }));
 
-import { AnalyzeWorkspace, weakestDimension } from "./analyze-workspace";
+import { AnalyzeWorkspace } from "./analyze-workspace";
 
 beforeEach(() => {
   Object.assign(searchState, { view: "overview", ticker: null });
@@ -183,13 +183,6 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks());
 
 describe("AnalyzeWorkspace", () => {
-  it("reads the weakest dimension from the current API contract", () => {
-    expect(weakestDimension({ dimensions: {
-      risk_match: { name: "Risk match", score: 7, status: "ok", detail: "" },
-      concentration: { name: "Concentration", score: 2, status: "poor", detail: "" },
-    } })).toBe("Concentration");
-    expect(weakestDimension({ dimensions: {} })).toBeNull();
-  });
   it("offers the next stage without claiming an analysis was completed", async () => {
     render(<AnalyzeWorkspace />);
     await userEvent.click(screen.getByRole("button", { name: "Explore risk drivers" }));
@@ -226,7 +219,6 @@ describe("AnalyzeWorkspace", () => {
       screen.getByText("risk-fit-prompt"),
       screen.getByText("diagnosis"),
       screen.getByText("what-to-watch:score"),
-      screen.getByText("Focus first"),
       screen.getByText("score-details"),
     ];
     for (let i = 1; i < order.length; i++) {
