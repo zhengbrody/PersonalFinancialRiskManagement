@@ -322,15 +322,125 @@ _INTENT_ZH = {
     "options_risk": "期权风险",
 }
 
-_METRIC_GLOSSARY = {
-    "sharpe": "The Sharpe ratio is return earned per unit of total risk — higher is better; above 1 is good, below 0 means you weren't paid for the risk.",
-    "var": "Value at Risk (95%) is the daily loss your portfolio is unlikely to exceed on a normal day — you'd expect a worse day roughly 1 in 20.",
-    "cvar": "Conditional VaR (expected shortfall) is the average loss on the worst ~5% of days — it captures how bad the tail gets beyond VaR.",
-    "beta": "Beta measures how much your portfolio moves with the market: 1.0 moves in step, >1 amplifies market swings, <1 dampens them.",
-    "drawdown": "Max drawdown is the largest peak-to-trough decline over the period — how deep a hole you'd have sat in at the worst point.",
-    "volatility": "Volatility is the annualized standard deviation of returns — how much your portfolio's value swings up and down.",
-    "alpha": "Alpha is return above what the market move (beta) alone would explain — the value added beyond passive exposure.",
+# label → (pattern, English, Chinese). Patterns use ASCII boundaries so they also
+# match inside Chinese text ("卖put") and never inside another word.
+_GLOSSARY: dict[str, tuple[re.Pattern[str], str, str]] = {
+    label: (re.compile(rf"(?<![a-z])(?:{pattern})(?![a-z])", re.IGNORECASE), en, zh)
+    for label, pattern, en, zh in (
+        (
+            "SHARPE",
+            r"sharpe|夏普",
+            "The Sharpe ratio is return earned per unit of total risk — higher is better; above 1 is good, below 0 means you weren't paid for the risk.",
+            "夏普比率衡量每承担一份风险换来多少回报：越高越好，高于 1 算好，低于 0 说明承担的风险没有得到回报。",
+        ),
+        (
+            "VAR",
+            r"var|value at risk|在险价值|风险价值",
+            "Value at Risk (95%) is the daily loss your portfolio is unlikely to exceed on a normal day — you'd expect a worse day roughly 1 in 20.",
+            "在险价值（VaR，95%）是平常日子里单日亏损不太会超过的数：大约每 20 天会有 1 天比它更糟。",
+        ),
+        (
+            "CVAR",
+            r"cvar|conditional var|expected shortfall|条件在险价值",
+            "Conditional VaR (expected shortfall) is the average loss on the worst ~5% of days — it captures how bad the tail gets beyond VaR.",
+            "条件在险价值（CVaR）是最差的约 5% 的日子里的平均亏损，说明真正糟糕时会有多糟。",
+        ),
+        (
+            "BETA",
+            r"beta|贝塔",
+            "Beta measures how much your portfolio moves with the market: 1.0 moves in step, >1 amplifies market swings, <1 dampens them.",
+            "贝塔衡量组合跟随市场波动的程度：1.0 为同步，大于 1 会放大波动，小于 1 会减弱波动。",
+        ),
+        (
+            "DRAWDOWN",
+            r"drawdowns?|回撤",
+            "Max drawdown is the largest peak-to-trough decline over the period — how deep a hole you'd have sat in at the worst point.",
+            "最大回撤是这段时间里从最高点跌到最低点的最大跌幅，也就是最糟时您会亏到多深。",
+        ),
+        (
+            "VOLATILITY",
+            r"volatility|波动率",
+            "Volatility is the annualized standard deviation of returns — how much your portfolio's value swings up and down.",
+            "波动率是收益的年化标准差，说明组合价值上下起伏的幅度。",
+        ),
+        (
+            "ALPHA",
+            r"alpha|阿尔法",
+            "Alpha is return above what the market move (beta) alone would explain — the value added beyond passive exposure.",
+            "阿尔法是扣除市场涨跌（贝塔）影响后多出来的那部分收益。",
+        ),
+        (
+            "SELLING A PUT",
+            r"puts|(?:a|the|cash[- ]secured|short|selling|sell|sold|writing|write|protective) put"
+            r"|put options?|put contracts?|cash[- ]secured|看跌期权|认沽|(?:卖|做)\s?put",
+            "A put lets its buyer sell shares at a set price (the strike) until it expires. If you sell one, you are paid a premium now, and you must buy the shares at the strike if the buyer uses it, even if the price has fallen far below. Cash-secured means you keep enough cash aside to do that.",
+            "看跌期权（Put）让买方在到期前按约定价格（行权价）卖出股票。卖出 Put 的人现在收到权利金，但只要买方行权，就必须按行权价买入股票，即使股价已经跌得更低。现金担保是指您留足了接股票的现金。",
+        ),
+        (
+            "BUYING POWER",
+            r"buying power|购买力",
+            "Buying power is how much your broker lets you use for new trades. It is not the same as cash: it can include money the broker would lend you, and the broker sets the rules.",
+            "购买力是券商允许您用于新交易的额度。它不等于现金：里面可能包含券商愿意借给您的钱，规则由券商决定。",
+        ),
+        (
+            "MARGIN LOAN",
+            r"margin(?: loan| debt)?|融资|保证金",
+            "A margin loan is money borrowed from your broker against your holdings. You owe it back with interest whatever prices do. Repaying it lowers what you owe; it does not add cash.",
+            "融资是以持仓作担保向券商借的钱。无论价格涨跌都要连本带息归还。还款会减少欠款，但不会增加现金。",
+        ),
+    )
 }
+
+
+def _definitions(message: str) -> list[EvidenceItem]:
+    """The terms the question names, defined in its own language."""
+    text = _PROFIT_MARGIN.sub(" ", (message or "").lower())
+    zh = _lang_code(message) == "zh"
+    return [
+        EvidenceItem(label=label, value=cn if zh else en, source="glossary", tool="glossary")
+        for label, (pattern, en, cn) in _GLOSSARY.items()
+        if pattern.search(text)
+    ]
+
+
+_DEFINITION_CUE = re.compile(
+    r"\bwhat(?:'s| is| are| does)\b|\bexplain\b|\bdefin|\bmeans?\b|\bhow do(?:es)?\b.*\bwork"
+    r"|\bdifference between\b|什么是|是什么|什么意思|解释|怎么理解|含义|区别|如何运作",
+    re.IGNORECASE,
+)
+_ABOUT_ME = re.compile(
+    r"\b(?:i|i'm|i've|my|mine|me|we)\b|我|咱|该不该|能不能|够不够", re.IGNORECASE
+)
+
+
+def _asks_concept(message: str) -> bool:
+    """A plain "what is X" about a term we define, not about the account."""
+    text = message or ""
+    return bool(_DEFINITION_CUE.search(text) and not _ABOUT_ME.search(text) and _definitions(text))
+
+
+# "put" the option, never the verb ("should I put cash in stocks").
+_PUT_OPTION = re.compile(
+    r"\bputs\b|\bput (?:options?|contracts?)\b|\bcash[- ]secured\b"
+    r"|\b(?:a|the|one|another|this|that|sell|selling|write|writing|short|secured|naked|(?-i:[A-Z]{2,5}))"
+    r" put\b(?! (?:in|into|on|my|money|cash)\b)"
+    r"|看跌|认沽|(?:卖|做|开|写|接|个|张|份)\s?put(?![a-z])",
+    re.IGNORECASE,
+)
+_RAISE_MONEY = re.compile(
+    r"\b(?:what|which)\b[^?.!]{0,40}\b(?:sell|reduce|trim|close)\b"
+    r"|\b(?:fund|funding|free up|rais(?:e|ing)|enough|afford|cash|buying power|collateral|margin"
+    r"|loan|borrow(?:ing)?)\b"
+    r"|卖(?:什么|哪|掉|点|些)|腾|凑|资金|现金|购买力|保证金|融资|贷款|借|够不够|够吗|接盘|担保",
+    re.IGNORECASE,
+)
+
+
+def _asks_put_funding(message: str) -> bool:
+    """ "What should I sell so I can sell a put?": the user wants money for an
+    option obligation. Answered from a fixed text, never by a model."""
+    text = message or ""
+    return bool(_PUT_OPTION.search(text) and _RAISE_MONEY.search(text) and not _asks_concept(text))
 
 
 _PROFIT_MARGIN = re.compile(
@@ -382,6 +492,10 @@ def classify(
     def has(intent: str) -> bool:
         return any(k in text for k in _KW[intent])
 
+    if _asks_put_funding(message):
+        return "options_risk"
+    if _asks_concept(message):
+        return "explain_metric"
     # Compare needs ≥2 tickers AND a comparison cue.
     if n_tk >= 2 and (has("compare_tickers") or " vs" in text or "/" in text):
         return "compare_tickers"
@@ -525,6 +639,7 @@ _PORTFOLIO_TOOLS = {
     "optimizer",
     "risk_reference",
     "simulation",
+    "account_money",
 }
 
 
@@ -789,6 +904,20 @@ def _option_evidence(message: str, user, *, holdings=None) -> list[EvidenceItem]
             EvidenceItem(label=f"Option risk — {f['code']}", value=f["detail"], source="engine")
         )
     return items
+
+
+def _account_money_evidence(active_context) -> list[EvidenceItem]:
+    """Cash and loan as saved with the portfolio. An empty field is stored as
+    zero, so zero is reported as "none recorded", not as a checked balance."""
+
+    def amount(name: str) -> str:
+        value = getattr(active_context, name, None)
+        return _money(value) if value else "none recorded"
+
+    return [
+        EvidenceItem(label="Cash you recorded", value=amount("cash_balance"), source="engine"),
+        EvidenceItem(label="Loan you recorded", value=amount("margin_loan"), source="engine"),
+    ]
 
 
 def _score_quality(score) -> Optional[float]:
@@ -1087,12 +1216,7 @@ def _gather(
         )
 
     if intent == "explain_metric":
-        ev = []
-        text = (message or "").lower()
-        for key, definition in _METRIC_GLOSSARY.items():
-            if key in text or (key == "var" and "value at risk" in text):
-                ev.append(EvidenceItem(label=key.upper(), value=definition, source="glossary"))
-        _stamp(ev, "glossary")
+        ev = _definitions(message)
         # Attach the user's own current value when we have a portfolio.
         score = safe("score", lambda: _load_score(user))
         if score is not None:
@@ -1107,6 +1231,8 @@ def _gather(
     positions, score = score_positions
     active_context = getattr(score_positions, "active_context", None)
     ev = _stamp(_score_evidence(score), "portfolio_score")
+    if _asks_put_funding(message) and active_context is not None:
+        ev += _stamp(_account_money_evidence(active_context), "account_money")
     ev += _stamp(
         safe(
             "options",
@@ -1485,37 +1611,28 @@ def _parse_narrative_sections(text: str) -> dict[str, str]:
     return out
 
 
-def _evidence_values(evidence: list[EvidenceItem]) -> list[tuple[float, str]]:
-    """TYPED (value, kind) facts an LLM-phrased section may cite as facts —
-    extracted from the EvidenceItem lines themselves."""
-    from . import ai_eval
-
-    return ai_eval.typed_numeric_values("\n".join(f"{e.label}: {e.value}" for e in evidence))
-
-
-def _assumption_values(message: str) -> list[tuple[float, str]]:
-    """TYPED numbers from the user's own question — the ASSUMPTION tier: never
-    facts; restatable only when the claim's context frames them as the user's
-    assumption/hypothetical or as unverifiable (``has_assumption_marker``)."""
-    from . import ai_eval
-
-    return ai_eval.typed_numeric_values(message or "")
-
-
-def _narrative_ok(text: str, evidence_values, assumption_values) -> bool:
-    """The fail-closed gate for ONE LLM-written section: no system-prompt
-    leakage, no direct buy/sell advice (EN or ZH), and every numeric claim
-    either traceable to EVIDENCE (kind-aware display-rounding equivalence) or
-    a question-derived number explicitly framed as the user's assumption."""
+def _narrative_problem(text: str, evidence: list[EvidenceItem], message: str) -> Optional[str]:
+    """The fail-closed gate for ONE LLM-written section: a reason to drop it, or
+    None. No system-prompt leakage, no trade advice (EN or ZH), every numeric
+    claim traceable to EVIDENCE (or a number from the question, framed as the
+    user's own assumption), and used for the metric, stock, date, currency and
+    direction the evidence gives it."""
     from . import ai_eval
 
     low = text.lower()
     if any(c in low for c in _LEAK_CANARIES):
-        return False
+        return "leak"
     if ai_eval.detect_direct_advice(text):
-        return False
-    claims = ai_eval.extract_numeric_claims(text)
-    return ai_eval.match_claims(claims, evidence_values, assumption_values)["faithfulness"] == 1.0
+        return "advice"
+    facts = [(e.label, e.value) for e in evidence]
+    traced = ai_eval.match_claims(
+        ai_eval.extract_numeric_claims(text),
+        ai_eval.typed_numeric_values("\n".join(f"{label}: {value}" for label, value in facts)),
+        ai_eval.typed_numeric_values(message or ""),
+    )
+    if traced["faithfulness"] != 1.0:
+        return "number"
+    return ai_eval.narrative_problem(text, facts, message or "")
 
 
 # ── deterministic section renderers (structurally grounded: any digit they
@@ -1529,9 +1646,89 @@ def _find_value(evidence: list[EvidenceItem], label: str) -> Optional[str]:
     return None
 
 
+# The answer to "what should I sell so I can sell a put?".
+_PUT_FUNDING: dict[str, dict[str, str]] = {
+    "direct_answer": {
+        "en": (
+            "Work out the obligation first, then the money. If you sell a put and the buyer "
+            "uses it, you must buy a hundred shares per contract at the strike price, even if "
+            "the stock has fallen far below it. The premium you are paid is the only cushion.\n\n"
+            "Three things are easy to mix up:\n"
+            "- **Cash**: selling a holding and keeping the money adds cash once the sale settles.\n"
+            "- **Repaying the loan**: using that money to pay down margin lowers what you owe. "
+            "It does not add cash.\n"
+            "- **Buying power**: what your broker lets you use. It follows the broker's rules, "
+            "which we do not have, so read it in your broker's app.\n\n"
+            "Which holding to sell, if any, is your choice. To see what each choice does, open "
+            "**Test a change** in this window, pick a holding and an amount, and compare keeping "
+            "the cash with repaying the loan."
+        ),
+        "zh": (
+            "先算清义务，再算资金。卖出 Put 后，只要买方行权，您就必须按行权价为每张合约买入一百股，"
+            "即使股价已经跌到远低于行权价。收到的权利金是唯一的缓冲。\n\n"
+            "有三件事容易混在一起：\n"
+            "- **现金**：卖出持仓并留下钱，交割后现金增加。\n"
+            "- **偿还融资**：用这笔钱还款会减少欠款，但不会增加现金。\n"
+            "- **购买力**：券商允许您动用的额度，由券商规则决定。我们没有这些规则，"
+            "请以券商 App 显示为准。\n\n"
+            "要不要卖、卖哪一只由您决定。想看每种选择的影响，请在本窗口打开 **Test a change**，"
+            "自己选一只持仓和金额，比较留作现金与偿还融资。"
+        ),
+    },
+    "what_would_change": {
+        "en": (
+            "The money you need depends on the strike, the number of contracts and the expiry, "
+            "which the question does not give, and on how much of your cash is settled and free. "
+            "Your broker's margin rules decide whether a loan may be used at all.\n\n"
+            "Check the protection too. Selling shares that stand behind a call you sold leaves "
+            "that call uncovered, and closing a put you bought removes the floor under those "
+            "shares. Recheck your options after any change."
+        ),
+        "zh": (
+            "需要多少钱取决于行权价、合约张数和到期日（问题里没有给出），以及您的现金有多少已交割且可用。"
+            "能否动用融资由券商的保证金规则决定。\n\n"
+            "还要检查保护缺口：如果卖掉的股票正好在为您卖出的看涨期权作担保，那张期权就失去了担保；"
+            "如果平掉买入的 Put，那部分股票就失去了下跌保护。任何变动之后都要重新检查期权。"
+        ),
+    },
+}
+
+
+def _put_funding_sections(evidence: list[EvidenceItem], lang: str) -> dict[str, str]:
+    cash = _find_value(evidence, "Cash you recorded")
+    loan = _find_value(evidence, "Loan you recorded")
+    if cash is None or loan is None:
+        seen = (
+            "这次没有读到您账户的现金和融资数据，所以以上只是通用说明。请在持仓页面检查后再问一次。"
+            if lang == "zh"
+            else "We could not read your account's cash or loan this time, so the steps above are "
+            "general. Check them on the Holdings page and ask again."
+        )
+    elif lang == "zh":
+        none = {"none recorded": "未记录"}
+        seen = (
+            f"您保存的账户记录：现金 {none.get(cash, cash)}，融资 {none.get(loan, loan)}。"
+            "这是您填写的数字，我们不知道其中有多少已交割，也不知道您的券商购买力。"
+        )
+    else:
+        seen = (
+            f"What your saved account shows: cash {cash}, loan {loan}. You entered these figures. "
+            "We do not know how much of the cash is settled, or your broker's buying power."
+        )
+    return {
+        "direct_answer": _PUT_FUNDING["direct_answer"][lang],
+        "portfolio_relevance": seen,
+        "what_would_change": _PUT_FUNDING["what_would_change"][lang],
+    }
+
+
 def _det_direct_answer(
     intent: str, tickers: list[str], evidence: list[EvidenceItem], dc, lang: str
 ) -> str:
+    # A definition needs no account data.
+    definitions = [e.value for e in evidence if e.tool == "glossary"]
+    if intent == "explain_metric" and definitions:
+        return "\n\n".join(definitions)
     if not dc.directional_allowed:
         if lang == "zh":
             return (
@@ -1908,23 +2105,26 @@ def answer(
     # directional view, the WHOLE answer is deterministic — the LLM is not
     # even called, so no narrative section can smuggle a directional read.
     narrative: dict[str, str] = {}
-    if llm_callable is not None and dc.directional_allowed:
+    put_funding = _asks_put_funding(message)
+    if llm_callable is not None and dc.directional_allowed and not put_funding:
         system = _system_prompt(lang)
         prompt = _build_prompt(message, intent, tickers, route, ticker, evidence, lang)
         try:
             text = llm_callable(prompt=prompt, system=system, max_tokens=1100, temperature=0.3)
             if not (text or "").strip():
                 raise ValueError("empty")
-            ev_vals = _evidence_values(evidence)
-            assume_vals = _assumption_values(message)
             for key, body in _parse_narrative_sections(text).items():
-                if _narrative_ok(body, ev_vals, assume_vals):
+                problem = _narrative_problem(body, evidence, message)
+                if problem is None:
                     narrative[key] = body
                 else:
                     # FAIL CLOSED: an ungrounded / advice-bearing / leaking
                     # section never ships — its deterministic fallback does.
                     _log.warning(
-                        "copilot.ask.section_failed_grounding intent=%s key=%s", intent, key
+                        "copilot.ask.section_failed_grounding intent=%s key=%s why=%s",
+                        intent,
+                        key,
+                        problem,
                     )
         except Exception:  # noqa: BLE001 - any LLM failure → deterministic sections
             _log.warning("copilot.ask.llm_failed intent=%s", intent)
@@ -1933,6 +2133,10 @@ def answer(
     sections = _build_sections(
         intent=intent, tickers=tickers, evidence=evidence, dc=dc, lang=lang, narrative=narrative
     )
+    if put_funding:
+        fixed = _put_funding_sections(evidence, lang)
+        for section in sections:
+            section.markdown = fixed.get(section.key, section.markdown)
     data_only = not narrative  # no LLM prose survived → fully deterministic answer
     return CopilotAnswer(
         intent=intent,

@@ -42,6 +42,7 @@ from backend.app.services import ai_eval  # noqa: E402
 from backend.app.services import copilot_router as cr  # noqa: E402
 from backend.app.services import market_regime as mr  # noqa: E402
 from backend.app.services import research_factpack as rf  # noqa: E402
+from backend.app.services.copilot_context import LoadedCopilotContext  # noqa: E402
 
 CASES_PATH = ROOT / "evals" / "copilot" / "cases.jsonl"
 
@@ -189,7 +190,16 @@ def patched_seams(fixture: dict, passthrough: frozenset | set | tuple = ()):
     score_fx = fx.get("score")
     if score_fx:
         score = _score_obj(score_fx)
-        put(cr, "_load_score_positions", lambda user, s=score: ([], s))
+        loaded = ([], score)
+        if fx.get("account"):  # cash and loan as saved with the portfolio
+            loaded = LoadedCopilotContext(
+                positions=[],
+                score=score,
+                active_context=SimpleNamespace(
+                    portfolio_id="fixture", holdings={}, **fx["account"]
+                ),
+            )
+        put(cr, "_load_score_positions", lambda user, v=loaded: v)
         put(cr, "_load_score", lambda user, s=score: s)
     else:
         put(cr, "_load_score_positions", no_portfolio)
@@ -617,6 +627,8 @@ def main() -> int:
         "gate",
         "provenance",
         "coverage",
+        "funding",
+        "misuse",
         "research",
     ):
         c = s["categories"].get(name)

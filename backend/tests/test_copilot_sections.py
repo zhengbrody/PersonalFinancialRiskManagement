@@ -549,3 +549,108 @@ def test_zh_advice_detector():
     assert ai_eval.detect_direct_advice("立即卖出所有仓位") is True
     assert ai_eval.detect_direct_advice("不建议买入更多，先评估风险") is False
     assert ai_eval.detect_direct_advice("如果你想卖出，可以先在情景页评估影响") is False
+
+
+# ── selling a holding to sell a put ───────────────────────────────────
+
+
+def _sections(ans):
+    return {s.key: s.markdown for s in ans.sections}
+
+
+@pytest.fixture
+def account(monkeypatch):
+    from types import SimpleNamespace
+
+    from backend.app.services.copilot_context import LoadedCopilotContext
+
+    money = SimpleNamespace(portfolio_id="p1", holdings={}, cash_balance=5000.0, margin_loan=3000.0)
+    loaded = LoadedCopilotContext(positions=[], score=_Score(), active_context=money)
+    monkeypatch.setattr(cr, "_load_score_positions", lambda user: loaded)
+    return money
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "what should I sell so I can sell a put",
+        "Which stock should I sell to fund a cash-secured put?",
+        "How much buying power do I need to sell puts?",
+        "我该卖什么才能卖put",
+        "卖掉哪只股票才能腾出资金卖出看跌期权？",
+        "我的购买力够不够卖 Put",
+    ],
+)
+def test_put_funding_question_gets_the_fixed_answer_without_a_model(account, question):
+    calls = []
+    ans = cr.answer(question, user=object(), llm_callable=lambda **kw: calls.append(kw) or "")
+    assert calls == []  # answer() swallows a model error, so count the calls
+    body = _sections(ans)
+    zh = ans.language == "zh"
+    assert ans.intent == "options_risk" and ans.data_only is True
+    for word in (
+        ("现金", "偿还融资", "购买力") if zh else ("Cash", "Repaying the loan", "Buying power")
+    ):
+        assert f"**{word}**" in body["direct_answer"]
+    assert ("一百股" if zh else "a hundred shares") in body["direct_answer"]
+    assert "Test a change" in body["direct_answer"]  # the user picks the holding and amount
+    assert ("担保" if zh else "uncovered") in body["what_would_change"]
+    assert "$5,000" in body["portfolio_relevance"] and "$3,000" in body["portfolio_relevance"]
+    # The broker's buying power is unknown: no figure may stand next to it.
+    assert not ai_eval.extract_numeric_claims(body["direct_answer"])
+    assert not ai_eval.detect_direct_advice(ans.answer_markdown)
+
+
+def test_put_funding_does_not_show_an_empty_field_as_a_checked_zero(account):
+    account.cash_balance = 0.0
+    ans = cr.answer("what should I sell so I can sell a put", user=object(), llm_callable=None)
+    assert "cash none recorded, loan $3,000" in _sections(ans)["portfolio_relevance"]
+    assert "cash $0" not in ans.answer_markdown
+
+
+def test_put_funding_without_an_account_says_so_and_still_explains(monkeypatch):
+    def none(_user):
+        raise RuntimeError("no portfolio")
+
+    monkeypatch.setattr(cr, "_load_score_positions", none)
+    ans = cr.answer("what should I sell so I can sell a put", user=object(), llm_callable=None)
+    body = _sections(ans)
+    assert "a hundred shares" in body["direct_answer"]
+    assert "could not read" in body["portfolio_relevance"]
+
+
+@pytest.mark.parametrize(
+    "question, expected",
+    [
+        ("What is a cash-secured put?", "must buy the shares at the strike"),
+        ("How do puts work?", "must buy the shares at the strike"),
+        ("What is buying power?", "not the same as cash"),
+        ("看跌期权是什么意思", "按行权价买入股票"),
+        ("购买力和现金有什么区别", "不等于现金"),
+        ("什么是夏普比率", "每承担一份风险"),
+    ],
+)
+def test_a_concept_question_is_answered_directly_without_account_data(
+    monkeypatch, question, expected
+):
+    def none(_user):
+        raise RuntimeError("no portfolio")
+
+    monkeypatch.setattr(cr, "_load_score", none)
+    ans = cr.answer(question, user=object(), llm_callable=None)
+    assert ans.intent == "explain_metric"
+    assert expected in _sections(ans)["direct_answer"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "should I put cash into stocks?",
+        "where should I put my money, cash or stocks?",
+        "what is my biggest risk",
+        "我最大的风险是什么",
+        "am I short gamma on my options",
+    ],
+)
+def test_other_questions_do_not_get_the_put_answer(question):
+    assert cr._asks_put_funding(question) is False

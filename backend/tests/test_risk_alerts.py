@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from backend.app.schemas.risk_alerts import (
     AlertComponentVar,
     AlertConcentration,
@@ -36,7 +38,7 @@ def test_margin_alert_uses_leverage_and_cost():
 
 def test_stress_alert_names_worst_holding():
     inp = RiskAlertsInput(
-        stress_loss=0.31,
+        stress_loss=-0.31,  # the report sends a signed return
         stress_market_shock=-0.2,
         stress_asset_losses=[
             AlertStressLoss(ticker="TSLA", loss_pct=-0.42),
@@ -48,6 +50,41 @@ def test_stress_alert_names_worst_holding():
     assert stress.severity == "high"
     assert "20%" in stress.headline and "31%" in stress.headline
     assert "TSLA" in stress.detail
+
+
+@pytest.mark.parametrize(
+    "stress,severity",
+    [
+        (-0.149, None),
+        (-0.15, "elevated"),
+        (-0.249, "elevated"),
+        (-0.25, "high"),
+        (0.31, None),  # a gain in the scenario is not a warning
+    ],
+)
+def test_stress_alert_reads_the_sign(stress, severity):
+    alerts = build_risk_alerts(RiskAlertsInput(stress_loss=stress, stress_market_shock=-0.1))
+    assert [a.severity for a in alerts] == ([severity] if severity else [])
+
+
+@pytest.mark.parametrize(
+    "size,severity", [(0.319, None), (0.32, "elevated"), (0.449, "elevated"), (0.45, "high")]
+)
+def test_score_and_report_drawdowns_raise_the_same_alert(size, severity):
+    score = build_risk_alerts(RiskAlertsInput(max_drawdown=size))
+    report = build_risk_alerts(RiskAlertsInput(max_drawdown=-size))
+    assert score == report
+    assert [a.severity for a in score] == ([severity] if severity else [])
+
+
+def test_a_holding_weight_is_not_called_a_share_of_risk():
+    alerts = build_risk_alerts(
+        RiskAlertsInput(
+            concentration=AlertConcentration(top_holding_ticker="AAA", top_holding_weight=0.5)
+        )
+    )
+    assert alerts[0].headline == "AAA is 50% of your holdings"
+    assert alerts[0].metric == "50% of holdings"
 
 
 def test_sector_and_options_and_vol_alerts():
