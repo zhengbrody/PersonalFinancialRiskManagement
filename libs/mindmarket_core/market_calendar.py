@@ -1,7 +1,7 @@
 """NYSE sessions in exchange time, and returns that never span a missed one.
 
-Regular sessions only. An early close is treated as 16:00, which at worst waits
-a few hours before calling that day's close final.
+Regular sessions only. An early close is treated like any other, which at worst
+waits a few hours before calling that day's close final.
 """
 
 from __future__ import annotations
@@ -26,7 +26,8 @@ from pandas.tseries.holiday import (
 )
 
 EXCHANGE_TZ = ZoneInfo("America/New_York")
-CLOSE = time(16, 0)
+# The 16:00 close, plus the 15 minutes a delayed feed needs to show it.
+CLOSE_IS_KNOWN = time(16, 20)
 
 # Full-day closures no rule predicts (mourning days, 9/11, hurricane Sandy).
 _UNSCHEDULED = [
@@ -86,7 +87,7 @@ def exchange_time(moment: datetime) -> datetime:
 def close_is_final(day: date, now: datetime) -> bool:
     """Whether a daily bar dated ``day`` can no longer change."""
     local = exchange_time(now)
-    return day < local.date() or (day == local.date() and local.time() >= CLOSE)
+    return day < local.date() or (day == local.date() and local.time() >= CLOSE_IS_KNOWN)
 
 
 def last_completed_session(now: datetime) -> date:
@@ -94,6 +95,26 @@ def last_completed_session(now: datetime) -> date:
     if is_session(today) and close_is_final(today, now):
         return today
     return previous_session(today)
+
+
+def missed_sessions(days: pd.Index) -> np.ndarray:
+    """Sessions strictly between each day and the next one in ``days``."""
+    d = pd.DatetimeIndex(days).tz_localize(None).normalize().values.astype("datetime64[D]")
+    return np.busday_count(d[:-1] + np.timedelta64(1, "D"), d[1:], holidays=_holidays())
+
+
+def sessions_after(start: date, day: date) -> int:
+    """How many sessions ``day`` comes after ``start``; both are sessions."""
+    return int(np.busday_count(start, day, holidays=_holidays()))
+
+
+def spans(days: pd.Index, start: str, end: str) -> bool:
+    """Whether ``days`` has the first and the last session of a period."""
+    if len(days) == 0:
+        return False
+    first = np.busday_offset(start, 0, roll="forward", holidays=_holidays())
+    last = np.busday_offset(end, 0, roll="backward", holidays=_holidays())
+    return bool(days[0] <= pd.Timestamp(first) and days[-1] >= pd.Timestamp(last))
 
 
 def daily_returns(prices: pd.DataFrame | pd.Series) -> pd.DataFrame | pd.Series:
@@ -115,7 +136,7 @@ def daily_returns(prices: pd.DataFrame | pd.Series) -> pd.DataFrame | pd.Series:
         frame, days = frame[on_session], days[on_session]
     returns = frame.pct_change(fill_method=None)
     if len(days) > 1:
-        missed = np.busday_count(days[:-1] + np.timedelta64(1, "D"), days[1:], holidays=_holidays())
+        missed = missed_sessions(frame.index)
         returns.iloc[1:] = returns.iloc[1:].where(
             pd.Series(missed <= 0, index=returns.index[1:]), axis=0
         )

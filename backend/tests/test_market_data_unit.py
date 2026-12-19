@@ -197,6 +197,33 @@ def test_get_price_history_returns_empty_when_no_ticker_resolves(monkeypatch):
     assert frame.empty
 
 
+@pytest.mark.parametrize(
+    "ticker,hour,end",
+    [
+        ("AAA", 17, "2026-12-16"),  # noon in New York: today is still trading
+        ("AAA", 22, "2026-12-17"),  # 17:00: today's close is in
+        ("BTC-USD", 22, "2026-12-16"),  # trades on, so it has no close yet
+    ],
+)
+def test_todays_bar_is_asked_for_once_the_session_is_over(monkeypatch, ticker, hour, end):
+    from backend.app.services import market_data as md
+
+    class At(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 16, hour, tzinfo=timezone.utc).astimezone(tz)
+
+    asked = []
+
+    class _Cache:
+        def fetch_with_cache(self, ticker, start, stop, **kw):
+            asked.append((ticker, stop))
+
+    monkeypatch.setattr(md, "datetime", At)
+    md.get_price_history([ticker], cache_provider=_Cache())
+    assert asked == [(ticker, end)]
+
+
 # ── intraday overlay for get_latest_prices (the live quote) ─────────
 
 

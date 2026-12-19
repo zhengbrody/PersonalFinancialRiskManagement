@@ -94,7 +94,7 @@ def fake_price_history(monkeypatch):
                 provenance["missing"] = [t for t in tickers if t not in cols]
             return self.frame[cols] if cols else pd.DataFrame()
 
-        def latest(self, tickers, *, cache_provider=None, provenance=None):
+        def latest(self, tickers, **_):
             return latest_rows(self.frame, tickers, self.current_prices)
 
     stub = _Stub()

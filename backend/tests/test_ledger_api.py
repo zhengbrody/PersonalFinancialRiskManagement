@@ -377,12 +377,13 @@ def test_performance_does_not_price_anything_when_nothing_is_saved(
     assert data["account"]["available"] is False
 
 
-def test_performance_reports_unreadable_saved_holdings_without_echoing_them(
+def test_performance_withholds_the_return_of_unreadable_holdings_without_echoing_them(
     test_client, db, auth, book, caplog
 ):
     book["holdings"] = {"AAPL": {"shares": "secret"}}
     response = test_client.get(URL + "/performance", headers=auth)
-    assert response.status_code == 500
+    assert response.status_code == 200
+    assert response.json()["data"]["account"]["available"] is False
     assert "secret" not in response.text + caplog.text
 
 

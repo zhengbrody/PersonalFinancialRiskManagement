@@ -2919,6 +2919,7 @@ const historicalScenarioRowSchema = z.looseObject({
     .optional(),
   recovery_days: z.number().nullish(),
   recovery_as_of: z.string().nullish(),
+  recovery_note: z.string().nullish(),
 });
 export const historicalScenariosSchema = z.looseObject({
   scenarios: z.array(historicalScenarioRowSchema),

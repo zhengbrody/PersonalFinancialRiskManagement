@@ -113,6 +113,7 @@ def run_var_backtest(user) -> dict:
 
     return {
         "n_days": n,
+        "left_out": sorted(set(holdings) - set(avail)),
         "mean_daily": _finite(mu),
         "vol_daily": _finite(sigma),
         "var_95": _finite(var_95),

@@ -24,7 +24,12 @@ from typing import Optional
 
 import pandas as pd
 
-from libs.mindmarket_core.market_calendar import is_session
+from libs.mindmarket_core.market_calendar import (
+    is_session,
+    missed_sessions,
+    sessions_after,
+    spans,
+)
 
 from ..core.responses import APIError, server_error
 from ._common import is_option_holding
@@ -44,11 +49,12 @@ _BENCH = "SPY"
 # back to 2008-03 by late 2026, so the GFC window silently replayed from March
 # 2008 instead of its 2007-10-09 peak.
 _HISTORY_HEADROOM_DAYS = 30
-# An episode whose first available row lands more than this after its start
-# date is incomplete (price history begins mid-window) and is reported as
-# unknown rather than replayed over a shorter window under the original label.
-# The same slack applies at its end, and to how old a "current" price may be.
+# How long one holding may pause inside an episode, and how old a "current"
+# price may be.
 _TOLERANCE = pd.Timedelta(days=7)
+# The way back is followed across a few missing days. Over a longer silence the
+# holdings may have recovered and fallen again unseen.
+_MAX_SILENT_SESSIONS = 5
 _ROUNDING = 1e-9  # a weighted sum can land a hair under the level it started at
 
 
@@ -99,12 +105,8 @@ def _episode(price_frame, weights: dict[str, float], start: str, end: str) -> Op
     """Replay one episode. ``None`` when the price history does not span it or
     no holding traded through it."""
     win = price_frame.loc[start:end]
-    if len(win) < 2:
-        return None
-    if win.index[0] > pd.Timestamp(start) + _TOLERANCE:
-        return None  # history begins mid-episode: never relabel a partial window
-    if win.index[-1] < pd.Timestamp(end) - _TOLERANCE:
-        return None  # ... nor one that stops before the episode does
+    if len(win) < 2 or not spans(win.index, start, end):
+        return None  # never report part of an episode under its label
 
     replayed = [t for t in weights if t in win.columns and _traded_through(win[t])]
     share = sum(weights[t] for t in replayed)
@@ -122,7 +124,7 @@ def _episode(price_frame, weights: dict[str, float], start: str, end: str) -> Op
         "max_drawdown": _finite((inside / inside.cummax() - 1.0).min()),
         "coverage": _finite(share),
         "missing": sorted(set(weights) - set(replayed)),
-        **_recovery(levels, price_frame.loc[start:].index, end),
+        **_recovery(levels, end),
     }
 
 
@@ -141,26 +143,32 @@ def _levels(prices: pd.DataFrame, weights: dict[str, float]) -> pd.Series:
     return (known / known.iloc[0]).mul(pd.Series(weights)).sum(axis=1)
 
 
-def _recovery(levels: pd.Series, days: pd.Index, end: str) -> dict:
+def _recovery(levels: pd.Series, end: str) -> dict:
     """The way back to the starting level after the lowest point INSIDE the
     episode, in trading days from its first day. A later, unrelated fall does
     not undo a recovery that already happened."""
     inside = levels.loc[:end]
+    answer = {"recovery_days": None, "recovery_as_of": None, "recovery_note": None}
     if inside.min() >= 1.0 - _ROUNDING:
-        return {"recovery_status": "did_not_fall", "recovery_days": None, "recovery_as_of": None}
+        return {**answer, "recovery_status": "did_not_fall"}
     after = levels.loc[inside.idxmin() :]
     regained = after[after >= 1.0 - _ROUNDING]
-    if regained.empty:
-        return {
-            "recovery_status": "not_recovered",
-            "recovery_days": None,
-            "recovery_as_of": levels.index[-1].strftime("%Y-%m-%d"),
-        }
-    return {
-        "recovery_status": "recovered",
-        "recovery_days": int(days.get_loc(regained.index[0])),
-        "recovery_as_of": regained.index[0].strftime("%Y-%m-%d"),
-    }
+    back = None if regained.empty else regained.index[0]
+    followed = after if back is None else after.loc[:back]
+    silent = missed_sessions(followed.index)
+    if (silent > _MAX_SILENT_SESSIONS).any():
+        before = followed.index[int((silent > _MAX_SILENT_SESSIONS).argmax())]
+        note = (
+            f"There are no prices for {silent.max()} trading days after {before:%Y-%m-%d}, "
+            "so a recovery in that time would not be seen."
+        )
+        return {**answer, "recovery_status": "unknown", "recovery_note": note}
+    seen = back if back is not None else levels.index[-1]
+    answer["recovery_as_of"] = f"{seen:%Y-%m-%d}"
+    if back is None:
+        return {**answer, "recovery_status": "not_recovered"}
+    days = sessions_after(levels.index[0].date(), back.date())
+    return {**answer, "recovery_status": "recovered", "recovery_days": days}
 
 
 def run_historical_scenarios(user) -> dict:
@@ -217,7 +225,7 @@ def _notes(scenarios: list[dict], options: list[str], basis: dict) -> list[str]:
             else "Cash and any margin loan are left out."
         ),
     ]
-    if any(row["missing"] and row["recovery_status"] != "unknown" for row in scenarios):
+    if any(row["missing"] and "portfolio_return" in row for row in scenarios):
         notes.append(
             "A holding without prices in a period is left out of it, and the others are "
             "scaled up to fill its place."
