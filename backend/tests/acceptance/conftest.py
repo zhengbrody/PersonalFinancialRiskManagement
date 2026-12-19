@@ -56,8 +56,11 @@ class World:
         }
         return self.http.request(method, f"/api/v1{path}", headers=headers, **kw)
 
-    def overview(self, shock=-0.10, pid=None, **kw):
-        path = f"/account/overview?expected_portfolio_id={pid or self.pid}&shock_pct={shock}"
+    def overview(self, shock=-0.10, pid=None, prices="latest", **kw):
+        path = (
+            f"/account/overview?expected_portfolio_id={pid or self.pid}"
+            f"&shock_pct={shock}&prices={prices}"
+        )
         return self.call("GET", path, **kw)
 
     def compare(self, *plans, shock=-0.10, limit=None, pid=None, user=None, **extra):

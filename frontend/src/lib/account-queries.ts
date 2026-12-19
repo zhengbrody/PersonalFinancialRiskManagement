@@ -38,15 +38,21 @@ function forBook<T extends { portfolio_id: string }>(data: T, portfolioId: strin
 
 // Keys start with "risk" so a portfolio switch resets them with the rest
 // (PORTFOLIO_SCOPED_RESET_KEYS); the id keeps two books from sharing an entry.
-export function useAccountOverview(portfolioId: string | null, shockPct = DEFAULT_SHOCK) {
+/** ``close`` values the account as the comparison does: at the last completed
+ *  close, so an amount typed from it is one the comparison accepts. */
+export function useAccountOverview(
+  portfolioId: string | null,
+  shockPct = DEFAULT_SHOCK,
+  prices: "latest" | "close" = "latest",
+) {
   const { accessToken, user } = useAuth();
   return useQuery<AccountOverview>({
-    queryKey: ["risk", "account_overview", user?.id ?? null, portfolioId, shockPct],
+    queryKey: ["risk", "account_overview", user?.id ?? null, portfolioId, shockPct, prices],
     enabled: Boolean(accessToken && portfolioId),
     queryFn: async ({ signal }) =>
       forBook(
         await apiFetch<AccountOverview>(
-          `/api/v1/account/overview?expected_portfolio_id=${portfolioId}&shock_pct=${shockPct}`,
+          `/api/v1/account/overview?expected_portfolio_id=${portfolioId}&shock_pct=${shockPct}&prices=${prices}`,
           { authToken: accessToken!, schema: accountOverviewSchema, signal },
         ),
         portfolioId!,
@@ -113,10 +119,18 @@ export type SaveInput = {
   reviewAt?: string | null;
 };
 
+function useRefreshPlans() {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: ["risk", "plans"] });
+    void qc.invalidateQueries({ queryKey: ["journey"] });
+  };
+}
+
 /** Safe to repeat: the same result saves once, and a retry returns that plan. */
 export function useSaveAccountPlan() {
   const { accessToken } = useAuth();
-  const qc = useQueryClient();
+  const refreshPlans = useRefreshPlans();
   return useMutation<SavedAccountPlan, Error, SaveInput>({
     mutationFn: (input) =>
       apiFetch<SavedAccountPlan>(`/api/v1/account/compare/${input.resultId}/save`, {
@@ -132,15 +146,11 @@ export function useSaveAccountPlan() {
           review_at: input.reviewAt ?? null,
         },
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["risk", "plans"] });
-      void qc.invalidateQueries({ queryKey: ["journey"] });
-    },
+    onSuccess: refreshPlans,
   });
 }
 
-/** Did an earlier save go through? 404 means it did not. */
-export function useCheckAccountPlan() {
+function useReadPlan(onSuccess?: () => void) {
   const { accessToken } = useAuth();
   return useMutation<SavedAccountPlan, Error, { portfolioId: string; resultId: string }>({
     mutationFn: ({ portfolioId, resultId }) =>
@@ -148,12 +158,24 @@ export function useCheckAccountPlan() {
         `/api/v1/account/plans/${resultId}?expected_portfolio_id=${portfolioId}`,
         { authToken: accessToken!, schema: savedAccountPlanSchema },
       ),
+    onSuccess,
   });
+}
+
+/** A saved plan, as it was when it was saved. */
+export function useOpenAccountPlan() {
+  return useReadPlan();
+}
+
+/** Did an earlier save go through? 404 means it did not. */
+export function useCheckAccountPlan() {
+  return useReadPlan(useRefreshPlans());
 }
 
 /** The saved numbers next to the same numbers today. Runs when asked. */
 export function useReviewAccountPlan() {
   const { accessToken } = useAuth();
+  const refreshPlans = useRefreshPlans();
   return useMutation<AccountPlanReview, Error, { portfolioId: string; planId: string }>({
     mutationFn: ({ portfolioId, planId }) =>
       apiFetch<AccountPlanReview>(`/api/v1/account/plans/${planId}/review`, {
@@ -162,6 +184,9 @@ export function useReviewAccountPlan() {
         schema: accountPlanReviewSchema,
         body: { expected_portfolio_id: portfolioId },
       }),
+    onSuccess: (r) => {
+      if (r.status === "comparable") refreshPlans();
+    },
   });
 }
 

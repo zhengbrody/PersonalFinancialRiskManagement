@@ -83,7 +83,6 @@ export const parallelShockSchema = z.looseObject({
 
 export const accountOverviewSchema = z.looseObject({
   portfolio_id: z.string(),
-  portfolio_name: z.string().nullish(),
   currency: z.literal("USD"),
   generated_at: z.string(),
   valuation: accountValuationSchema,

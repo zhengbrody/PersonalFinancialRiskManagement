@@ -277,17 +277,6 @@
             "title": "Portfolio Id",
             "type": "string"
           },
-          "portfolio_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Portfolio Name"
-          },
           "positions": {
             "items": {
               "$ref": "#/components/schemas/OverviewPosition"
@@ -26776,6 +26765,7 @@
     },
     "/api/v1/account/overview": {
       "get": {
+        "description": "``prices=close`` values the account at the last completed close, as the\ncomparison does, so an amount typed from this answer is one it accepts.",
         "operationId": "account_overview_endpoint_api_v1_account_overview_get",
         "parameters": [
           {
@@ -26798,6 +26788,20 @@
               "minimum": -0.95,
               "title": "Shock Pct",
               "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prices",
+            "required": false,
+            "schema": {
+              "default": "latest",
+              "enum": [
+                "latest",
+                "close"
+              ],
+              "title": "Prices",
+              "type": "string"
             }
           }
         ],

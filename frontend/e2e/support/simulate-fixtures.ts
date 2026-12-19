@@ -140,7 +140,6 @@ export function overview(book: Book, shock: number) {
   const names = Object.entries(book.stocks);
   return {
     portfolio_id: book.id,
-    portfolio_name: book.name,
     currency: "USD",
     generated_at: "2026-12-15T21:30:00Z",
     valuation: {

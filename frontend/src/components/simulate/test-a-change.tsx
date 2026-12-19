@@ -84,7 +84,7 @@ function Simulation({
 }: Props & { book: PortfolioRow }) {
   const money = useMoney();
   const scenario = useScenario(book.id);
-  const overview = useAccountOverview(book.id, scenario.shockPct);
+  const overview = useAccountOverview(book.id, scenario.shockPct, "close");
   // Another move asks again, but what the account holds is the same answer, so
   // the form keeps its figures meanwhile.
   const lastAccount = useRef(overview.data);
@@ -117,7 +117,11 @@ function Simulation({
     mode === "account"
       ? options.map(planFromOption)
       : mode === "mix"
-        ? [planFromMix(mix, heldMix)]
+        ? [
+            account
+              ? planFromMix(mix, heldMix)
+              : { ok: false, error: "We need your current holdings before we can compare this mix. Load them again above." },
+          ]
         : [
             tolerance
               ? { ok: true, plan: { changes: [], funding: "cash" } }
@@ -363,7 +367,7 @@ export function KeepCurrent({ overview, limitUsd }: { overview: AccountOverview;
               : `That is ${money.usd(-left)} over your ${money.usd(limitUsd)} limit.`}
         </>
       )}{" "}
-      <span className="text-muted-foreground">Prices from {day(overview.valuation.as_of)}.</span>
+      <span className="text-muted-foreground">Closing prices from {day(overview.valuation.as_of)}.</span>
     </p>
   );
 }

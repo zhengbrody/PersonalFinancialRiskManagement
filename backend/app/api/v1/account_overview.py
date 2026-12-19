@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import replace
 from datetime import datetime, timezone
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -65,13 +67,18 @@ def account_overview_endpoint(
     request: Request,
     expected_portfolio_id: UUID,
     shock_pct: float = Query(default=-0.10, ge=-0.95, le=1.0, allow_inf_nan=False),
+    valued_at: Literal["latest", "close"] = Query(default="latest", alias="prices"),
     user: AuthedUser = Depends(require_user),
 ):
+    """``prices=close`` values the account at the last completed close, as the
+    comparison does, so an amount typed from this answer is one it accepts."""
     started = time.perf_counter()
     context = _active_book(user, expected_portfolio_id)
     holdings = context.holdings
     underlyings = risk._option_underlyings(holdings)
     prices = risk.current_price_map([*risk._priceable_tickers(holdings), *underlyings])
+    if valued_at == "close":
+        prices = {ticker: replace(row, quote_time=None) for ticker, row in prices.items()}
     value = risk.account_value(
         context, option_results=_option_results(holdings, prices), prices=prices
     )

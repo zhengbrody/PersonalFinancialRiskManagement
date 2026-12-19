@@ -38,7 +38,7 @@ import { TestAChange } from "./test-a-change";
 type Reply = { status?: number; data?: unknown; error?: { code: string; message: string; details?: object } };
 const server = {
   books: [BOOK] as Book[],
-  calls: [] as { method: string; path: string; body: CompareBody | null }[],
+  calls: [] as { method: string; path: string; query: string; body: CompareBody | null }[],
   compare: null as ((body: CompareBody) => Reply | Promise<Reply>) | null,
   save: null as (() => Reply) | null,
   check: null as (() => Reply) | null,
@@ -75,7 +75,11 @@ function answer(method: string, url: URL, body: CompareBody | null): Reply | Pro
   return { data: method === "GET" ? {} : { updated: true } };
 }
 
+const invalidated = () =>
+  vi.mocked(QueryClient.prototype.invalidateQueries).mock.calls.map(([filters]) => filters?.queryKey);
+
 beforeEach(() => {
+  vi.spyOn(QueryClient.prototype, "invalidateQueries");
   Object.assign(server, { books: [BOOK], calls: [], compare: null, save: null, check: null, overview: null });
   vi.mocked(track).mockClear();
   vi.stubGlobal(
@@ -83,7 +87,7 @@ beforeEach(() => {
     vi.fn(async (input: string, init?: RequestInit) => {
       const url = new URL(String(input), "http://test.local");
       const body = init?.body ? JSON.parse(String(init.body)) : null;
-      server.calls.push({ method: init?.method ?? "GET", path: url.pathname, body });
+      server.calls.push({ method: init?.method ?? "GET", path: url.pathname, query: url.search, body });
       const r = await answer(init?.method ?? "GET", url, body);
       return new Response(
         JSON.stringify({ data: r.data ?? null, error: r.error ?? null, meta: { request_id: "t" } }),
@@ -342,6 +346,23 @@ describe("a result belongs to the inputs it was run for", () => {
 });
 
 describe("sides that cannot be compared", () => {
+  it("shows holdings at the closing prices the comparison uses", async () => {
+    show();
+    await limitBox();
+    const asked = sent("/api/v1/account/overview").map((c) => new URLSearchParams(c.query).get("prices"));
+    expect(asked).toEqual(["close"]);
+  });
+
+  it("does not run a practice mix before it knows what the account holds", async () => {
+    // Without them, "AAA $5,000" would read as buying $5,000 more of it.
+    server.overview = () => ({ status: 503, error: { code: "x", message: "x" } });
+    show(<TestAChange seed={{ mode: "mix", rows: [{ ticker: "AAA", value: "5000" }] }} />);
+    await screen.findByText(/could not load your account summary/);
+    await run();
+    expect(await screen.findByText(/We need your current holdings/)).toBeInTheDocument();
+    expect(ran()).toHaveLength(0);
+  });
+
   it("shows a practice mix without differences, colours, a milestone or saving", async () => {
     show();
     await user.click(await screen.findByRole("radio", { name: /Practice mix/ }));
@@ -389,7 +410,7 @@ describe("sides that cannot be compared", () => {
     // 16,000 of stock and 5,000 cash; -10% of the stock is -1,600.
     expect(known).toHaveTextContent("Known so far: $21,000 across 2 of 4 holdings");
     expect(known).toHaveTextContent("that part would change by −$1,600");
-    expect(known).toHaveTextContent("AAA270115P00090000: We have no price for this option");
+    expect(known).toHaveTextContent("AAA $90 put, Jan 15, 2027: We have no price for this option");
     expect(known).toHaveTextContent("ZZZ: We found no price. Check the ticker in Holdings. Last price: Nov 30");
     expect(within(known).getByRole("link", { name: "Fix this in Holdings" })).toHaveAttribute("href", "/portfolios");
     expect(screen.queryByText(/limit\./)).not.toBeInTheDocument();
@@ -466,6 +487,17 @@ describe("saving", () => {
     expect(saves[0]).toEqual(saves[1]);
   });
 
+  it("puts a plan the check found into Action Plan", async () => {
+    await confirmStep();
+    server.save = () => ({ status: 503, error: { code: "comparison_save_unconfirmed", message: "x" } });
+    await submit();
+    await screen.findByText(/We do not know if this was saved/);
+    vi.mocked(QueryClient.prototype.invalidateQueries).mockClear();
+    await user.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText(/Saved. Your holdings did not change./);
+    expect(invalidated()).toContainEqual(["risk", "plans"]);
+  });
+
   it("offers saving again only once a check finds nothing was stored", async () => {
     await confirmStep();
     server.save = () => ({ status: 500, error: { code: "server_error", message: "x" } });
@@ -473,6 +505,7 @@ describe("saving", () => {
     server.check = () => ({ status: 404, error: { code: "account_plan_missing", message: "x" } });
     await user.click(await screen.findByRole("button", { name: "Check" }));
     expect(await screen.findByText("It was not saved. You can save it now.")).toBeInTheDocument();
+    expect(invalidated()).not.toContainEqual(["risk", "plans"]);
     expect(screen.getByRole("button", { name: "Save as a plan" })).toBeEnabled();
   });
 

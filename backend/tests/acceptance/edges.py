@@ -135,6 +135,7 @@ class Market:
         self.quotes: dict[str, list[tuple[str, float]]] = {}
         self.chains: dict[tuple[str, str], list[dict]] = {}
         self.massive: dict[str, dict[str, float]] = {}
+        self.dividends: dict[str, tuple[str, float]] = {}
         self.downloads = 0
 
     def close(self, ticker: str, bars: dict[str, float] | list[tuple[str, float]]) -> None:
@@ -155,6 +156,17 @@ class Market:
         self.chains.setdefault((underlying, expiry), []).append(
             {"kind": kind, "strike": strike, **row}
         )
+
+    def dividend(self, ticker: str, ex_day: str, amount: float) -> None:
+        self.dividends[ticker] = (ex_day, amount)
+
+    def _less_dividends(self, ticker: str, bars: pd.Series) -> pd.Series:
+        """Yahoo's adjusted close: days before a dividend are scaled down by it."""
+        if ticker not in self.dividends:
+            return bars
+        ex_day, amount = self.dividends[ticker]
+        before = bars.index < pd.Timestamp(ex_day)
+        return bars.where(~before, bars * (1 - amount / bars[before].iloc[-1]))
 
     # -- yfinance surface --------------------------------------------------
 
@@ -184,12 +196,15 @@ class Market:
             bars = self._series(ticker, interval, start, end, period)
             if bars.empty:
                 continue
+            adjusted = bars
             if interval == "1d":
                 self.adjusted[ticker] = auto_adjust  # True: dividends are in the price
-            fields = {k: bars for k in ("Open", "High", "Low", "Close")}
+                adjusted = self._less_dividends(ticker, bars)
+            shown = adjusted if auto_adjust else bars
+            fields = {k: shown for k in ("Open", "High", "Low", "Close")}
             fields["Volume"] = pd.Series(1_000_000, index=bars.index)
             if not auto_adjust:
-                fields["Adj Close"] = bars
+                fields["Adj Close"] = adjusted
             frame = pd.DataFrame(fields)
             if kw.get("multi_level_index", True) or len(names) > 1:
                 frame.columns = pd.MultiIndex.from_tuples(

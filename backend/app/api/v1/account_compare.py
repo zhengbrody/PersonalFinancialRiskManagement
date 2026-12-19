@@ -95,15 +95,33 @@ def _preference(user: AuthedUser) -> int:
 
 
 def _prices(symbols: list[str], days: int):
-    provenance: dict = {}
+    """Split-adjusted closes: what a share was worth on a day. Closes that also
+    take dividends out change when one is paid, and a large one would look like
+    a share split when a saved plan is read again."""
+    frames: list[pd.DataFrame] = []
+    by_ticker: dict[str, str] = {}
+    basis: dict[str, str] = {}
+    cap = market_data.MAX_TICKERS_PER_CALL
     try:
-        raw = market_data.get_price_history(symbols, days=days, provenance=provenance)
+        for start in range(0, len(symbols), cap):
+            provenance: dict = {}
+            frames.append(
+                market_data.get_price_history(
+                    symbols[start : start + cap],
+                    days=days,
+                    provenance=provenance,
+                    total_return=False,
+                )
+            )
+            by_ticker.update(provenance.get("by_ticker") or {})
+            basis.update(provenance.get("basis") or {})
+        raw = frames[0] if len(frames) == 1 else pd.concat(frames, axis=1)
     except Exception as exc:  # noqa: BLE001
         _log.warning("account_compare.prices_failed err=%s", type(exc).__name__)
         raise APIError(
             503, "prices_unavailable", "Prices are not available right now. Try again."
         ) from None
-    return raw, {k: dict(provenance.get(k) or {}) for k in ("by_ticker", "basis")}
+    return raw, {"by_ticker": by_ticker, "basis": basis}
 
 
 def _revision(user: AuthedUser, portfolio_id: str) -> UUID | None:

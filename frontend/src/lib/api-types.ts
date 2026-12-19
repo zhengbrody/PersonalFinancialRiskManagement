@@ -62,7 +62,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Account value, price change of the current holdings, and one plain price move */
+        /**
+         * Account value, price change of the current holdings, and one plain price move
+         * @description ``prices=close`` values the account at the last completed close, as the
+         *     comparison does, so an amount typed from this answer is one it accepts.
+         */
         get: operations["account_overview_endpoint_api_v1_account_overview_get"];
         put?: never;
         post?: never;
@@ -2532,8 +2536,6 @@ export interface components {
             notes?: string[];
             /** Portfolio Id */
             portfolio_id: string;
-            /** Portfolio Name */
-            portfolio_name?: string | null;
             /** Positions */
             positions?: components["schemas"]["OverviewPosition"][];
             price_change: components["schemas"]["HoldingsPriceChange"];
@@ -11656,6 +11658,7 @@ export interface operations {
             query: {
                 expected_portfolio_id: string;
                 shock_pct?: number;
+                prices?: "latest" | "close";
             };
             header?: never;
             path?: never;

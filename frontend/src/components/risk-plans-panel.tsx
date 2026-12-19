@@ -9,14 +9,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useAmounts } from "@/lib/account-session";
 import { PlanReview } from "@/components/simulate/plan-review";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { day } from "@/lib/account-format";
-import { useCheckAccountPlan, useReviewAccountPlan } from "@/lib/account-queries";
+import { useOpenAccountPlan, useReviewAccountPlan } from "@/lib/account-queries";
 import { track } from "@/lib/analytics";
 import { ApiError } from "@/lib/api";
 import { type RiskPlan, useDeleteRiskPlan, useRiskPlans, useUpdateRiskPlan } from "@/lib/queries";
@@ -100,8 +99,7 @@ function planErrorText(error: unknown): string {
 }
 
 function PlanItem({ plan, onRunAgain }: { plan: RiskPlan; onRunAgain: (seed: SavedSeed) => void }) {
-  const qc = useQueryClient();
-  const open = useCheckAccountPlan();
+  const open = useOpenAccountPlan();
   const review = useReviewAccountPlan();
   const update = useUpdateRiskPlan();
   const del = useDeleteRiskPlan();
@@ -123,8 +121,6 @@ function PlanItem({ plan, onRunAgain }: { plan: RiskPlan; onRunAgain: (seed: Sav
           track("risk_plan_reviewed", { outcome: r.status });
           if (r.status !== "comparable") return;
           track("journey_step_completed", { step: "review" });
-          void qc.invalidateQueries({ queryKey: ["risk", "plans"] });
-          void qc.invalidateQueries({ queryKey: ["journey"] });
         },
       },
     );

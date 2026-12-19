@@ -105,7 +105,6 @@ class ParallelShock(BaseModel):
 
 class AccountOverview(BaseModel):
     portfolio_id: str
-    portfolio_name: str | None = None
     currency: Literal["USD"] = "USD"
     generated_at: AwareDatetime
     valuation: AccountValuation

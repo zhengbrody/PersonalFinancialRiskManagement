@@ -183,6 +183,9 @@ def world(monkeypatch):
         return w.active.pop(0) if w.active else w.context
 
     def history(symbols, *, days=365, provenance=None, **_):
+        assert len(symbols) <= market_data.MAX_TICKERS_PER_CALL, "too many for one request"
+        # A dividend-adjusted close is not what a share was worth that day.
+        assert _.get("total_return") is False
         w.fetches.append((sorted(symbols), days))
         if provenance is not None:
             provenance["by_ticker"] = w.sources or {s: "massive" for s in symbols}
@@ -1019,3 +1022,13 @@ def test_crossing_the_limit_is_material_even_when_small(world):
     assert account_compare_save._material(plan, now)[0] is True
     now.limit_remaining_usd, now.scenario_pnl_usd = 1.0, -1799.0
     assert account_compare_save._material(plan, now)[0] is False
+
+
+def test_an_account_with_more_tickers_than_one_price_request_holds(call, world):
+    names = sorted(f"Q{a}{b}" for a in "ABCDEF" for b in "ABCDEFGHIJ")
+    world.prices = closes(NOW.date(), dict.fromkeys(names, 10.0))
+    world.context = world.book(holdings={t: {"shares": 1} for t in names})
+    data = call("POST", COMPARE, request({"changes": [change("QAA", -10)]}))
+    assert data["baseline"]["gross_assets"] == 5600  # 60 x $10 and the cash
+    assert len(data["baseline"]["positions"]) == 60
+    assert sorted(t for symbols, _days in world.fetches for t in symbols) == names

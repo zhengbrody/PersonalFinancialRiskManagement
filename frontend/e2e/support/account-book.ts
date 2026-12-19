@@ -25,7 +25,6 @@ export function overviewOf(portfolioId: string, shockPct: number, book: Book = B
   const pnl = cents(invested * shockPct);
   return {
     portfolio_id: portfolioId,
-    portfolio_name: "My Portfolio",
     currency: "USD",
     generated_at: "2026-12-18T15:00:00Z",
     valuation: {

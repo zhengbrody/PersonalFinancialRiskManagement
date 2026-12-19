@@ -207,6 +207,17 @@ def test_review_after_a_price_move(saved):
     assert r["execution_evidence"] == "none"
 
 
+def test_a_large_dividend_is_not_a_share_split(saved):
+    """AAA pays $20 and opens $20 lower. Yahoo's adjusted close rewrites the day
+    of the plan from $100 to $80, which looks like a 5-for-4 split."""
+    next_day(saved, AAA=80.0)
+    saved.market.dividend("AAA", "2026-12-09", 20.0)
+    r = data(saved.review(saved.plan["result_id"]))
+    assert not [note for note in r["stale_assumptions"] if "split" in note]
+    assert r["net_equity_change"]["price_effect_usd"] == pytest.approx(-2000)  # 100 x -$20
+    assert r["net_equity_change"]["holdings_effect_usd"] == 0  # nothing was traded
+
+
 def test_review_after_trades_and_prices_still_adds_up(saved):
     next_day(saved, AAA=110.0)
     holdings = {"AAA": {"shares": 80}, "BBB": {"shares": 100}, "CCC": {"shares": 100}}

@@ -209,3 +209,21 @@ def test_a_single_close_has_no_change(world):
     assert o["price_change"]["amount_usd"] is None
     assert o["price_change"]["unavailable_reason"] == "no_prior_close"
     assert o["valuation"]["net_equity"] == pytest.approx(2010)
+
+
+def test_a_change_is_typed_and_tested_at_the_same_prices(world):
+    """Noon, AAA trades at $103 and last closed at $101. Today shows the trade;
+    the test-a-change form has to show the close, which the comparison uses, or
+    selling all that the form shows would be refused."""
+    setup_aaa(world, "2026-12-08", "2026-12-09T17:00:00Z")
+    world.market.quote("AAA", "2026-12-09T16:59:00Z", 103.0)
+    live = data(world.overview())
+    assert live["positions"][0]["market_value"] == 1030
+    form = data(world.overview(prices="close"))
+    assert form["positions"][0]["market_value"] == 1010
+    assert (form["valuation"]["price_basis"], form["valuation"]["as_of"]) == ("close", "2026-12-08")
+    sell_all = {"changes": [{"ticker": "AAA", "amount_usd": -1010}], "funding": "cash"}
+    compared = data(world.compare(sell_all))
+    assert compared["baseline"]["net_equity"] == form["valuation"]["net_equity"] == 2010
+    assert compared["baseline"]["scenario_pnl_usd"] == form["scenario"]["pnl_usd"] == -101
+    assert compared["plans"][0]["side"]["positions"] == []

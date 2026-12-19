@@ -74,4 +74,4 @@ def test_mixed_price_bases_are_labelled(book1, monkeypatch):
 def test_one_price_basis_is_named(book1):
     snap = data(book1.compare({"changes": []}))["snapshot"]
     assert set(snap["sources"][t] for t in ("AAA", "BBB", "CCC")) == {"yfinance"}
-    assert snap["price_basis"] == "adjusted_close"
+    assert snap["price_basis"] == "split_adjusted_price"

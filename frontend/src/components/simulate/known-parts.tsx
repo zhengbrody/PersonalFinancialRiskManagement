@@ -4,6 +4,7 @@
  *  how to fix it. Never a whole-account figure. */
 
 import Link from "next/link";
+import { holdingName } from "@/components/account/names";
 import { moved, useMoney } from "@/components/simulate/parts";
 import { day } from "@/lib/account-format";
 import type { AccountOverview } from "@/lib/account-schemas";
@@ -34,7 +35,7 @@ export function KnownParts({
         <ul className="space-y-2">
           {gaps.map((gap) => (
             <li key={gap.ticker}>
-              <span className="break-words font-medium">{gap.ticker}</span>: {gap.fix}
+              <span className="break-words font-medium">{holdingName(gap.ticker)}</span>: {gap.fix}
               {gap.last_price_date ? ` Last price: ${day(gap.last_price_date)}.` : ""}
             </li>
           ))}
