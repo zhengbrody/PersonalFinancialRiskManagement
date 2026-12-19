@@ -15,9 +15,9 @@ def key(domain: str, purpose: str) -> bytes:
     return hmac.new(root, f"mindmarket:{domain}:{purpose}:v1".encode(), hashlib.sha256).digest()
 
 
-def sign(model, domain: str, purpose: str):
+def sign(model, domain: str, purpose: str, *, limit: int = comparison_replay.MAX_BYTES):
     raw = comparison_replay.canonical(model)
-    if len(raw.encode()) > comparison_replay.MAX_BYTES:
+    if len(raw.encode()) > limit:
         raise APIError(422, "plan_snapshot_too_large", "Plan snapshot exceeds the size limit.")
     return raw, hmac.new(key(domain, purpose), raw.encode(), hashlib.sha256).hexdigest()
 
