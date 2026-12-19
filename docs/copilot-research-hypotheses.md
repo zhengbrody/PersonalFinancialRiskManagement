@@ -110,7 +110,8 @@ User and provider text are data: they are truncated, stripped of control
 characters, never placed in the LLM prompt by this feature, cannot set status,
 cannot call tools and cannot populate the comparison request. The grounding eval
 adds EN/ZH cases where provider headlines carry fake numbers/instructions and a
-scripted model narrative cites a method card as a number source; both fail closed.
+scripted model writes figures it credits to a method card. A model may only return
+ids of server-written sentences, so neither text is shown.
 
 ## 5. Method-card maintenance gate
 
