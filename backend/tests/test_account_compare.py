@@ -4,6 +4,8 @@ Only the edges are replaced: the portfolio row, the price provider and the
 database. Expected figures are worked out by hand in the comments.
 """
 
+import hashlib
+import hmac
 import json
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -14,6 +16,7 @@ import pandas as pd
 import pytest
 
 from backend.app.api.v1 import account_compare as api
+from backend.app.api.v1 import risk
 from backend.app.core.config import reset_settings_cache
 from backend.app.services import (
     account_compare,
@@ -22,6 +25,7 @@ from backend.app.services import (
     comparison_save,
     market_data,
     risk_plans,
+    signed_plan_records,
     transaction_ledger,
     user_journey,
 )
@@ -574,6 +578,15 @@ def test_runs_are_limited_per_user(call):
     assert other["code"] == "portfolio_changed"
 
 
+def test_one_calculation_at_a_time(call):
+    assert risk._check_capacity.acquire(blocking=False)
+    try:
+        assert call("POST", COMPARE, request(KEEP), status=429)["code"] == "analysis_busy"
+    finally:
+        risk._check_capacity.release()
+    call("POST", COMPARE, request(KEEP))
+
+
 def test_login_is_required(test_client):
     plan = f"/api/v1/account/plans/{BOOK}"
     assert test_client.post(COMPARE, json=request(KEEP)).status_code == 401
@@ -686,6 +699,20 @@ def test_untrusted_receipts_are_refused(call, world, compared):
     call("POST", url, {**body, "expected_portfolio_id": OTHER_BOOK}, status=409)
     call("POST", url, {**body, "confirmed": False}, status=422)
     call("POST", url, {**body, "review_at": "2026-01-01T00:00:00Z"}, status=422)
+    assert world.db.confirmations == {}
+
+
+def test_a_signature_made_for_something_else_is_refused(call, world, compared):
+    receipt, body = compared["plans"][0]["receipt"], save_body(compared)
+    raw = receipt["record"].encode()
+    for key in (
+        comparison_replay.signing_key(),  # a Copilot comparison
+        signed_plan_records.key(account_compare_save.DOMAIN, "confirmation"),
+        signed_plan_records.key("funding-scenarios", "receipt"),
+    ):
+        other = {**receipt, "signature": hmac.new(key, raw, hashlib.sha256).hexdigest()}
+        error = call("POST", save_url(compared), {**body, "receipt": other}, status=409)
+        assert error["code"] == "untrusted_account_plan"
     assert world.db.confirmations == {}
 
 

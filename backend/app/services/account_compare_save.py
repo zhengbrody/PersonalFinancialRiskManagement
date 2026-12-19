@@ -357,10 +357,6 @@ def save(
         raise APIError(
             409, "comparison_expired", "These prices are too old to save. Run the comparison again."
         )
-    if not signed.result.plan.comparable:
-        raise APIError(
-            422, "not_comparable", "The two sides can't be compared, so there is nothing to save."
-        )
     if body.review_at is not None and body.review_at <= now:
         raise APIError(422, "invalid_review_date", "Choose a review date in the future.")
     if not reproduces(signed):
