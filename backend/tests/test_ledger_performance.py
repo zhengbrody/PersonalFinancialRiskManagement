@@ -289,6 +289,36 @@ def test_one_deposit_held_for_a_year():
     assert result["withdrawn"] == 0 and result["includes_free_shares"] is False
 
 
+def test_a_deposit_is_not_a_return():
+    """1,000 paid in and flat prices: nothing was earned."""
+    result = account([DEPOSIT], holdings={}, saved_cash=1000.0, equity=1000.0)
+    assert (result["gain"], result["return_on_deposits"]) == (0.0, 0.0)
+    assert result["annualized_return"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_the_gain_is_the_sum_of_its_parts_and_nothing_is_counted_twice():
+    """10 shares at 50 split into 20 at 25. Five are sold at 30 and 15 are worth 28."""
+    events = [
+        DEPOSIT,
+        ev("2025-01-02", "buy", "AAPL", 10, -500),
+        ev("2025-03-03", "split", "AAPL", 10),
+        ev("2025-04-01", "dividend", "AAPL", None, 20),
+        ev("2025-04-02", "fee", amount=-5),
+        ev("2025-05-01", "sell", "AAPL", 5, 150),
+    ]
+    cash = 1000 - 500 + 20 - 5 + 150
+    result = account(
+        events,
+        holdings={"AAPL": {"shares": 15}},
+        saved_cash=float(cash),
+        equity=15 * 28.0 + cash,
+    )
+    (year,) = lp.realized_pnl(lp.replay(events), [])["years"]
+    realized, unrealized = year["total"], 15 * (28.0 - 25.0)
+    assert realized == 25.0
+    assert result["gain"] == realized + unrealized + 20 - 5 == 85.0
+
+
 def test_a_late_large_deposit_does_not_make_the_percentage_absurd():
     # 500 long ago, 20000 last month, worth 18000: 2500 of 20500 lost, 12.2%.
     result = account(
