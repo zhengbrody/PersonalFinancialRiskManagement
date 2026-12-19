@@ -49,7 +49,7 @@ export function PortfolioValueSummary({
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <ValueTile label="Net equity" value={fmtUSD(currentValue)} />
           <ValueTile
-            label="Today (priced holdings)"
+            label="Today (priced holdings, % of net equity)"
             value={fmtSignedUSD(metrics.daily_pnl)}
             delta={fmtSignedPct(metrics.daily_return)}
             tone={tone(metrics.daily_pnl)}
