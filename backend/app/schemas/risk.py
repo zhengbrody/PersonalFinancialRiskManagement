@@ -760,12 +760,23 @@ class HistoricalScenarioRow(BaseModel):
     portfolio_return: Optional[float] = None
     market_return: Optional[float] = None
     max_drawdown: Optional[float] = None
-    coverage: Optional[float] = None  # share of weight with data in the window
-    recovery_days: Optional[int] = None  # trading days to claw back; None = not yet
+    # Replayed share of the stocks and funds held today. None while one of them
+    # has no current price: the total is unknown.
+    coverage: Optional[float] = None
+    missing: list[str] = Field(default_factory=list)  # holdings left out of this episode
+    # ``unknown``: the price history cannot answer, and every figure is null.
+    recovery_status: Literal["recovered", "not_recovered", "did_not_fall", "unknown"] = "unknown"
+    recovery_days: Optional[int] = None  # trading days from the start; only when recovered
+    recovery_as_of: Optional[str] = None  # the day it recovered, or the last day checked
 
 
 class HistoricalScenariosOut(BaseModel):
+    """Today's holdings replayed through past crises. Not a record of the account."""
+
     scenarios: list[HistoricalScenarioRow] = Field(default_factory=list)
+    unpriced: list[str] = Field(default_factory=list)
+    options_excluded: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
 
 
 # ── /api/v1/risk/var_backtest ──────────────────────────────────────

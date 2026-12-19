@@ -56,7 +56,6 @@ from ...schemas.risk import (
     FactorBetaRow,
     FinancingResilienceOut,
     FrontierPoint,
-    HistoricalScenarioRow,
     HistoricalScenariosOut,
     HoldingFactorBetaRow,
     LiquidityRow,
@@ -2842,16 +2841,13 @@ def historical_scenarios_endpoint(
     request: Request,
     user: AuthedUser = Depends(require_user),
 ):
-    """What the caller's ACTUAL holdings would have done through COVID / 2022 /
-    2018Q4 / GFC — realised return, drawdown, S&P 500 over the same window, and
-    recovery time. Deterministic, no credits."""
+    """What the holdings the caller has TODAY would have done through COVID / 2022 /
+    2018Q4 / GFC: return, drawdown, the S&P 500 over the same dates, and recovery
+    time. A replay, not the account's history. Deterministic, no credits."""
     started = time.perf_counter()
     from ...services import historical_scenarios as svc
 
-    data = svc.run_historical_scenarios(user)
-    out = HistoricalScenariosOut(
-        scenarios=[HistoricalScenarioRow(**s) for s in data.get("scenarios", [])]
-    )
+    out = HistoricalScenariosOut.model_validate(svc.run_historical_scenarios(user))
     return ok(out.model_dump(), request=request, started_at=started)
 
 

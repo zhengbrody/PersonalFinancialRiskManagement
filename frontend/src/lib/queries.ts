@@ -2906,11 +2906,18 @@ const historicalScenarioRowSchema = z.looseObject({
   portfolio_return: z.number().nullish(),
   market_return: z.number().nullish(),
   max_drawdown: z.number().nullish(),
+  // Null: a holding has no current price, so the share is unknown.
   coverage: z.number().nullish(),
+  missing: z.array(z.string()).optional(),
+  recovery_status: z
+    .enum(["recovered", "not_recovered", "did_not_fall", "unknown"])
+    .optional(),
   recovery_days: z.number().nullish(),
+  recovery_as_of: z.string().nullish(),
 });
 export const historicalScenariosSchema = z.looseObject({
   scenarios: z.array(historicalScenarioRowSchema),
+  notes: z.array(z.string()).optional(),
 });
 export type HistoricalScenarios = z.infer<typeof historicalScenariosSchema>;
 export type HistoricalScenarioRow = z.infer<typeof historicalScenarioRowSchema>;

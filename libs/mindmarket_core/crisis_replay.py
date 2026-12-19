@@ -17,27 +17,27 @@ import pandas as pd
 
 from . import factor_stress as fs
 
+_WEEK = pd.Timedelta(days=7)
+
 
 def observed_index(prices: pd.Series, index: pd.DatetimeIndex) -> Optional[pd.Series]:
     """A holding's price path over ``index``, rebased to 1.0 at the first day.
 
-    ``None`` unless the holding was trading within a week of the window's
-    start AND within a week of its end — a series that begins or stops
-    mid-episode is not a replay of the episode.
+    ``None`` unless the holding had a price on the first day (or in the week
+    before it), one within a week of the end, and no gap longer than a week: a
+    series that begins, stops or pauses mid-episode is not a replay of it. A
+    shorter gap is carried at the last price, never at a later one.
     """
     s = prices.dropna()
     if s.empty or len(index) < 2:
         return None
-    inside = s.loc[index[0] : index[-1]]
-    if inside.empty:
+    known = s.loc[index[0] - _WEEK : index[-1]]
+    if known.empty or known.index[0] > index[0]:
         return None
-    week = pd.Timedelta(days=7)
-    # Must start trading by the first week AND still be trading in the last
-    # one. A gap in the middle is carried at the last price; a series that
-    # stops early (a delisting) is not forward-filled to the end.
-    if inside.index[0] > index[0] + week or inside.index[-1] < index[-1] - week:
+    marks = known.index.append(pd.DatetimeIndex([index[-1]]))
+    if (marks[1:] - marks[:-1]).max() > _WEEK:
         return None
-    win = s.reindex(index).ffill().bfill()
+    win = known.reindex(known.index.union(index)).ffill().reindex(index)
     return win / float(win.iloc[0])
 
 
