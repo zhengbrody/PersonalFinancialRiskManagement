@@ -13,10 +13,12 @@ import type { TodayAction } from "@/lib/today-priority";
 
 export const WHAT_WE_CHECK = "We check prices, high risks, score drops and review dates.";
 
+type Unchecked = { missing: string[]; retry: () => void };
+
 export type StepStatus =
   | { state: "checking" }
-  | { state: "action"; action: TodayAction; urgent: boolean }
-  | { state: "failed"; missing: string[]; retry: () => void }
+  | { state: "action"; action: TodayAction; urgent: boolean; unchecked?: Unchecked }
+  | ({ state: "failed" } & Unchecked)
   | { state: "quiet" }
   | { state: "first_record" };
 
@@ -35,6 +37,22 @@ export function ActionRow({ action, urgent = false }: { action: TodayAction; urg
   );
 }
 
+function CouldNotCheck({ missing, retry }: Unchecked) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <p className="min-w-0 text-sm text-muted-foreground">We could not check {missing.join(", ")}.</p>
+      <Button
+        type="button"
+        variant="ghost"
+        className="-mr-3 min-h-11 shrink-0 px-3 text-primary"
+        onClick={retry}
+      >
+        Try again
+      </Button>
+    </div>
+  );
+}
+
 export function NextStep({ status }: { status: StepStatus }) {
   return (
     <section
@@ -43,25 +61,16 @@ export function NextStep({ status }: { status: StepStatus }) {
       // One action row plus the two border lines.
       className="flex min-h-[calc(3.75rem+2px)] flex-col justify-center border-y border-border"
     >
-      {status.state === "action" && <ActionRow action={status.action} urgent={status.urgent} />}
+      {status.state === "action" && (
+        <>
+          <ActionRow action={status.action} urgent={status.urgent} />
+          {status.unchecked && <CouldNotCheck {...status.unchecked} />}
+        </>
+      )}
       {status.state === "checking" && (
         <p className="text-[0.9375rem] text-muted-foreground">Checking for anything that changed…</p>
       )}
-      {status.state === "failed" && (
-        <div className="flex items-center justify-between gap-3">
-          <p className="min-w-0 text-sm text-muted-foreground">
-            We could not check {status.missing.join(", ")}.
-          </p>
-          <Button
-            type="button"
-            variant="ghost"
-            className="-mr-3 min-h-11 shrink-0 px-3 text-primary"
-            onClick={status.retry}
-          >
-            Try again
-          </Button>
-        </div>
-      )}
+      {status.state === "failed" && <CouldNotCheck missing={status.missing} retry={status.retry} />}
       {(status.state === "quiet" || status.state === "first_record") && (
         <div className="py-2">
           <p className="text-[0.9375rem] font-medium">

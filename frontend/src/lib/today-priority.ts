@@ -155,8 +155,8 @@ export function computePrimaryAction(i: TodayInputs): TodayAction | null {
       {
         kind: "first_stress_test",
         title: "Run your first stress test",
-        description: "See how you would have done in a real past crisis.",
-        href: "/analyze?view=stress",
+        description: "Try a change of your own and see what a fall in prices would cost.",
+        href: "/analyze?view=stress#test-a-change",
       },
     ],
     [

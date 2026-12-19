@@ -168,6 +168,19 @@ describe("Today: what to look at next", () => {
     expect(next()).toHaveTextContent("A high risk to look at");
     expect(next()).toHaveTextContent("AAA is 50.0% of your invested money.");
     expect(next()).not.toHaveTextContent("Minor.");
+    // A review may be due too, so the failed check is named next to the risk.
+    expect(next()).toHaveTextContent("We could not check your saved plans.");
+    fireEvent.click(within(next()).getByRole("button", { name: "Try again" }));
+    expect(q.plans.refetch).toHaveBeenCalledTimes(1);
+    expect(q.insights.refetch).not.toHaveBeenCalled();
+  });
+
+  it("does not name a failed check that could not have been more important", () => {
+    q.journey = failed();
+    q.insights = loaded({ portfolio_available: true, insights: [{ severity: "high", what_changed: "AAA." }] });
+    render(<Today />);
+    expect(next()).toHaveTextContent("A high risk to look at");
+    expect(next()).not.toHaveTextContent("We could not check");
   });
 
   it("a score drop is shown once, not repeated beside the score", () => {

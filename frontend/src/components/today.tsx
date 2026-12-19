@@ -148,24 +148,31 @@ function AccountToday({ portfolioId }: { portfolioId: string }) {
 
   const needed = [
     { label: "your Health Score", query: score, known: score.data !== undefined },
-    { label: "your saved plans", query: plans, known: savedPlans !== undefined },
-    { label: "portfolio alerts", query: insights, known: alerts !== undefined },
-    { label: "what changed", query: changes, known: changes.data !== undefined || !score.data },
+    { label: "your saved plans", query: plans, known: savedPlans !== undefined, urgent: true },
+    { label: "portfolio alerts", query: insights, known: alerts !== undefined, urgent: true },
+    { label: "what changed", query: changes, known: changes.data !== undefined || !score.data, urgent: true },
     { label: "your setup", query: journey, known: journey.data !== undefined },
     { label: "Risk Fit", query: riskFit, known: riskFit.data !== undefined },
   ].filter((n) => !n.known);
+  const checkAgain = (checks: typeof needed) => ({
+    missing: checks.map((n) => n.label),
+    retry: () => checks.forEach((n) => void n.query.refetch()),
+  });
+  // Another urgent item may be hiding behind a check that failed.
+  const unchecked = needed.filter((n) => n.urgent && n.query.isError);
 
   let status: StepStatus;
   if (primary && primary.kind !== "review_changes") {
-    status = { state: "action", action: primary, urgent: URGENT.has(primary.kind) };
+    status = {
+      state: "action",
+      action: primary,
+      urgent: URGENT.has(primary.kind),
+      unchecked: unchecked.length > 0 ? checkAgain(unchecked) : undefined,
+    };
   } else if (!primary && needed.some((n) => n.query.isLoading)) {
     status = { state: "checking" };
   } else if (!primary) {
-    status = {
-      state: "failed",
-      missing: needed.map((n) => n.label),
-      retry: () => needed.forEach((n) => void n.query.refetch()),
-    };
+    status = { state: "failed", ...checkAgain(needed) };
   } else if (!overview.data) {
     // Without the account value there is nothing to call unchanged.
     status = overview.isError
