@@ -155,7 +155,7 @@ test("an account with gaps shows what is known and names what is missing", async
   await page.goto(STRESS);
   const known = page.getByRole("status").filter({ hasText: "Known so far" });
   await expect(known).toContainText("ZZZ: We found no price.");
-  await expect(known).toContainText("AAA270115P00090000: We have no price for this option.");
+  await expect(known).toContainText("AAA $90 put, Jan 15, 2027: We have no price for this option.");
   await expect(known.getByRole("link", { name: "Fix this in Holdings" })).toHaveAttribute("href", "/portfolios");
   await expect(page.getByRole("button", { name: "Run", exact: true })).toBeDisabled();
   await expect(page.getByTestId("keep-current")).toHaveCount(0);
