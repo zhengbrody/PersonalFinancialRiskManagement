@@ -2,9 +2,9 @@
 
 /**
  * Options risk cockpit — the desk-style view of an option book on /risk.
- * Everything is deterministic backend math (POST /options/analyze + /scenarios);
- * the LLM is not involved. Renders nothing when the book has no options, so it's
- * safe to drop onto /risk unconditionally.
+ * Everything is backend math (POST /options/analyze + /options/explain); no
+ * model runs here. Renders nothing when the book has no options, so it's safe to
+ * drop onto a page unconditionally.
  *
  * Layout: exposure summary (net/gross Greeks · notional · collateral) → risk
  * flags → stress grid (underlying × IV reprice heatmap + top movers) → expiry
@@ -32,6 +32,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { TickerBadge } from "@/components/ui/ticker-badge";
 import { ReportExportButton } from "@/components/report-export-button";
+import { AskCopilotLink } from "@/components/risk-diagnosis";
 import {
   type OptionAnalytics,
   type OptionContract,
@@ -91,7 +92,7 @@ export function OptionsAnalysis({ contracts }: { contracts: OptionContract[] }) 
               confirm every leg before relying on max loss or strategy labels.
             </div>
           )}
-          <OptionDiagnosis explain={explain.data} loading={explain.isPending} />
+          <OptionDiagnosis explain={explain.data} loading={explain.isLoading} />
           <ExposureSummary exposure={analytics.data.exposure} asOf={analytics.data.as_of} />
           <RiskFlags exposure={analytics.data.exposure} />
           <StressGrid data={analytics.data.scenarios} loading={false} />
@@ -109,7 +110,7 @@ export function OptionsAnalysis({ contracts }: { contracts: OptionContract[] }) 
   );
 }
 
-// ── AI diagnosis (deterministic skeleton → optional LLM rephrase) ─────────────
+// ── the option risk in plain words (calculated by the server) ─────────────────
 
 const SEVERITY_TONE: Record<string, string> = {
   high: "border-red-500/40 bg-red-500/5",
@@ -130,13 +131,7 @@ function OptionDiagnosis({
   return (
     <Card className={SEVERITY_TONE[explain.severity] ?? ""}>
       <CardHeader className="pb-2">
-        <CardTitle className="flex items-center justify-between gap-2 text-sm">
-          <span>{explain.headline}</span>
-          <Chip
-            label={explain.ai_generated ? "AI" : "Auto"}
-            tone={explain.ai_generated ? undefined : "muted"}
-          />
-        </CardTitle>
+        <CardTitle className="text-sm">{explain.headline}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         {explain.summary_bullets.length > 0 && (
@@ -151,18 +146,20 @@ function OptionDiagnosis({
         )}
         {explain.suggested_actions.length > 0 && (
           <div className="space-y-1.5">
-            <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
-              Inspect before trading
-            </p>
+            <p className="text-xs text-muted-foreground">Things to check</p>
             {explain.suggested_actions.map((a, i) => (
               <div key={i} className="rounded-md border border-border bg-muted/30 px-3 py-1.5 text-xs">
-                <span className="font-medium">{a.title}</span>
-                <span className="text-muted-foreground"> — {a.next_step}</span>
+                <p className="font-medium">{a.title}</p>
+                <p className="text-muted-foreground">{a.next_step}</p>
               </div>
             ))}
           </div>
         )}
-        <p className="text-[11px] text-muted-foreground">{explain.caveats.join(" · ")}</p>
+        <AskCopilotLink
+          source="options_diagnosis"
+          question="What are the risks in my current option positions?"
+        />
+        <p className="text-[11px] text-muted-foreground">{explain.caveats.join(" ")}</p>
       </CardContent>
     </Card>
   );

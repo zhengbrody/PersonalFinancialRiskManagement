@@ -13,11 +13,14 @@ from uuid import UUID
 from ..core.config import get_settings
 from ..core.responses import APIError
 from ..schemas.saved_plans import SavedPlanDetail, SavedPlanItem, SavedPlanPage
-from . import comparison_save, funding_plans, put_plans
+from . import account_compare_save, comparison_save, funding_plans, put_plans
 from . import signed_plan_records as signing
 from .risk_plans import _client
 
 PAGE = 20
+# Stored in the same table but read through /account/plans, which has its own
+# shape. Recognised here so it is neither listed wrongly nor counted as altered.
+ACCOUNT_PLAN = "account_compare"
 _COLUMNS = "user_id,portfolio_id,plan_id,record,signature"
 
 
@@ -36,6 +39,7 @@ def _domain_keys() -> list[tuple[str, bytes]]:
         ("comparison", comparison_save.read_key()),
         ("cash_secured_put", put_plans.key("confirmation")),
         ("funding_scenarios", signing.key(funding_plans.DOMAIN, "confirmation")),
+        (ACCOUNT_PLAN, signing.key(account_compare_save.DOMAIN, "confirmation")),
     ]
 
 
@@ -62,6 +66,8 @@ def verified(row: dict, user_id: str, portfolio_id: str) -> SavedPlanDetail:
     kind = classify(row)
     plan_id = str(row.get("plan_id"))
     evidence = hashlib.sha256(str(row.get("record")).encode()).hexdigest()
+    if kind == ACCOUNT_PLAN:
+        raise APIError(409, "account_plan", "Open this plan from your saved account plans.")
     try:
         if kind == "comparison":
             comparison = comparison_save._verified_row(
@@ -169,8 +175,9 @@ def page(
     for row in rows[:PAGE]:
         try:
             items.append(verified(row, user_id, portfolio_id).item)
-        except APIError:
-            unverified += 1
+        except APIError as exc:
+            if exc.code != "account_plan":
+                unverified += 1
     next_cursor = None
     if len(rows) > PAGE:
         next_cursor = _cursor(user_id, portfolio_id, str(UUID(str(rows[PAGE - 1]["plan_id"]))))

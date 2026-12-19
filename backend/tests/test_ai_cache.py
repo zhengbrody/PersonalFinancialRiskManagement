@@ -57,20 +57,19 @@ def _auth(mint_token, **overrides):
 
 _EXPLAIN_BODY = {
     "source": "score",
+    "use_ai": True,
+    "portfolio_id": "book-1",
     "overall_score": 512,
-    "annual_volatility": 0.34,
-    "var_95_daily": -0.028,
+    "metrics": {"annual_volatility": 0.34, "max_drawdown": 0.45, "sharpe_ratio": -0.2},
+    "data_confidence": {
+        "label": "high",
+        "confidence": 0.95,
+        "overall_coverage": 1.0,
+        "critical_coverage": 1.0,
+    },
 }
 
-_EXPLAIN_JSON = json.dumps(
-    {
-        "headline": "Concentration is your main risk right now.",
-        "summary_bullets": ["NVDA dominates your VaR."],
-        "watch_items": [],
-        "suggested_actions": [],
-        "caveats": ["Educational only."],
-    }
-)
+_EXPLAIN_JSON = json.dumps({"order": ["weak_return", "downside"], "style": "learn"})
 
 
 def test_explain_second_identical_call_skips_llm(test_client, mint_token, monkeypatch):
@@ -92,6 +91,40 @@ def test_explain_second_identical_call_skips_llm(test_client, mint_token, monkey
     assert calls["n"] == 1
     assert second.json()["data"] == first.json()["data"]
     assert second.json()["data"]["ai_generated"] is True
+
+
+def test_explain_cache_is_private_to_user_book_version_and_input(
+    test_client, mint_token, monkeypatch
+):
+    from backend.app.services import llm_client, risk_explain
+
+    calls = {"n": 0}
+
+    def fake_callable(**_):
+        calls["n"] += 1
+        return _EXPLAIN_JSON
+
+    monkeypatch.setattr(llm_client, "get_llm_callable", lambda *a, **k: fake_callable)
+    monkeypatch.setattr("libs.billing.usage.record_event", lambda *a, **k: None)
+    monkeypatch.setattr("libs.billing.usage.check_spend_limit", lambda *a, **k: {})
+
+    def ask(sub="user-a", **over):
+        r = test_client.post(
+            "/api/v1/risk/explain",
+            json={**_EXPLAIN_BODY, **over},
+            headers=_auth(mint_token, sub=sub),
+        )
+        assert r.json()["data"]["ai_generated"] is True
+        return calls["n"]
+
+    assert ask() == 1 and ask() == 1  # a true repeat is served from the cache
+    assert ask(sub="user-b") == 2
+    assert ask(portfolio_id="book-2") == 3
+    assert ask(overall_score=513) == 4
+    monkeypatch.setattr(risk_explain, "EXPLAIN_VERSION", "next")
+    assert ask() == 5  # entries from older rules are unreachable
+    # Without a portfolio we cannot say whose numbers these are: never cached.
+    assert ask(portfolio_id=None) == 6 and ask(portfolio_id=None) == 7
 
 
 def test_explain_template_output_is_not_cached(test_client, mint_token, monkeypatch):

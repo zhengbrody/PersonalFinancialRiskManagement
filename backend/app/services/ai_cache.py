@@ -20,6 +20,8 @@ Design notes:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 import time
 from collections import OrderedDict
@@ -100,6 +102,17 @@ def bump_user_generation(user_id: str) -> None:
         return
     with _gen_lock:
         _user_gen[user_id] = _user_gen.get(user_id, 0) + 1
+
+
+def explain_key(
+    surface: str, *, user_id: str, portfolio_id: str | None, version: str, payload: dict
+) -> str | None:
+    """Cache key for one explanation: user, portfolio, rule version, input. None
+    (do not cache) when we cannot say whose numbers these are."""
+    if not user_id or not portfolio_id:
+        return None
+    parts = [surface, version, user_id, user_generation(user_id), portfolio_id, payload]
+    return hashlib.sha256(json.dumps(parts, default=str, sort_keys=True).encode()).hexdigest()
 
 
 def reset_all() -> None:

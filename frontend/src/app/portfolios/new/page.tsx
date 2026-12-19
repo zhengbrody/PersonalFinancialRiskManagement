@@ -95,7 +95,7 @@ function CreatePortfolio({ isFirst }: { isFirst: boolean }) {
         <p className="text-sm text-muted-foreground">
           {firstRun
             ? "Tell us what you own and you will see your Health Score: one number for how healthy your portfolio's risk looks, and what to look at first. You can change everything later, and nothing is ever traded."
-            : "Add your tickers and shares, or import a broker CSV — you'll get a Health Score the moment you save."}
+            : "Add your tickers and shares, or import a broker CSV. You'll get a Health Score the moment you save."}
         </p>
       </header>
 
@@ -110,7 +110,7 @@ function CreatePortfolio({ isFirst }: { isFirst: boolean }) {
           <HistoryNotSaved state={historySave} />
           {anonRows && (
             <p className="mb-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
-              Prefilled from your no-signup risk check — review and press Create to
+              Prefilled from your no-signup risk check. Review and press Create to
               save it (nothing is stored until you do).
             </p>
           )}

@@ -69,8 +69,8 @@ describe("RiskAlertsCard", () => {
     expect(screen.getByText("You're running 1.8× leverage")).toBeInTheDocument();
     // limited to 2 → the moderate vol alert is not shown as a row…
     expect(screen.queryByText("High volatility — 24%/yr")).not.toBeInTheDocument();
-    // …but the "see all" link appears since there are more.
-    expect(screen.getByText(/see all risks in copilot/i)).toBeInTheDocument();
+    // …but a link names how many are left.
+    expect(screen.getByText(/ask copilot about the other 1/i)).toBeInTheDocument();
     // each row deep-links the question into the Copilot.
     const link = screen.getAllByRole("link", { name: /ask copilot/i })[0];
     expect(link.getAttribute("href")).toContain("/copilot?q=");

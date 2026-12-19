@@ -54,6 +54,39 @@ def list_plans(
     return [dict(r) for r in rows]
 
 
+def provenance(
+    access_token: Optional[str], user_id: str, rows: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Add ``provenance`` to each row. Labels inside the plan are the caller's own
+    words, and so could be the record on file: its signature is not checked here,
+    so no value says that a plan is verified."""
+    if not rows:
+        return []
+    try:
+        found = (
+            _client(access_token)
+            .table("comparison_confirmations")
+            .select("plan_id")
+            .eq("user_id", user_id)
+            .in_("plan_id", [str(r["id"]) for r in rows])
+            .execute()
+            .data
+            or []
+        )
+    except Exception:  # noqa: BLE001 - a list of plans is still useful without it
+        return [{**r, "provenance": "unknown"} for r in rows]
+    on_file = {str(f["plan_id"]) for f in found}
+    return [
+        {
+            **r,
+            "provenance": (
+                "evidence_not_checked" if str(r["id"]) in on_file else "source_not_verified"
+            ),
+        }
+        for r in rows
+    ]
+
+
 def get_plan(access_token: Optional[str], user_id: str, plan_id: str) -> Optional[dict[str, Any]]:
     rows = (
         _client(access_token)

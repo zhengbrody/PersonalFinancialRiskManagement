@@ -10,7 +10,7 @@ import { useBillingMe } from "@/lib/queries";
 import { FloatingCopilot } from "@/components/floating-copilot";
 import { FeedbackWidget } from "@/components/feedback-widget";
 import { MarketStatusBar } from "@/components/market-status-bar";
-import { PortfolioContextBar } from "@/components/portfolio-context-bar";
+import { PortfolioSwitcher, UnsavedSwitchNotice } from "@/components/portfolio-context-bar";
 import { useDismiss } from "@/lib/use-dismiss";
 import { Logo } from "@/components/ui/logo";
 import { Badge } from "@/components/ui/badge";
@@ -101,21 +101,26 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
         Skip to workspace
       </a>
       <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-[1400px] items-center justify-between gap-3 px-4 lg:px-8">
+        <div className="mx-auto flex h-14 max-w-7xl items-center gap-1 px-4 lg:h-16 lg:gap-3 lg:px-8">
           <Link
             href="/"
-            className="flex items-center gap-2 text-sm font-semibold tracking-tight"
+            className="flex min-h-11 shrink-0 items-center gap-2 text-sm font-semibold tracking-tight"
           >
-            <Logo size={20} />
-            MindMarket
-            <Badge tone="neutral" uppercase>
-              Beta
-            </Badge>
+            <Logo size={24} />
+            <span className="sr-only lg:not-sr-only">MindMarket</span>
+            <span className="hidden xl:block">
+              <Badge tone="neutral" uppercase>
+                Beta
+              </Badge>
+            </span>
           </Link>
+          <div className="min-w-0 flex-1">
+            <PortfolioSwitcher />
+          </div>
           {/* Desktop nav */}
           <nav
             aria-label="Primary navigation"
-            className="hidden items-center gap-1 text-sm lg:flex"
+            className="hidden shrink-0 items-center gap-1 text-sm lg:flex"
           >
             {MAIN_LINKS.map((l) => (
               <Link
@@ -149,18 +154,18 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
           <MobileNav />
         </div>
         <MarketStatusBar />
-        <PortfolioContextBar />
+        <UnsavedSwitchNotice />
       </header>
       <main
         id="workspace-content"
         tabIndex={-1}
-        className="mx-auto min-w-0 max-w-[1400px] px-4 pb-24 pt-7 outline-none lg:px-8 lg:pt-10"
+        className="mx-auto min-w-0 max-w-7xl px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-4 outline-none lg:px-8 lg:pt-10"
       >
         {children}
       </main>
       <nav
         aria-label="Mobile primary navigation"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-card/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur-xl lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-background/95 px-2 pb-[max(0.375rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur-xl lg:hidden"
       >
         {WORKSPACE_LINKS.map((item) => (
           <Link
@@ -169,7 +174,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
             aria-current={
               isWorkspaceRoute(pathname, item.href) ? "page" : undefined
             }
-            className="flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-medium text-muted-foreground aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary"
+            className="flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium text-muted-foreground aria-[current=page]:text-primary"
           >
             <WorkspaceIcon name={item.icon} />
             {item.label}
@@ -264,14 +269,14 @@ function MobileNav() {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label="Menu"
-        className="flex h-11 w-11 items-center justify-center rounded-md border border-border text-foreground hover:bg-accent"
+        className="flex h-11 w-11 items-center justify-center rounded-full text-foreground hover:bg-accent"
       >
         <span aria-hidden className="text-lg leading-none">
           {open ? "✕" : "☰"}
         </span>
       </button>
       {open && (
-        <div className="absolute right-0 z-50 mt-2 max-h-[calc(100dvh-10rem-env(safe-area-inset-bottom))] w-60 overflow-y-auto overscroll-contain rounded-md border border-border bg-card p-2 shadow-lg [&_a]:min-h-11 [&_button]:min-h-11">
+        <div className="absolute right-0 z-50 mt-2 max-h-[calc(100dvh-9rem-env(safe-area-inset-bottom))] w-60 overflow-y-auto overscroll-contain rounded-md border border-border bg-card p-2 shadow-lg [&_a]:flex [&_a]:min-h-11 [&_a]:items-center [&_button]:min-h-11">
           {MAIN_LINKS.map((it) => (
             <MenuLink key={it.href} item={it} onNavigate={close} />
           ))}
@@ -326,7 +331,7 @@ function Section({
 }) {
   return (
     <div className="mb-1">
-      <div className="px-3 pb-0.5 pt-1 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+      <div className="px-3 pb-0.5 pt-2 text-xs font-medium text-muted-foreground">
         {label}
       </div>
       {items.map((it) => (
@@ -379,7 +384,7 @@ function AccountMenu() {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         title={displayName(user)}
-        className="flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground"
+        className="flex min-h-11 items-center gap-2 rounded-full px-3 text-sm hover:bg-accent hover:text-accent-foreground"
       >
         {isBillingEnabled() && plan && (
           <Badge tone="primary" uppercase>

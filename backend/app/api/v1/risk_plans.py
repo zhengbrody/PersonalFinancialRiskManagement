@@ -42,6 +42,17 @@ def _rls_violation(exc: Exception) -> bool:
     return "row-level security" in msg or "42501" in msg or "violates row-level" in msg
 
 
+def _refuse_synthetic(*blobs) -> None:
+    from ...services import plan_review
+
+    if any(plan_review.is_synthetic(b) for b in blobs):
+        raise APIError(
+            status=422,
+            code="synthetic_baseline",
+            message="These numbers come from made-up demo prices, so they can't be saved as a plan.",
+        )
+
+
 # ── risk plans ─────────────────────────────────────────────────────
 
 
@@ -65,6 +76,7 @@ def list_plans_endpoint(
             raise service_unavailable("Risk plans are not provisioned yet.") from None
         _log.warning("risk_plans.list_failed err=%s", type(exc).__name__)
         raise service_unavailable("Risk plans are temporarily unavailable.") from None
+    rows = risk_plans.provenance(user.access_token, user.id, rows)
     payload = RiskPlanList(plans=[RiskPlanOut(**r) for r in rows]).model_dump()
     return ok(payload, request=request, started_at=started)
 
@@ -82,6 +94,7 @@ def create_plan_endpoint(
     started = time.perf_counter()
     from ...services import risk_plans, user_journey
 
+    _refuse_synthetic(body.baseline, body.expected_impact, body.data_confidence)
     try:
         row = risk_plans.create_plan(user.access_token, user.id, body.model_dump())
     except Exception as exc:  # noqa: BLE001
@@ -120,6 +133,7 @@ def get_plan_endpoint(
         raise server_error("Could not load the plan.", reason=type(exc).__name__) from exc
     if not row:
         raise APIError(status=404, code="plan_not_found", message="Plan not found.")
+    row = risk_plans.provenance(user.access_token, user.id, [row])[0]
     return ok(RiskPlanOut(**row).model_dump(), request=request, started_at=started)
 
 
@@ -148,6 +162,7 @@ def patch_plan_endpoint(
         raise APIError(
             status=422, code="invalid_field", message="title/status/plan fields cannot be null."
         )
+    _refuse_synthetic(body.expected_impact, body.outcome)
     try:
         row = risk_plans.update_plan(user.access_token, user.id, plan_id, fields)
     except Exception as exc:  # noqa: BLE001
@@ -156,6 +171,7 @@ def patch_plan_endpoint(
         raise server_error("Could not update the plan.", reason=type(exc).__name__) from exc
     if not row:
         raise APIError(status=404, code="plan_not_found", message="Plan not found.")
+    row = risk_plans.provenance(user.access_token, user.id, [row])[0]
     return ok(RiskPlanOut(**row).model_dump(), request=request, started_at=started)
 
 
@@ -183,7 +199,7 @@ def delete_plan_endpoint(
 
 @router.post(
     "/risk/plans/{plan_id}/review",
-    summary="Compare a plan's baseline to current metrics (deterministic, no advice)",
+    summary="Show a plan's own numbers next to the current ones (no conclusion)",
     response_model=Envelope[RiskPlanReviewOut],
 )
 def review_plan_endpoint(
@@ -193,7 +209,7 @@ def review_plan_endpoint(
     user: AuthedUser = Depends(require_user),
 ):
     started = time.perf_counter()
-    from ...services import plan_review, risk_plans, user_journey
+    from ...services import plan_review, risk_plans
 
     try:
         plan = risk_plans.get_plan(user.access_token, user.id, plan_id)
@@ -204,16 +220,18 @@ def review_plan_endpoint(
     if not plan:
         raise APIError(status=404, code="plan_not_found", message="Plan not found.")
 
+    plan = risk_plans.provenance(user.access_token, user.id, [plan])[0]
     review = plan_review.build_review(
-        plan.get("baseline") or {}, body.current, plan.get("expected_impact") or {}
+        plan.get("baseline") or {},
+        body.current,
+        evidence_on_file=plan["provenance"] == "evidence_not_checked",
     )
     # Bookkeeping only — a review is valid even if the stamp write fails.
     try:
         risk_plans.mark_reviewed(user.access_token, user.id, plan_id)
     except Exception as exc:  # noqa: BLE001
         _log.warning("risk_plans.mark_reviewed_failed err=%s", type(exc).__name__)
-    # Journey: a completed review IS the "first plan reviewed" product event.
-    user_journey.stamp_milestone_failsoft(user.access_token, user.id, "first_plan_reviewed_at")
+    # No "first plan reviewed" milestone: nothing here could be compared.
     return ok(RiskPlanReviewOut(**review).model_dump(), request=request, started_at=started)
 
 

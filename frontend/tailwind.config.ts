@@ -43,6 +43,10 @@ const config: Config = {
         mono: ["var(--font-geist-mono)"],
         display: ["var(--font-display)", "Georgia", "serif"],
       },
+      fontSize: {
+        // The one large figure on an account page: 36px on a phone, 44px on a desktop.
+        money: ["clamp(2.25rem, 1.95rem + 1.3vw, 2.75rem)", { lineHeight: "1.15" }],
+      },
       borderRadius: {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",

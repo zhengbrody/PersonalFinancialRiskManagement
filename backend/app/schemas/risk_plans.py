@@ -1,7 +1,8 @@
 """Risk PLANS — a saved ANALYSIS the user can review later (PR2).
 
 A plan captures a hypothesis + a baseline snapshot + a proposed (simulated)
-change + its expected impact + the data confidence at save time. It is NEVER an
+change + its expected impact + the data confidence at save time. The figures are
+the browser's own, so a plan created here is never verified. It is NEVER an
 order: the app has no path that writes a plan back to holdings or executes a
 trade. The JSON blobs are opaque client-computed snapshots, but we bound their
 size and reject non-finite numbers at the trust boundary so a client can't park
@@ -17,6 +18,7 @@ from pydantic import BaseModel, Field, field_validator
 
 PlanStatus = Literal["draft", "active", "resolved", "archived"]
 PlanSource = Literal["score", "risk", "scenario", "research", "copilot"]
+PlanProvenance = Literal["source_not_verified", "evidence_not_checked", "unknown"]
 
 # Per-blob byte cap (bounds arrays/objects too) — a plan is a compact snapshot,
 # not a data lake. Reject NaN/Inf via json.dumps(allow_nan=False).
@@ -100,6 +102,11 @@ class RiskPlanOut(BaseModel):
     outcome: Optional[dict[str, Any]] = None
     created_at: Optional[str] = None
     updated_at: Optional[str] = None
+    # Set by the server on every read, never from anything stored in the plan,
+    # and never a claim that the numbers are right. ``evidence_not_checked``: a
+    # separate record exists, and only opening it checks its signature.
+    # ``unknown``: that could not be looked up.
+    provenance: PlanProvenance = "source_not_verified"
 
 
 class RiskPlanList(BaseModel):
@@ -126,15 +133,19 @@ class RiskPlanMetricDelta(BaseModel):
     baseline: Optional[float] = None
     current: Optional[float] = None
     delta: Optional[float] = None
-    improved: Optional[bool] = None  # by the metric's intrinsic better-direction
+    improved: Optional[bool] = None
 
 
 class RiskPlanReviewOut(BaseModel):
-    """A deterministic, advice-free comparison of the plan's baseline vs the
-    current metrics: which moved which way, and an overall verdict."""
+    """The plan's numbers next to the ones sent now. Both come from the browser,
+    so the server draws no conclusion: ``verdict`` is always ``inconclusive``
+    and ``delta`` / ``improved`` are always null."""
 
     verdict: Literal["improved", "worsened", "inconclusive"]
     confidence: Literal["high", "medium", "low"]
+    reason_code: Literal["source_not_verified", "method_changed", "reviewed_separately"]
+    reason: str
+    next_step: str
     metrics: list[RiskPlanMetricDelta] = Field(default_factory=list)
     missing_data: list[str] = Field(default_factory=list)
     disclaimer: str = "Educational comparison of your own saved numbers — not financial advice."

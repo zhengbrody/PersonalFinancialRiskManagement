@@ -68,7 +68,7 @@ def analyze_options_endpoint(
 
 @router.post(
     "/explain",
-    summary="Plain-language explanation of the option book's risk (deterministic skeleton → LLM)",
+    summary="Plain-language explanation of the option book's risk",
     response_model=Envelope[OptionExplainOutput],
 )
 def option_explain_endpoint(
@@ -76,19 +76,25 @@ def option_explain_endpoint(
     request: Request,
     user: AuthedUser = Depends(require_user),
 ):
-    """Explain the option exposure: a deterministic skeleton (severity, primary
-    driver, educational inspection actions) the LLM may only rephrase — it never
-    invents numbers or changes severity/actions. FREE (no credit gate); cost is
-    logged. Cached by input hash so identical exposure skips the LLM."""
-    import json
+    """Deterministic unless the request sets ``use_ai``, which only an explicit
+    user action may do. The model then picks an order and a phrasing by id and
+    never writes text. Free to the user; any model cost is still recorded."""
+    started = time.perf_counter()
+    if not body.use_ai:
+        return ok(options_explain.explain(body).model_dump(), request=request, started_at=started)
 
-    from ...services.ai_cache import explain_cache
-    from ...services.ai_telemetry import input_hash, record_explanation, within_spend_limit
+    from ...services.ai_cache import explain_cache, explain_key
+    from ...services.ai_telemetry import record_explanation, within_spend_limit
     from ...services.llm_client import get_llm_callable, served_by
 
-    started = time.perf_counter()
-    cache_key = "opt:" + input_hash(json.dumps(body.model_dump(), default=str, sort_keys=True))
-    cached = explain_cache.get(cache_key)
+    cache_key = explain_key(
+        "options",
+        user_id=user.id,
+        portfolio_id=body.portfolio_id,
+        version=options_explain.EXPLAIN_VERSION,
+        payload=body.model_dump(),
+    )
+    cached = explain_cache.get(cache_key) if cache_key else None
     if cached is not None:
         return ok(cached, request=request, started_at=started)
 
@@ -96,6 +102,6 @@ def option_explain_endpoint(
     out = options_explain.explain(body, llm_callable=llm)
     if served_by(llm) is not None:
         record_explanation(user.id, "options_explain", llm=llm, request=body, response=out)
-    if out.ai_generated:
+    if out.ai_generated and cache_key:
         explain_cache.put(cache_key, out.model_dump())
     return ok(out.model_dump(), request=request, started_at=started)
