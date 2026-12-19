@@ -82,7 +82,7 @@ def _recover(path, *, holes=()):
     prices = pd.DataFrame({"AAA": [float(v) for v in path]}, index=days)
     prices.iloc[list(holes)] = np.nan
     levels = hs._levels(prices, {"AAA": 1.0})
-    return hs._recovery(levels, days, days[2].strftime("%Y-%m-%d"))
+    return hs._recovery(levels, days[2].strftime("%Y-%m-%d"))
 
 
 @pytest.mark.parametrize(
@@ -112,6 +112,22 @@ def test_recovery_edge_cases():
     # Day 3 has no price: the first day known to be back is day 4.
     hole = _recover([100, 80, 85, 100, 100], holes=[3])
     assert (hole["recovery_status"], hole["recovery_days"]) == ("recovered", 4)
+
+
+@pytest.mark.parametrize("later", [[90], [100]])
+def test_a_long_silence_hides_whether_it_recovered(later):
+    """Six sessions without a price after the low. One day more or less is fine."""
+    silent = _recover([100, 80, 85, *[1] * 6, *later], holes=range(3, 9))
+    assert (silent["recovery_status"], silent["recovery_days"]) == ("unknown", None)
+    assert "6 trading days after 2020-03-04" in silent["recovery_note"]
+    short = _recover([100, 80, 85, *[1] * 5, *later], holes=range(3, 8))
+    assert short["recovery_status"] == ("recovered" if later == [100] else "not_recovered")
+    assert short["recovery_note"] is None
+
+
+def test_silence_after_the_recovery_changes_nothing():
+    got = _recover([100, 80, 100, *[1] * 8, 90], holes=range(3, 11))
+    assert (got["recovery_status"], got["recovery_days"]) == ("recovered", 2)
 
 
 def _run(monkeypatch, holdings, frame, basis=None):

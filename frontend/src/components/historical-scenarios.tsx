@@ -112,6 +112,9 @@ function Episode({ s }: { s: HistoricalScenarioRow }) {
           </>
         )}
       </dl>
+      {s.recovery_note && (
+        <p className="mt-2 text-xs text-muted-foreground">{s.recovery_note}</p>
+      )}
     </div>
   );
 }

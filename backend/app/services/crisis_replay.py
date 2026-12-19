@@ -25,6 +25,7 @@ import pandas as pd
 
 from libs.mindmarket_core import crisis_replay as cr
 from libs.mindmarket_core import factor_stress as fs
+from libs.mindmarket_core.market_calendar import spans
 
 from . import factor_stress as stress
 
@@ -122,7 +123,7 @@ def run_crisis_replay(
     episodes: list[dict[str, Any]] = []
     for eid, label, start, end in stress.EPISODES:
         bench = prices[BENCHMARK].loc[start:end].dropna()
-        if len(bench) < 2 or bench.index[0] > pd.Timestamp(start) + pd.Timedelta(days=7):
+        if len(bench) < 2 or not spans(bench.index, start, end):
             continue
         idx = bench.index
         f_win = daily_factors.reindex(idx)

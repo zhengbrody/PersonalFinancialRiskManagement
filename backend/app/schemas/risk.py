@@ -783,10 +783,12 @@ class HistoricalScenarioRow(BaseModel):
     # has no current price: the total is unknown.
     coverage: Optional[float] = None
     missing: list[str] = Field(default_factory=list)  # holdings left out of this episode
-    # ``unknown``: the price history cannot answer, and every figure is null.
+    # ``unknown``: the price history cannot answer; ``recovery_note`` says why
+    # when the rest of the episode could be replayed.
     recovery_status: Literal["recovered", "not_recovered", "did_not_fall", "unknown"] = "unknown"
     recovery_days: Optional[int] = None  # trading days from the start; only when recovered
     recovery_as_of: Optional[str] = None  # the day it recovered, or the last day checked
+    recovery_note: Optional[str] = None
 
 
 class HistoricalScenariosOut(BaseModel):
