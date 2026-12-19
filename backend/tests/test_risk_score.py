@@ -6,6 +6,8 @@ body. It must surface ``unprocessable`` errors when holdings are bad."""
 
 from __future__ import annotations
 
+import pytest
+
 
 def _basic_body():
     return {
@@ -67,6 +69,18 @@ def test_score_with_inline_returns_drops_synthetic_warning(test_client):
     notes = resp.json()["data"]["metrics"]["data_quality_notes"]
     assert not any("synthesised" in n for n in notes)
     assert resp.json()["data"]["analysis_mode"] == "provided_returns"
+
+
+@pytest.mark.parametrize("claim", [{}, {"returns": {}}, {"returns": None}])
+def test_signing_in_never_relabels_a_made_up_score(test_client, mint_token, claim):
+    headers = {"Authorization": f"Bearer {mint_token()}"}
+    body = {**_basic_body(), **claim}
+    data = test_client.post("/api/v1/risk/score", json=body, headers=headers).json()["data"]
+    assert data["analysis_mode"] == "synthetic_demo"
+    # Naming a mode in the request is ignored.
+    body["analysis_mode"] = "live_market"
+    data = test_client.post("/api/v1/risk/score", json=body, headers=headers).json()["data"]
+    assert data["analysis_mode"] == "synthetic_demo"
 
 
 def test_score_surfaces_data_quality_confidence_and_drivers(test_client):
