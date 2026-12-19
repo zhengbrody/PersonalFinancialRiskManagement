@@ -934,6 +934,16 @@ def test_concentration_sector_rollup(
     assert conc["top_sector_weight"] == pytest.approx(max(sectors.values()))
 
 
+def test_unknown_sectors_are_never_called_a_shared_sector():
+    from backend.app.api.v1.risk import _concentration_from_values as concentration
+
+    nothing_known = concentration({"AAA": 10_000, "BBB": 6_000, "CCC": 4_000})
+    assert [(s.sector, s.weight) for s in nothing_known.sectors] == [("Unclassified", 1.0)]
+    assert nothing_known.top_sector is None and nothing_known.top_sector_weight is None
+    some_known = concentration({"AAA": 6_000, "BBB": 4_000}, {"BBB": {"sector": "Energy"}})
+    assert (some_known.top_sector, some_known.top_sector_weight) == ("Energy", 0.4)
+
+
 def test_option_overlay_folds_into_engine_weights_and_notes(
     test_client,
     mint_token,

@@ -1812,8 +1812,9 @@ def _concentration_from_values(
     hhi = sum(w * w for w in weights_desc)
 
     sector_rows: list[SectorWeightOut] = []
+    top_sector: SectorWeightOut | None = None
     try:
-        from portfolio_config import infer_sector
+        from portfolio_config import UNCLASSIFIED_SECTOR, infer_sector
 
         by_sector: dict[str, float] = {}
         for tk, value in mv.items():
@@ -1823,6 +1824,8 @@ def _concentration_from_values(
             SectorWeightOut(sector=s, weight=w)
             for s, w in sorted(by_sector.items(), key=lambda kv: kv[1], reverse=True)
         ]
+        # Holdings whose sector we don't know have nothing in common we can name.
+        top_sector = next((r for r in sector_rows if r.sector != UNCLASSIFIED_SECTOR), None)
     except Exception:  # noqa: BLE001
         sector_rows = []
 
@@ -1834,8 +1837,8 @@ def _concentration_from_values(
         hhi=hhi,
         effective_holdings=(1.0 / hhi) if hhi > 0 else None,
         sectors=sector_rows,
-        top_sector=sector_rows[0].sector if sector_rows else None,
-        top_sector_weight=sector_rows[0].weight if sector_rows else None,
+        top_sector=top_sector.sector if top_sector else None,
+        top_sector_weight=top_sector.weight if top_sector else None,
     )
 
 

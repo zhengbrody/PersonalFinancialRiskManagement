@@ -216,6 +216,8 @@ SECTOR_MAP: Dict[str, str] = {
     "BNB-USD": "Crypto",
 }
 
+UNCLASSIFIED_SECTOR = "Unclassified"
+
 ASSET_TYPE_SECTOR_DEFAULTS: Dict[str, str] = {
     "crypto": "Crypto",
     "etf": "ETF",
@@ -260,7 +262,7 @@ def infer_sector(ticker: str, holding: Optional[Dict[str, Any]] = None) -> str:
         return SECTOR_MAP[tk]
 
     asset_type = h.get("asset_type") or _infer_asset_type(tk)
-    return ASSET_TYPE_SECTOR_DEFAULTS.get(str(asset_type), "Unclassified")
+    return ASSET_TYPE_SECTOR_DEFAULTS.get(str(asset_type), UNCLASSIFIED_SECTOR)
 
 
 def build_sector_map(
@@ -390,7 +392,7 @@ def validate_portfolio_config() -> List[str]:
         if shares is None or shares <= 0:
             issues.append(f"{tk}: shares must be > 0 (got {shares!r})")
 
-        if infer_sector(tk, h) == "Unclassified":
+        if infer_sector(tk, h) == UNCLASSIFIED_SECTOR:
             issues.append(
                 f"{tk}: sector metadata missing — grouped as 'Unclassified'. "
                 f"Add sector in the holding or SECTOR_MAP for sharper concentration checks."
