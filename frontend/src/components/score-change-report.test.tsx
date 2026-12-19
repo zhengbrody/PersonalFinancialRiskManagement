@@ -227,6 +227,32 @@ describe("ScoreChangeReport", () => {
     expect(screen.queryByText("+60")).not.toBeInTheDocument();
   });
 
+  it("a different risk level is not called a methodology change", () => {
+    mockUse.mockReturnValue({
+      isLoading: false,
+      data: {
+        window: "previous",
+        available: true,
+        current_score: 500,
+        previous_score: 560,
+        score_delta: null,
+        component_deltas: [],
+        input_changes: [],
+        top_drivers: [],
+        data_quality_changes: [],
+        holdings_changes: { added: [], removed: [], reweighted: [] },
+        comparable: false,
+        previous_score_version: "mindmarket-score-v1.0.0",
+        current_score_version: "mindmarket-score-v1.0.0",
+        summary: "Your risk level changed from 2 to 3, so the two scores are not directly comparable.",
+      },
+    });
+    render(<ScoreChangeReport score={score()} />);
+    expect(screen.getByText("These two scores cannot be compared.")).toBeInTheDocument();
+    expect(screen.getByText(/risk level changed from 2 to 3/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/methodology|mindmarket-score/i);
+  });
+
   it("a legacy (pre-versioning) prior snapshot does NOT falsely claim the methodology changed", () => {
     mockUse.mockReturnValue({
       isLoading: false,

@@ -188,6 +188,7 @@ def seed(keys: dict) -> None:
             "annual_volatility": 0.106 - 0.0005 * wave,
             "sharpe_ratio": 0.8,
             "max_drawdown": 0.07,
+            "risk_preference": 3,
             "dimensions": {
                 "risk_match": 7.0 + 0.05 * wave,
                 "risk_adjusted_return": 7.2,
