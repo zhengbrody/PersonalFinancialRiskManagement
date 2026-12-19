@@ -1,0 +1,122 @@
+"""NYSE sessions in exchange time, and returns that never span a missed one.
+
+Regular sessions only. An early close is treated as 16:00, which at worst waits
+a few hours before calling that day's close final.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time
+from functools import lru_cache
+from zoneinfo import ZoneInfo
+
+import numpy as np
+import pandas as pd
+from pandas.tseries.holiday import (
+    AbstractHolidayCalendar,
+    GoodFriday,
+    Holiday,
+    USLaborDay,
+    USMartinLutherKingJr,
+    USMemorialDay,
+    USPresidentsDay,
+    USThanksgivingDay,
+    nearest_workday,
+    sunday_to_monday,
+)
+
+EXCHANGE_TZ = ZoneInfo("America/New_York")
+CLOSE = time(16, 0)
+
+# Full-day closures no rule predicts (mourning days, 9/11, hurricane Sandy).
+_UNSCHEDULED = [
+    "2001-09-11",
+    "2001-09-12",
+    "2001-09-13",
+    "2001-09-14",
+    "2004-06-11",
+    "2007-01-02",
+    "2012-10-29",
+    "2012-10-30",
+    "2018-12-05",
+    "2025-01-09",
+]
+
+
+class _Nyse(AbstractHolidayCalendar):
+    rules = [
+        # A Saturday New Year's Day is not observed on the Friday before.
+        Holiday("New Year", month=1, day=1, observance=sunday_to_monday),
+        USMartinLutherKingJr,
+        USPresidentsDay,
+        GoodFriday,
+        USMemorialDay,
+        Holiday("Juneteenth", month=6, day=19, start_date="2022-01-01", observance=nearest_workday),
+        Holiday("Independence Day", month=7, day=4, observance=nearest_workday),
+        USLaborDay,
+        USThanksgivingDay,
+        Holiday("Christmas", month=12, day=25, observance=nearest_workday),
+    ]
+
+
+@lru_cache(maxsize=1)
+def _holidays() -> np.ndarray:
+    days = _Nyse().holidays("1998-01-01", "2060-12-31")
+    return np.array(sorted({*days, *pd.to_datetime(_UNSCHEDULED)}), dtype="datetime64[D]")
+
+
+def is_session(day: date) -> bool:
+    return bool(np.is_busday(np.datetime64(day, "D"), holidays=_holidays()))
+
+
+def previous_session(day: date) -> date:
+    """The last session strictly before ``day``."""
+    return np.busday_offset(
+        np.datetime64(day, "D"), -1, roll="forward", holidays=_holidays()
+    ).astype(date)
+
+
+def exchange_time(moment: datetime) -> datetime:
+    """``moment`` on the exchange's clock. It must carry a time zone."""
+    if moment.tzinfo is None:
+        raise ValueError("a time without a zone cannot be placed in a session")
+    return moment.astimezone(EXCHANGE_TZ)
+
+
+def close_is_final(day: date, now: datetime) -> bool:
+    """Whether a daily bar dated ``day`` can no longer change."""
+    local = exchange_time(now)
+    return day < local.date() or (day == local.date() and local.time() >= CLOSE)
+
+
+def last_completed_session(now: datetime) -> date:
+    today = exchange_time(now).date()
+    if is_session(today) and close_is_final(today, now):
+        return today
+    return previous_session(today)
+
+
+def daily_returns(prices: pd.DataFrame | pd.Series) -> pd.DataFrame | pd.Series:
+    """Simple one-session returns. Prices are never filled, so the move across
+    a halt, a missing day or the time before a listing is unknown, not one
+    large (or zero) day.
+
+    A book mixing stocks with something that trades at weekends is measured on
+    sessions only, so every column covers the same span."""
+    frame = prices[~prices.index.duplicated(keep="last")].sort_index()
+    if len(frame) == 0:
+        return frame
+    days = (
+        pd.DatetimeIndex(frame.index).tz_localize(None).normalize().values.astype("datetime64[D]")
+    )
+    on_session = np.is_busday(days, holidays=_holidays())
+    off = frame[~on_session]
+    if len(off) and bool(np.asarray(off.isna()).any()):
+        frame, days = frame[on_session], days[on_session]
+    returns = frame.pct_change(fill_method=None)
+    if len(days) > 1:
+        missed = np.busday_count(days[:-1] + np.timedelta64(1, "D"), days[1:], holidays=_holidays())
+        returns.iloc[1:] = returns.iloc[1:].where(
+            pd.Series(missed <= 0, index=returns.index[1:]), axis=0
+        )
+    return returns

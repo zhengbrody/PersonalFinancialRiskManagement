@@ -1,0 +1,314 @@
+"""GET /api/v1/account/overview and /value_history, through the real route.
+
+Only the Supabase row and the two market-data sources are replaced. The three
+books are the worked examples of the account brief; every figure is hand
+arithmetic."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import pytest
+
+from backend.app.api.v1 import risk
+from backend.app.services import market_data, options_analytics, snapshots
+
+BOOK_ID = "11111111-1111-1111-1111-111111111111"
+OTHER_ID = "22222222-2222-2222-2222-222222222222"
+NOW = datetime(2026, 12, 16, 17, 0, tzinfo=timezone.utc)
+MON, TUE = "2026-12-14", "2026-12-15"
+
+
+class Clock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOW if tz is None else NOW.astimezone(tz)
+
+
+@pytest.fixture
+def book(monkeypatch):
+    """Set the active portfolio and its closes; returns the mutable state."""
+    import libs.auth.active_portfolio as ap
+    from backend.app.api.v1 import account_overview
+
+    state = {"holdings": {}, "closes": {}, "cash": 0.0, "loan": 0.0, "price_calls": []}
+
+    def context(access_token=None):
+        return ap.ActivePortfolioContext(
+            BOOK_ID, state["holdings"], state["cash"], state["loan"], 0.0
+        )
+
+    def latest(tickers, **_):
+        state["price_calls"].append(list(tickers))
+        return [
+            market_data.LatestPrice(
+                ticker=t, price=c[-1][1], as_of=c[-1][0], closes=tuple(c), close_source="massive"
+            )
+            for t, c in state["closes"].items()
+            if t in tickers
+        ]
+
+    monkeypatch.setattr(ap, "get_active_portfolio_context", context)
+    monkeypatch.setattr(market_data, "get_latest_prices", latest)
+    monkeypatch.setattr(risk, "datetime", Clock)
+    monkeypatch.setattr(account_overview, "datetime", Clock)
+    return state
+
+
+def get(test_client, mint_token, path="overview", book_id=BOOK_ID, **params):
+    return test_client.get(
+        f"/api/v1/account/{path}",
+        params={"expected_portfolio_id": book_id, **params},
+        headers={"Authorization": f"Bearer {mint_token(sub='user-1')}"},
+    )
+
+
+def closes(monday, tuesday):
+    return [(MON, monday), (TUE, tuesday)]
+
+
+def worked_example(state, loan=0.0):
+    state.update(
+        holdings={"AAA": {"shares": 100}, "BBB": {"shares": 60}, "CCC": {"shares": 40}},
+        closes={"AAA": closes(99, 100), "BBB": closes(100, 100), "CCC": closes(101, 100)},
+        cash=5000.0,
+        loan=loan,
+    )
+
+
+def test_book_one(test_client, mint_token, book):
+    worked_example(book)
+    response = get(test_client, mint_token)
+    assert response.status_code == 200, response.json()
+    data = response.json()["data"]
+
+    valuation = data["valuation"]
+    assert (valuation["status"], valuation["net_equity"]) == ("complete", 25000)
+    assert (valuation["gross_assets"], valuation["cash"], valuation["margin_loan"]) == (
+        25000,
+        5000,
+        0,
+    )
+    assert (valuation["as_of"], valuation["price_basis"]) == (TUE, "close")
+    # +100 on AAA, nothing on BBB, -40 on CCC, over 9,900 + 6,000 + 4,040.
+    change = data["price_change"]
+    assert (change["amount_usd"], change["from_date"], change["to_date"]) == (60, MON, TUE)
+    assert change["pct"] == pytest.approx(60 / 19940)
+    assert (change["covered_count"], change["total_count"], change["excluded"]) == (3, 3, [])
+
+    scenario = data["scenario"]
+    assert (scenario["shock_pct"], scenario["pnl_usd"]) == (-0.10, -2000)
+    assert scenario["pct_of_net_equity"] == pytest.approx(-0.08)
+    assert (scenario["net_equity_after"], scenario["covers_whole_account"]) == (23000, True)
+    assert scenario["contributions"] == [
+        {"ticker": "AAA", "pnl_usd": -1000},
+        {"ticker": "BBB", "pnl_usd": -600},
+        {"ticker": "CCC", "pnl_usd": -400},
+    ]
+    assert [(p["ticker"], p["weight"], p["scenario_pnl_usd"]) for p in data["positions"]] == [
+        ("AAA", 0.40, -1000),
+        ("BBB", 0.24, -600),
+        ("CCC", 0.16, -400),
+    ]
+    assert len(book["price_calls"]) == 1
+
+
+def test_book_one_up_and_book_two_with_a_loan(test_client, mint_token, book):
+    worked_example(book)
+    up = get(test_client, mint_token, shock_pct=0.10).json()["data"]["scenario"]
+    assert (up["pnl_usd"], up["net_equity_after"]) == (2000, 27000)
+
+    worked_example(book, loan=3000.0)
+    data = get(test_client, mint_token).json()["data"]
+    assert (data["valuation"]["net_equity"], data["valuation"]["gross_assets"]) == (22000, 25000)
+    assert data["scenario"]["pnl_usd"] == -2000
+    assert (data["scenario"]["debt_usd"], data["scenario"]["cash_usd"]) == (0, 0)
+
+
+OPTION = {
+    "asset_type": "option",
+    "shares": 1,
+    "option_side": "long",
+    "option_type": "call",
+    "underlying": "AAA",
+    "strike": 150,
+    "expiry": "2027-06-18",
+}
+
+
+def test_book_three_shows_known_parts_and_names_the_gaps(
+    test_client, mint_token, book, monkeypatch
+):
+    worked_example(book)
+    book["holdings"].update({"AAA270618C00150000": OPTION, "ZZZ": {"shares": 5}})
+
+    def dark(specs, **_):
+        raise RuntimeError("no chain")
+
+    monkeypatch.setattr(options_analytics, "analyze_contracts", dark)
+    response = get(test_client, mint_token)
+    assert response.status_code == 200
+    data = response.json()["data"]
+    valuation = data["valuation"]
+    assert valuation["status"] == "partial"
+    assert (valuation["known_value"], valuation["valued_count"], valuation["holdings_count"]) == (
+        25000,
+        3,
+        5,
+    )
+    for name in ("net_equity", "gross_assets", "option_value"):
+        assert valuation[name] is None
+    assert {g["ticker"]: g["reason"] for g in valuation["gaps"]} == {
+        "AAA270618C00150000": "option_unpriced",
+        "ZZZ": "no_price",
+    }
+    assert all(g["fix"] for g in valuation["gaps"])
+    scenario = data["scenario"]
+    assert (scenario["pnl_usd"], scenario["covers_whole_account"]) == (-2000, False)
+    assert scenario["pct_of_net_equity"] is None and scenario["net_equity_after"] is None
+    assert set(scenario["excluded"]) == {"AAA270618C00150000", "ZZZ"}
+    assert all(p["weight"] is None for p in data["positions"])
+    assert data["price_change"]["covered_count"] == 3
+
+
+def test_a_modelled_option_price_is_not_what_it_is_worth(
+    test_client, mint_token, book, monkeypatch
+):
+    worked_example(book)
+    book["holdings"]["AAA270618C00150000"] = OPTION
+    row = {"market_value": 300.0, "source": "theoretical_fallback"}
+    monkeypatch.setattr(
+        options_analytics, "analyze_contracts", lambda specs, **_: {"results": [row]}
+    )
+    valuation = get(test_client, mint_token).json()["data"]["valuation"]
+    assert (valuation["net_equity"], valuation["option_value"]) == (None, None)
+
+    row["source"] = "stale_eod"
+    valuation = get(test_client, mint_token).json()["data"]["valuation"]
+    assert (valuation["net_equity"], valuation["option_value"]) == (25300, 300)
+
+
+def test_a_loan_larger_than_the_assets_has_no_ratios(test_client, mint_token, book):
+    worked_example(book, loan=26000.0)
+    data = get(test_client, mint_token).json()["data"]
+    assert data["valuation"]["net_equity"] == -1000
+    assert data["scenario"]["pnl_usd"] == -2000
+    assert data["scenario"]["pct_of_net_equity"] is None
+
+
+def test_unreachable_prices_are_an_answer_not_a_failure(test_client, mint_token, book, monkeypatch):
+    worked_example(book)
+
+    def down(*_, **__):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(market_data, "get_latest_prices", down)
+    response = get(test_client, mint_token)
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert (data["valuation"]["status"], data["valuation"]["net_equity"]) == ("unavailable", None)
+    assert data["scenario"] is None
+    assert data["price_change"]["unavailable_reason"] == "incomplete"
+
+
+def test_cents_lost_to_rounding_are_shown_so_the_parts_add_up(test_client, mint_token, book):
+    book.update(
+        holdings={t: {"shares": 1} for t in ("AAA", "BBB", "CCC")},
+        closes={t: closes(0.14, 0.14) for t in ("AAA", "BBB", "CCC")},
+    )
+    scenario = get(test_client, mint_token).json()["data"]["scenario"]
+    # Three losses of 1.4 cents: 4 cents in all, 1 cent each.
+    assert scenario["pnl_usd"] == -0.04
+    parts = sum(c["pnl_usd"] for c in scenario["contributions"]) + scenario["other_usd"]
+    assert round(parts, 2) == -0.04
+    assert scenario["other_usd"] == -0.01
+
+
+@pytest.mark.parametrize("path", ["overview", "value_history"])
+def test_another_portfolio_is_refused_and_a_token_is_required(test_client, mint_token, book, path):
+    worked_example(book)
+    response = get(test_client, mint_token, path=path, book_id=OTHER_ID)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "portfolio_changed"
+    anonymous = test_client.get(
+        f"/api/v1/account/{path}", params={"expected_portfolio_id": BOOK_ID}
+    )
+    assert anonymous.status_code == 401
+
+
+@pytest.mark.parametrize("shock", ["nan", "-1", "5"])
+def test_an_impossible_move_is_refused(test_client, mint_token, book, shock):
+    worked_example(book)
+    assert get(test_client, mint_token, shock_pct=shock).status_code == 422
+
+
+# ── recorded values ──────────────────────────────────────────────────
+
+
+class Table:
+    def __init__(self, rows):
+        self.rows, self.filters = rows, {}
+
+    def table(self, _name):
+        return self
+
+    def select(self, _columns):
+        return self
+
+    def eq(self, column, value):
+        self.filters[column] = value
+        return self
+
+    def order(self, _column, desc=False):
+        assert desc
+        return self
+
+    def limit(self, n):
+        return self
+
+    def execute(self):
+        assert self.filters == {"portfolio_id": BOOK_ID}
+        return type("Response", (), {"data": list(self.rows)})()
+
+
+def recorded(at, net_equity, contributed, quality=None):
+    return {
+        "created_at": f"{at}T15:00:00+00:00",
+        "net_equity": net_equity,
+        "contributed_capital": contributed,
+        "data_quality": quality,
+    }
+
+
+def test_recorded_values_leave_out_incomplete_days_and_report_deposits(
+    test_client, mint_token, book, monkeypatch
+):
+    worked_example(book)
+    newest_first = [
+        recorded("2026-12-15", 26500.0, 21000.0, {"account_valued": True}),
+        recorded("2026-12-14", 24000.0, 20000.0, {"account_valued": False}),
+        recorded("2026-12-11", None, 20000.0, {"account_valued": True}),
+        recorded("2026-12-10", 25000.0, 20000.0, {"dropped_tickers": []}),  # before the flag
+        recorded("2026-12-09", 9000.0, 20000.0, {"dropped_tickers": ["ZZZ"]}),
+        recorded("2026-12-08", 24500.0, 0.0, None),
+    ]
+    monkeypatch.setattr(snapshots, "_client", lambda token: Table(newest_first))
+    data = get(test_client, mint_token, path="value_history").json()["data"]
+    assert [(p["at"][:10], p["net_equity"], p["net_flow_usd"]) for p in data["points"]] == [
+        ("2026-12-08", 24500, None),  # no contributions recorded
+        ("2026-12-10", 25000, None),
+        ("2026-12-15", 26500, 1000),
+    ]
+    assert data["omitted_incomplete"] == 3
+
+
+def test_a_history_that_could_not_be_read_is_not_an_empty_one(
+    test_client, mint_token, book, monkeypatch
+):
+    worked_example(book)
+
+    def down(token):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(snapshots, "_client", down)
+    assert get(test_client, mint_token, path="value_history").status_code == 503

@@ -41,6 +41,8 @@ METHOD = [
     "recent data, so a reconstruction assumes the holding behaved then as it does now.",
     "A holding with neither prices nor loadings is left out and its weight is shown; "
     "the other weights are not scaled up.",
+    "Cash and any margin loan are left out: every percentage is a share of your stocks "
+    "and funds, not of the account.",
     "Factor contributions come from the factor model applied to the realised factor "
     "moves; the remainder is what the factors do not explain.",
 ]
@@ -84,7 +86,7 @@ def run_crisis_replay(
     unpriced: list[str] = []
     for t, h in rows.items():
         last = prices[t].dropna() if t in prices.columns else pd.Series(dtype=float)
-        if last.empty:
+        if last.empty or last.index[-1] < prices.index[-1] - pd.Timedelta(days=7):
             unpriced.append(t)
         else:
             values[t] = float(h.get("shares")) * float(last.iloc[-1])
@@ -92,7 +94,7 @@ def run_crisis_replay(
         # No price means no market value, so no weight can be assigned. Say so
         # rather than letting the holding vanish from the replay.
         warnings.append(
-            f"No price is available for {', '.join(sorted(unpriced))}, so "
+            f"No current price is available for {', '.join(sorted(unpriced))}, so "
             f"{'it is' if len(unpriced) == 1 else 'they are'} not in this replay."
         )
     gross = float(sum(values.values()))

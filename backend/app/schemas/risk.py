@@ -95,6 +95,18 @@ class LiquidityRow(BaseModel):
     market_value: Optional[float] = None
 
 
+class TickerPriceOut(BaseModel):
+    """Where one ticker's price history came from, and how old it is."""
+
+    ticker: str
+    source: Optional[str] = None  # null: no source had it
+    # ``split_adjusted_price``: dividends are not in its returns. ``adjusted_close``: they are.
+    basis: Optional[Literal["split_adjusted_price", "adjusted_close"]] = None
+    as_of: Optional[str] = None  # date of its last close
+    fetched_at: Optional[str] = None  # when that history was downloaded (UTC)
+    problem: Optional[str] = None  # why it is behind or absent
+
+
 class PriceProvenanceOut(BaseModel):
     """Where the portfolio's price history came from + how deep it is. Surfaced
     in the Health Score / Risk Report 'data quality' area.
@@ -112,6 +124,13 @@ class PriceProvenanceOut(BaseModel):
     massive_fallback_used: list[str] = Field(default_factory=list)
     missing: list[str] = Field(default_factory=list)
     trading_days: Optional[int] = None
+    details: list[TickerPriceOut] = Field(default_factory=list)
+    # Over every holding, options included. ``value_coverage`` is null while one
+    # of them has no current price: a share of an unknown total is unknown.
+    holdings: int = 0
+    covered_holdings: int = 0
+    count_coverage: Optional[float] = None
+    value_coverage: Optional[float] = None
 
 
 class SectorWeightOut(BaseModel):
@@ -358,6 +377,11 @@ class RiskReportOut(BaseModel):
     daily_return: Optional[float] = None
     total_pnl: Optional[float] = None
     total_return: Optional[float] = None
+    # See PortfolioMetricsOut: the dates ``daily_pnl`` compares, and the holdings
+    # without a usable price (every whole-account figure is null while any is).
+    daily_from: Optional[str] = None
+    daily_to: Optional[str] = None
+    unvalued_holdings: list[str] = Field(default_factory=list)
 
     # Beta vs the configured benchmark (e.g. {"SPY": 1.02}).
     betas: dict[str, float] = Field(default_factory=dict)
@@ -546,6 +570,12 @@ class PortfolioMetricsOut(BaseModel):
     daily_return: Optional[float] = None
     total_pnl: Optional[float] = None
     total_return: Optional[float] = None
+    # The two closing dates (or a close and today) ``daily_pnl`` compares.
+    daily_from: Optional[str] = None
+    daily_to: Optional[str] = None
+    # Holdings with no usable price. While any is listed, every whole-account
+    # figure above is null.
+    unvalued_holdings: list[str] = Field(default_factory=list)
     cash_weight: Optional[float] = None
     data_coverage: Optional[float] = None
     observations: Optional[int] = None
@@ -749,12 +779,23 @@ class HistoricalScenarioRow(BaseModel):
     portfolio_return: Optional[float] = None
     market_return: Optional[float] = None
     max_drawdown: Optional[float] = None
-    coverage: Optional[float] = None  # share of weight with data in the window
-    recovery_days: Optional[int] = None  # trading days to claw back; None = not yet
+    # Replayed share of the stocks and funds held today. None while one of them
+    # has no current price: the total is unknown.
+    coverage: Optional[float] = None
+    missing: list[str] = Field(default_factory=list)  # holdings left out of this episode
+    # ``unknown``: the price history cannot answer, and every figure is null.
+    recovery_status: Literal["recovered", "not_recovered", "did_not_fall", "unknown"] = "unknown"
+    recovery_days: Optional[int] = None  # trading days from the start; only when recovered
+    recovery_as_of: Optional[str] = None  # the day it recovered, or the last day checked
 
 
 class HistoricalScenariosOut(BaseModel):
+    """Today's holdings replayed through past crises. Not a record of the account."""
+
     scenarios: list[HistoricalScenarioRow] = Field(default_factory=list)
+    unpriced: list[str] = Field(default_factory=list)
+    options_excluded: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
 
 
 # ── /api/v1/risk/var_backtest ──────────────────────────────────────

@@ -27,12 +27,15 @@ import logging
 import math
 import threading
 import time
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 from fastapi import APIRouter, Depends, Request
 
+from libs.mindmarket_core.market_calendar import daily_returns
+from libs.mindmarket_core.portfolio_scoring import confidence_label
 from libs.mindmarket_core.score_version import SCORE_VERSION
 
 from ...core.deps_auth import AuthedUser, require_user
@@ -54,7 +57,6 @@ from ...schemas.risk import (
     FactorBetaRow,
     FinancingResilienceOut,
     FrontierPoint,
-    HistoricalScenarioRow,
     HistoricalScenariosOut,
     HoldingFactorBetaRow,
     LiquidityRow,
@@ -76,6 +78,7 @@ from ...schemas.risk import (
     ScoreResponse,
     SectorWeightOut,
     StressAssetLoss,
+    TickerPriceOut,
     VarBacktestOut,
 )
 from ...schemas.risk_actions import ActionCard, ActionSimulateOut, SimulateHolding
@@ -83,6 +86,7 @@ from ...schemas.risk_alerts import RiskAlertsInput, RiskAlertsOutput
 from ...schemas.risk_explain import RiskExplainInput, RiskExplainOutput
 from ...schemas.score_changes import ScoreChangeReport, ScoreChangeRequest
 from ...services import _common as _common_holdings
+from ...services.confidence import price_coverage
 from ...services.leverage import MAX_LEVERAGE as _MAX_LEVERAGE
 from ...services.leverage import leverage_factor as _leverage_factor
 
@@ -109,20 +113,41 @@ def _priceable_tickers(holdings: dict) -> list[str]:
     return sorted(k for k, v in holdings.items() if not _is_option_holding(v))
 
 
-def _price_provenance(price_prov: dict, price_frame) -> PriceProvenanceOut:
+def _price_provenance(price_prov: dict, price_frame, coverage) -> PriceProvenanceOut:
     """Build the score/report 'data quality' provenance block from the
-    market_data provenance dict. Shared by /score_from_active + /report_from_active
-    so the two stay in lock-step."""
+    market_data provenance dict and the account's ``PriceCoverage``. Shared by
+    /score_from_active + /report_from_active so the two stay in lock-step."""
     from ...services import market_data
 
+    by_ticker = price_prov.get("by_ticker") or {}
+    missing = price_prov.get("missing") or []
+
+    def detail(ticker: str) -> TickerPriceOut:
+        of = {
+            key: (price_prov.get(key) or {}).get(ticker)
+            for key in ("basis", "as_of", "fetched_at", "stale")
+        }
+        fetched = of["fetched_at"]
+        return TickerPriceOut(
+            ticker=ticker,
+            source=by_ticker.get(ticker),
+            basis=of["basis"],
+            as_of=of["as_of"],
+            fetched_at=fetched.isoformat() if fetched else None,
+            problem="no source has a price for it" if ticker in missing else of["stale"],
+        )
+
     return PriceProvenanceOut(
-        by_ticker=dict(price_prov.get("by_ticker", {})),
-        yfinance_fallback_used=market_data.yfinance_fallback_tickers(
-            price_prov.get("by_ticker", {})
-        ),
-        massive_fallback_used=market_data.massive_fallback_tickers(price_prov.get("by_ticker", {})),
-        missing=price_prov.get("missing", []),
+        by_ticker=dict(by_ticker),
+        yfinance_fallback_used=market_data.yfinance_fallback_tickers(by_ticker),
+        massive_fallback_used=market_data.massive_fallback_tickers(by_ticker),
+        missing=list(missing),
         trading_days=int(len(price_frame)),
+        details=[detail(t) for t in sorted({*by_ticker, *missing})],
+        holdings=coverage.holdings,
+        covered_holdings=coverage.covered,
+        count_coverage=round(coverage.by_count, 4),
+        value_coverage=None if coverage.by_value is None else round(coverage.by_value, 4),
     )
 
 
@@ -135,39 +160,50 @@ def _price_frame_as_of(price_frame) -> "str | None":
     return None
 
 
-def _price_confidence_parts(price_prov: dict, price_frame, dropped: list[str]):
-    """Per-source price FieldProvenance rows + missing rows, shared by score +
-    report so provenance stays in lock-step. Uses the same market_data source
-    labels ('massive' / 'yfinance')."""
+def _price_confidence_parts(price_prov: dict, price_frame, coverage):
+    """Per-source price FieldProvenance rows + the holdings left out, shared by
+    score + report so provenance stays in lock-step. Uses the same market_data
+    source labels ('massive' / 'yfinance')."""
     from ...services import confidence as _conf
 
-    by = dict(price_prov.get("by_ticker", {}) or {})
-    as_of = _price_frame_as_of(price_frame)
-    total = max(1, len(by))
+    by = dict(price_prov.get("by_ticker") or {})
+    dates, behind = price_prov.get("as_of") or {}, price_prov.get("stale") or {}
+    downloads = price_prov.get("fetched_at") or {}
+    total = max(1, len(by) + len(price_prov.get("missing") or []))
+    frame_as_of = _price_frame_as_of(price_frame)
     sources = []
     for src in ("massive", "yfinance"):
-        n = sum(1 for s in by.values() if s == src)
-        if n:
-            sources.append(
-                _conf.field_provenance(
-                    "price", src, coverage=round(n / total, 3), as_of=as_of, critical=True
-                )
+        served = sorted(t for t, s in by.items() if s == src)
+        if not served:
+            continue
+        late = [t for t in served if t in behind]
+        fetched = [downloads[t] for t in served if downloads.get(t)]
+        sources.append(
+            _conf.field_provenance(
+                "price",
+                src,
+                coverage=round(len(served) / total, 3),
+                # The oldest of them: a source is as fresh as its latest ticker.
+                as_of=min((dates[t] for t in served if dates.get(t)), default=frame_as_of),
+                fetched_at=min(fetched).isoformat() if fetched else None,
+                stale=bool(late),
+                critical=True,
+                note="Behind the last session: " + ", ".join(late) if late else None,
             )
+        )
     if not sources:
         sources.append(
-            _conf.field_provenance("price", "yfinance", coverage=0.0, as_of=as_of, critical=True)
+            _conf.field_provenance(
+                "price", "yfinance", coverage=0.0, as_of=frame_as_of, critical=True
+            )
         )
     missing = [
         _conf.field_provenance(
-            f"price ({t})",
-            "unavailable",
-            missing_reason="insufficient_history",
-            coverage=0.0,
-            critical=True,
+            f"price ({name})", "unavailable", missing_reason=reason, coverage=0.0, critical=True
         )
-        for t in (dropped or [])
+        for name, reason in sorted(coverage.missing.items())
     ]
-    return sources, missing, as_of
+    return sources, missing, frame_as_of
 
 
 def _reasons_to_confidence(reason_codes, keep: set[str]):
@@ -192,14 +228,13 @@ def _reasons_to_confidence(reason_codes, keep: set[str]):
     return out
 
 
-def _score_data_confidence(metrics, price_prov, price_frame, reason_codes):
+def _score_data_confidence(metrics, price_prov, price_frame, coverage, reason_codes):
     """Map the score's OWN confidence (data_quality/coverage/observations/dropped)
     into the unified contract. Preserves the engine's math — this only assembles."""
     from ...services import confidence as _conf
 
-    dropped = list(getattr(metrics, "dropped_tickers", []) or [])
-    sources, missing, as_of = _price_confidence_parts(price_prov, price_frame, dropped)
-    cov = float(getattr(metrics, "data_coverage", 0.0) or 0.0)
+    sources, missing, as_of = _price_confidence_parts(price_prov, price_frame, coverage)
+    cov = coverage.share
     obs = int(getattr(metrics, "observations", 0) or 0)
     obs_adequacy = max(0.0, min(1.0, obs / 60.0))
     # Prices are THE critical input; an under-observed book also can't support a
@@ -211,7 +246,7 @@ def _score_data_confidence(metrics, price_prov, price_frame, reason_codes):
     # badges never disagree (portfolio_scoring uses 0.80/0.50 cutoffs).
     engine_label = getattr(metrics, "confidence", None)
     engine_label = engine_label if engine_label in ("high", "medium", "low") else None
-    extra = _reasons_to_confidence(
+    extra = coverage.reasons() + _reasons_to_confidence(
         reason_codes, {"low_data_confidence", "missing_price_data", "short_history"}
     )
     return _conf.build_data_confidence(
@@ -227,16 +262,13 @@ def _score_data_confidence(metrics, price_prov, price_frame, reason_codes):
     )
 
 
-def _report_data_confidence(price_prov, price_frame, notes):
+def _report_data_confidence(price_prov, price_frame, coverage, notes):
     """Assemble the risk report's confidence block. The report has no scalar
     confidence today, so a default is derived from coverage + history; the
     conviction cap enforces rule #3 identically to the score."""
     from ...services import confidence as _conf
 
-    by = dict(price_prov.get("by_ticker", {}) or {})
-    miss = list(price_prov.get("missing", []) or [])
-    n_total = max(1, len(by) + len(miss))
-    overall = len(by) / n_total
+    overall = coverage.share
     trading_days = int(len(price_frame)) if price_frame is not None else 0
     hist_adequacy = max(0.0, min(1.0, trading_days / 60.0))
     notes_blob = " ".join(notes or []).lower()
@@ -247,18 +279,8 @@ def _report_data_confidence(price_prov, price_frame, notes):
     # the 0.70 low-cap boundary (the cap check is strict `<`) and actually caps
     # conviction, rather than sitting exactly on it and slipping through.
     critical = min(overall, hist_adequacy) * (0.6 if benchmark_missing else 1.0)
-    sources, _, as_of = _price_confidence_parts(price_prov, price_frame, [])
-    missing = [
-        _conf.field_provenance(
-            f"price ({t})",
-            "unavailable",
-            missing_reason="empty",
-            coverage=0.0,
-            critical=True,
-        )
-        for t in miss
-    ]
-    extra = []
+    sources, missing, as_of = _price_confidence_parts(price_prov, price_frame, coverage)
+    extra = coverage.reasons()
     if benchmark_missing:
         extra.append(
             _conf.ConfidenceReason(
@@ -587,156 +609,99 @@ def _finite_float(v) -> float | None:
     return f if np.isfinite(f) else None
 
 
-def _account_value_metrics(
-    *,
-    holdings: dict,
-    price_frame: pd.DataFrame,
-    cash_balance: float,
-    margin_loan: float,
-    contributed_capital: float,
-    current_prices: dict[str, float] | None = None,
-    option_market_value: float = 0.0,
-) -> dict[str, float | None]:
-    """Deterministic account-value arithmetic for the product UI.
+def _account_value_metrics(value, contributed_capital: float) -> dict:
+    """Account figures for the product UI, from one ``AccountValue``.
 
-    This restores the legacy "today's floating P&L" UX without touching the
-    quant engine: daily P&L is shares × (current/last price − previous close),
-    cash and margin are treated as static over the day, and total return is only
-    computed when the user supplied contributed capital.
-    """
-    current_prices = current_prices or {}
+    Whole-account figures are ``None`` while a holding cannot be valued; the
+    holdings responsible are named in ``unvalued_holdings``. ``daily_pnl`` is
+    the price move of the holdings as they are now between ``daily_from`` and
+    ``daily_to``: no trade, deposit, fee or option move is in it."""
+    net = _finite_float(value.net_equity)
+    contributed = max(0.0, _finite_float(contributed_capital) or 0.0)
+    total_pnl = net - contributed if net is not None and contributed > 0 else None
 
-    latest_equity = 0.0
-    comparable_latest_equity = 0.0
-    comparable_previous_equity = 0.0
-    noncomparable_equity = 0.0
-
-    for tk, h in (holdings or {}).items():
-        if tk not in price_frame.columns:
-            continue
-        series = price_frame[tk].dropna()
-        if series.empty:
-            continue
-        shares = _finite_float((h or {}).get("shares")) or 0.0
-        if shares <= 0:
-            continue
-        latest = _finite_float(series.iloc[-1])
-        if latest is None or latest <= 0:
-            continue
-        current = _finite_float(current_prices.get(str(tk).upper())) or latest
-        latest_equity += shares * current
-        if len(series) >= 2:
-            prev = _finite_float(series.iloc[-2])
-            if prev is not None and prev > 0:
-                comparable_latest_equity += shares * current
-                comparable_previous_equity += shares * prev
-                continue
-        noncomparable_equity += shares * current
-
-    cash = max(0.0, float(cash_balance or 0.0))
-    loan = max(0.0, float(margin_loan or 0.0))
-    contributed = max(0.0, float(contributed_capital or 0.0))
-    option_value = _finite_float(option_market_value) or 0.0
-    # Option marks are signed (long asset, short liability) and therefore enter
-    # net liquidation value exactly once. Their intraday move is intentionally
-    # excluded from daily_pnl until a prior option mark exists; fabricating it
-    # from underlying closes would be worse than an explicit partial day move.
-    total_value = latest_equity + option_value + cash
-    net_equity = total_value - loan
-
-    daily_pnl = None
+    change = value.change
+    daily_pnl = _finite_float(change.amount) if value.complete else None
     daily_return = None
-    if comparable_previous_equity > 0:
-        # New/unpriced-yesterday positions should not become artificial
-        # "daily gains"; carry them at latest value in the prior denominator.
-        prior_net_equity = (
-            comparable_previous_equity + noncomparable_equity + option_value + cash - loan
-        )
-        daily_pnl = comparable_latest_equity - comparable_previous_equity
-        daily_return = daily_pnl / prior_net_equity if prior_net_equity > 0 else None
-
-    total_pnl = None
-    total_return = None
-    if contributed > 0:
-        total_pnl = net_equity - contributed
-        total_return = total_pnl / contributed
+    if daily_pnl is not None and net is not None and net - daily_pnl > 0:
+        # Everything that has no earlier price is carried at its present value.
+        daily_return = daily_pnl / (net - daily_pnl)
 
     return {
-        "total_value": round(total_value, 2),
-        "net_equity": round(net_equity, 2),
-        "cash_balance": round(cash, 2),
-        "margin_loan": round(loan, 2),
-        "contributed_capital": round(contributed, 2) if contributed > 0 else None,
-        "daily_pnl": round(daily_pnl, 2) if daily_pnl is not None else None,
+        "total_value": _cents(_finite_float(value.gross_assets)),
+        "net_equity": _cents(net),
+        "cash_balance": _cents(float(value.cash)),
+        "margin_loan": _cents(float(value.loan)),
+        "contributed_capital": _cents(contributed) if contributed > 0 else None,
+        "daily_pnl": _cents(daily_pnl),
         "daily_return": daily_return,
-        "total_pnl": round(total_pnl, 2) if total_pnl is not None else None,
-        "total_return": total_return,
+        "daily_from": change.from_date if daily_pnl is not None else None,
+        "daily_to": change.to_date if daily_pnl is not None else None,
+        "total_pnl": _cents(total_pnl),
+        "total_return": total_pnl / contributed if total_pnl is not None else None,
+        "unvalued_holdings": [h.ticker for h in value.gaps],
     }
 
 
-def _recently_priced(frame: pd.DataFrame, ticker: str) -> bool:
-    """Whether the last close is positive and from the past week."""
-    closes = frame[ticker].dropna() if ticker in frame.columns else None
-    if closes is None or closes.empty or closes.iloc[-1] <= 0:
-        return False
-    return pd.Timestamp.now() - pd.Timestamp(closes.index[-1]) <= pd.Timedelta(days=7)
+def _score_input_health(metrics, coverage) -> dict:
+    """The score's input health over the whole account. The engine only sees the
+    holdings that had a price, so alone it calls a half-priced book complete."""
+    quality = min(metrics.data_quality if metrics.data_quality is not None else 1.0, coverage.share)
+    return {
+        "data_coverage": coverage.by_value,
+        "data_quality": quality,
+        "confidence": confidence_label(quality),
+        "dropped_tickers": sorted(coverage.missing),
+    }
+
+
+def _cents(value: float | None) -> float | None:
+    return None if value is None else round(value, 2)
+
+
+def account_value(context, *, option_results: list[dict] | None, prices: dict | None = None):
+    """Value an ``ActivePortfolioContext`` at current prices.
+
+    The one valuation behind the account overview, the score's account figures,
+    the risk report and the ledger. Fetches prices unless they are supplied."""
+    from ...services.account_valuation import value_account
+
+    holdings = context.holdings
+    if prices is None:
+        prices = current_price_map(_priceable_tickers(holdings))
+    return value_account(
+        holdings,
+        prices=prices,
+        option_values=_option_values(holdings, option_results),
+        cash=context.cash_balance,
+        margin_loan=context.margin_loan,
+        now=datetime.now(timezone.utc),
+    )
 
 
 def account_net_equity(context) -> float | None:
     """A portfolio's net equity at current prices, or None unless every holding
     was priced: a partial total must not pass for the account's value."""
+    value = account_value(context, option_results=_option_results_from_holdings(context.holdings))
+    return _cents(_finite_float(value.net_equity))
+
+
+def current_price_map(tickers: list[str]) -> dict:
+    """``market_data.LatestPrice`` by ticker: price, its exact time and the
+    closes behind it. A ticker without a price is absent, and an unreachable
+    source is an empty map rather than an error."""
     from ...services import market_data
 
-    holdings = context.holdings
-    tickers = _priceable_tickers(holdings)
-    try:
-        frame = market_data.get_price_history(tickers, days=30) if tickers else pd.DataFrame()
-    except Exception as exc:  # noqa: BLE001 - unpriced, not a failure
-        _log.warning("risk.account_value_failed err=%s", type(exc).__name__)
-        return None
-    for ticker in tickers:
-        shares = _finite_float((holdings[ticker] or {}).get("shares"))
-        if shares is None or shares < 0:
-            return None
-        if shares > 0 and not _recently_priced(frame, ticker):
-            return None
-    option_rows = _option_results_from_holdings(holdings)
-    # A modelled price stands in when the market's is missing: fine for a risk
-    # estimate, not for what the account is worth.
-    if any(row.get("source") == "theoretical_fallback" for row in option_rows or []):
-        return None
-    option_value = _complete_option_market_value(holdings, option_rows)
-    if option_value is None:
-        return None
-    return _account_value_metrics(
-        holdings=holdings,
-        price_frame=frame,
-        cash_balance=context.cash_balance,
-        margin_loan=context.margin_loan,
-        contributed_capital=context.contributed_capital,
-        current_prices=_current_price_map(tickers, market_data) if tickers else {},
-        option_market_value=option_value,
-    )["net_equity"]
-
-
-def _current_price_map(tickers: list[str], market_data) -> dict[str, float]:
-    """Best-effort current/last prices for account-value display.
-
-    This intentionally does not feed the quant engine; risk metrics remain
-    daily-close based. If intraday quotes are unavailable, market_data falls
-    back to the daily close and this helper fails soft to `{}`.
-    """
-    try:
-        rows = market_data.get_latest_prices(tickers)
-    except Exception as exc:  # pragma: no cover - defensive/network
-        _log.warning("risk.current_prices_failed reason=%s", type(exc).__name__)
-        return {}
-    out: dict[str, float] = {}
-    for row in rows or []:
-        ticker = str(getattr(row, "ticker", "") or "").upper()
-        price = _finite_float(getattr(row, "price", None))
-        if ticker and price is not None and price > 0:
-            out[ticker] = price
+    cap = market_data.MAX_TICKERS_PER_CALL
+    known = sorted({t.upper() for t in tickers if market_data.is_ticker(t)})
+    out: dict = {}
+    for start in range(0, len(known), cap):
+        try:
+            rows = market_data.get_latest_prices(known[start : start + cap])
+        except Exception as exc:  # noqa: BLE001 - unpriced, not a failure
+            _log.warning("risk.current_prices_failed reason=%s", type(exc).__name__)
+            continue
+        out.update({str(row.ticker).upper(): row for row in rows})
     return out
 
 
@@ -794,9 +759,8 @@ def score_from_active_endpoint(
             details={"tickers": tickers},
         )
 
-    # Build market_value per holding from the most-recent close. Any
-    # ticker the fetcher couldn't resolve is dropped silently — the
-    # data_quality_notes from the engine will flag low coverage.
+    # Build market_value per holding from the most-recent close. The engine never
+    # sees a ticker without one; ``price_coverage`` below names it.
     positions_input = []
     try:
         from domain.models import AssetPositionInput, PortfolioInput
@@ -870,10 +834,8 @@ def score_from_active_endpoint(
     except Exception as exc:
         raise unprocessable(f"Invalid active portfolio: {exc}") from exc
 
-    # Returns matrix from the same history. pct_change drops the first
-    # NaN row; dropna removes any column with full-NaN history (already
-    # filtered above but keeps the math layer safe).
-    returns_frame = price_frame.pct_change().dropna(how="all")
+    # One-session returns from the same history; a gap in a price is never filled.
+    returns_frame = daily_returns(price_frame).dropna(how="all")
 
     from engine.quant import score_portfolio_from_input
 
@@ -908,40 +870,38 @@ def score_from_active_endpoint(
         raise unprocessable(f"Score computation failed: {exc}") from exc
 
     option_results = _option_results_from_holdings(holdings)
-    option_market_value = _complete_option_market_value(holdings, option_results)
-    account_metrics = _account_value_metrics(
-        holdings=holdings,
-        price_frame=price_frame,
-        cash_balance=cash_balance,
-        margin_loan=margin_loan,
-        contributed_capital=contributed_capital,
-        current_prices=_current_price_map(tickers, market_data),
-        option_market_value=option_market_value or 0.0,
-    )
+    value = account_value(active_context, option_results=option_results)
+    account_metrics = _account_value_metrics(value, contributed_capital)
 
     # Concentration over the invested equity book (cash excluded; options aren't
     # in positions_input — they're priced separately). Cheap weights+sector math,
     # so the score page can show "what's dragging it" without the full report.
     equity_mv = {p.ticker: float(p.market_value) for p in positions_input if p.asset_type != "cash"}
     concentration = _concentration_from_values(equity_mv, holdings)
-    financing = _financing_resilience_out(
-        holdings=holdings,
-        market_values=equity_mv,
-        cash_balance=cash_balance,
-        margin_loan=margin_loan,
+    financing = (
+        _financing_resilience_out(
+            holdings=holdings,
+            market_values=equity_mv,
+            cash_balance=cash_balance,
+            margin_loan=margin_loan,
+        )
+        if value.complete
+        else None
     )
 
     response = _serialize_score(score)
-    merged_metrics = response.metrics.model_copy(
-        update={k: v for k, v in account_metrics.items() if v is not None}
+    coverage = price_coverage(
+        value, price_prov.get("by_ticker") or {}, response.metrics.dropped_tickers
     )
+    account_metrics.update(_score_input_health(response.metrics, coverage))
+    merged_metrics = response.metrics.model_copy(update=account_metrics)
     response = response.model_copy(
         update={
             "metrics": merged_metrics,
-            "price_provenance": _price_provenance(price_prov, price_frame),
+            "price_provenance": _price_provenance(price_prov, price_frame, coverage),
             "concentration": concentration,
             "data_confidence": _score_data_confidence(
-                merged_metrics, price_prov, price_frame, response.reason_codes
+                merged_metrics, price_prov, price_frame, coverage, response.reason_codes
             ),
         }
     )
@@ -954,11 +914,10 @@ def score_from_active_endpoint(
         for tk, h in (holdings or {}).items()
         if not _is_option_holding(h)
     }
-    net_equity_val = float(account_metrics.get("net_equity") or equity_value)
     impact = _option_score_impact(
         holdings,
         equity_shares=equity_shares,
-        net_equity=net_equity_val,
+        net_equity=account_metrics["net_equity"],
         base_score=int(response.overall_score),
         option_results=option_results,
     )
@@ -986,8 +945,8 @@ def score_from_active_endpoint(
             "risk_outlook": _risk_outlook_out(
                 response,
                 holdings=holdings,
-                priced={p.ticker.upper() for p in positions_input},
-                option_value=option_market_value or 0.0,
+                value=value,
+                scored={p.ticker.upper() for p in positions_input},
             )
         }
     )
@@ -1141,7 +1100,7 @@ def simulate_actions_endpoint(
     cash_balance = active_context.cash_balance
     margin_loan = active_context.margin_loan
     leverage = _leverage_factor(gross_assets=equity_value + cash_balance, margin_loan=margin_loan)
-    returns_frame = price_frame.pct_change().dropna(how="all")
+    returns_frame = daily_returns(price_frame).dropna(how="all")
 
     try:
         baseline = _score_legs(
@@ -1396,18 +1355,18 @@ def _financing_resilience_out(
 
 
 def _risk_outlook_out(
-    response: ScoreResponse, *, holdings: dict, priced: set[str], option_value: float
+    response: ScoreResponse, *, holdings: dict, value, scored: set[str]
 ) -> RiskOutlookOut | None:
     """Outlook block for a finished score; ``None`` rather than a failed score.
 
-    ``option_value`` is the signed option value already inside the account
-    totals; it comes back out because the score's volatility excludes options.
+    Works on stocks, cash and the loan: the score's volatility excludes options.
     """
     from ...services import margin
     from ...services.risk_outlook import build_risk_outlook
 
     try:
         m = response.metrics
+        priced = set(value.stocks) & scored
         return build_risk_outlook(
             annual_volatility=m.annual_volatility,
             leverage=m.leverage,
@@ -1417,7 +1376,7 @@ def _risk_outlook_out(
             ),
             history_complete=not m.dropped_tickers
             and not margin.has_unpriced_holding(holdings, priced),
-            securities=m.total_value - m.cash_balance - option_value,
+            securities=float(value.stock_value),
             cash=m.cash_balance,
             margin_loan=m.margin_loan,
             has_options=_option_holding_count(holdings) > 0,
@@ -1504,7 +1463,7 @@ def _component_return_rows(price_frame, weights: dict[str, float]) -> list[Compo
     Fail-soft: any frame trouble returns an empty list, never raises."""
     rows: list[ComponentReturnRow] = []
     try:
-        rets = price_frame.pct_change().dropna(how="all")
+        rets = daily_returns(price_frame).dropna(how="all")
         for tk, w in weights.items():
             if tk not in rets.columns:
                 continue
@@ -1577,7 +1536,7 @@ def _correlation_block(report, weights: dict[str, float], price_frame) -> Correl
         div_ratio = None
         try:
             cols = [t for t in weights if t in price_frame.columns]
-            rets = price_frame[cols].pct_change().dropna(how="any")
+            rets = daily_returns(price_frame[cols]).dropna(how="any")
             if len(cols) >= 2 and len(rets) >= 2:
                 w = np.array([float(weights[t]) for t in cols])
                 if w.sum() > 0:
@@ -1625,7 +1584,7 @@ def _rolling_volatility_block(
         cols = [t for t in weights if t in price_frame.columns]
         if not cols:
             return None
-        rets = price_frame[cols].pct_change().dropna(how="any")
+        rets = daily_returns(price_frame[cols]).dropna(how="any")
         if len(rets) < _ROLL_VOL_MIN_OBS:
             return None
         w = np.array([float(weights[t]) for t in cols])
@@ -1654,7 +1613,7 @@ def _rolling_volatility_block(
                 spy = spy_frame["SPY"] if "SPY" in spy_frame.columns else None
             if spy is not None:
                 bench_roll = (
-                    spy.pct_change().dropna().rolling(_ROLL_VOL_WINDOW).std() * math.sqrt(252.0)
+                    daily_returns(spy).dropna().rolling(_ROLL_VOL_WINDOW).std() * math.sqrt(252.0)
                 ).reindex(port_roll.index)
         except Exception:  # noqa: BLE001 - benchmark is optional context
             bench_roll = None
@@ -1715,7 +1674,7 @@ def _one_day_downside(
         cols = [t for t in weights if t in price_frame.columns]
         if not cols:
             return None, None, None
-        rets = price_frame[cols].pct_change().dropna(how="any")
+        rets = daily_returns(price_frame[cols]).dropna(how="any")
         if len(rets) < 20:
             return None, None, None
         w = np.array([float(weights[t]) for t in cols])
@@ -1852,21 +1811,20 @@ def _option_results_from_holdings(holdings: dict) -> list[dict] | None:
         return None
 
 
-def _complete_option_market_value(
-    holdings: dict, option_results: list[dict] | None
-) -> float | None:
-    """Signed option liquidation value, only when every persisted leg priced."""
+def _option_values(holdings: dict, option_results: list[dict] | None) -> dict[str, float | None]:
+    """Signed market value per option row, keyed like ``holdings``.
 
-    expected = _option_holding_count(holdings)
-    if expected == 0:
-        return 0.0
-    parsed = len(_option_specs_from_holdings(holdings))
-    if parsed != expected or option_results is None or len(option_results) != expected:
-        return None
-    values = [_finite_float(row.get("market_value")) for row in option_results]
-    if any(value is None for value in values):
-        return None
-    return round(sum(value for value in values if value is not None), 2)
+    ``None`` for a malformed row, a failed lookup, or a modelled price standing
+    in for a missing one: fine for a risk estimate, not for what it is worth."""
+    values: dict[str, float | None] = {
+        key: None for key, holding in (holdings or {}).items() if _is_option_holding(holding)
+    }
+    parsed = [key for key in values if _option_specs_from_holdings({key: holdings[key]})]
+    if option_results is not None and len(option_results) == len(parsed):
+        for key, row in zip(parsed, option_results):
+            if row.get("source") != "theoretical_fallback":
+                values[key] = _finite_float(row.get("market_value"))
+    return values
 
 
 def _option_delta_equiv_shares(
@@ -1972,7 +1930,7 @@ def _option_score_impact(
     holdings: dict,
     *,
     equity_shares: dict[str, float],
-    net_equity: float,
+    net_equity: float | None,
     base_score: int,
     option_results: list[dict] | None = None,
 ) -> dict | None:
@@ -2237,6 +2195,9 @@ def _serialize_report(
         daily_return=(account_metrics or {}).get("daily_return"),
         total_pnl=(account_metrics or {}).get("total_pnl"),
         total_return=(account_metrics or {}).get("total_return"),
+        daily_from=(account_metrics or {}).get("daily_from"),
+        daily_to=(account_metrics or {}).get("daily_to"),
+        unvalued_holdings=(account_metrics or {}).get("unvalued_holdings") or [],
         betas={k: float(v) for k, v in (report.betas or {}).items() if _finite(v) is not None},
         factor_betas=factor_betas,
         holding_factor_betas=holding_factor_betas,
@@ -2376,20 +2337,17 @@ def compute_active_report(
     risk_scale = _equity_risk_scale(
         equity_value=equity_value, cash_balance=cash_balance, margin_loan=margin_loan
     )
-    account_metrics = _account_value_metrics(
-        holdings=holdings,
-        price_frame=price_frame,
-        cash_balance=cash_balance,
-        margin_loan=margin_loan,
-        contributed_capital=contributed_capital,
-        current_prices=_current_price_map(tickers, market_data),
-        option_market_value=_complete_option_market_value(holdings, option_results) or 0.0,
-    )
-    financing = _financing_resilience_out(
-        holdings=holdings,
-        market_values=market_values,
-        cash_balance=cash_balance,
-        margin_loan=margin_loan,
+    value = account_value(active_context, option_results=option_results)
+    account_metrics = _account_value_metrics(value, contributed_capital)
+    financing = (
+        _financing_resilience_out(
+            holdings=holdings,
+            market_values=market_values,
+            cash_balance=cash_balance,
+            margin_loan=margin_loan,
+        )
+        if value.complete
+        else None
     )
 
     # DataProvider expects the original holdings dict (with shares etc.)
@@ -2426,26 +2384,25 @@ def compute_active_report(
     notes = list(out.data_quality_notes)
     if option_note:
         notes.append(option_note)
-    if (
-        _option_holding_count(holdings)
-        and _complete_option_market_value(holdings, option_results) is None
-    ):
+    if value.gaps:
         notes.append(
-            "One or more option legs lacked a usable mark; account net equity excludes "
-            "unpriced option value and should not be compared with a broker balance."
+            "No current price for "
+            + ", ".join(h.ticker for h in value.gaps)
+            + ", so the account's value, return and distance to a margin call are not shown."
         )
     if len(price_frame) < 60:
         notes.append(
             f"Only {len(price_frame)} trading days of price history; "
             "annualized risk estimates are low-confidence."
         )
+    coverage = price_coverage(value, price_prov.get("by_ticker") or {})
     out = out.model_copy(
         update={
             "risk_preference": resolved_profile.value,
             "risk_preference_source": resolved_profile.source,
-            "price_provenance": _price_provenance(price_prov, price_frame),
+            "price_provenance": _price_provenance(price_prov, price_frame, coverage),
             "data_quality_notes": notes,
-            "data_confidence": _report_data_confidence(price_prov, price_frame, notes),
+            "data_confidence": _report_data_confidence(price_prov, price_frame, coverage, notes),
             "component_return": _component_return_rows(price_frame, weights),
             "correlation": _correlation_block(report, weights, price_frame),
             "rolling_volatility": _rolling_volatility_block(
@@ -2464,7 +2421,7 @@ def compute_active_report(
 
         net_equity = _finite_float((account_metrics or {}).get("net_equity"))
         total_value = _finite_float((account_metrics or {}).get("total_value"))
-        leverage = 1.0
+        leverage: float | None = None if value.gaps and margin_loan > 0 else 1.0
         if margin_loan and margin_loan > 0 and net_equity and net_equity > 0:
             leverage = min(10.0, (net_equity + margin_loan) / net_equity)
 
@@ -2530,7 +2487,7 @@ def compute_active_report(
                     cash_balance=cash_balance,
                     margin_estimable=margin.margin_unavailable_reason(
                         holdings,
-                        priced={tk.upper() for tk in market_values},
+                        priced=set(value.stocks),
                         margin_loan=margin_loan,
                     )
                     is None,
@@ -2917,16 +2874,13 @@ def historical_scenarios_endpoint(
     request: Request,
     user: AuthedUser = Depends(require_user),
 ):
-    """What the caller's ACTUAL holdings would have done through COVID / 2022 /
-    2018Q4 / GFC — realised return, drawdown, S&P 500 over the same window, and
-    recovery time. Deterministic, no credits."""
+    """What the holdings the caller has TODAY would have done through COVID / 2022 /
+    2018Q4 / GFC: return, drawdown, the S&P 500 over the same dates, and recovery
+    time. A replay, not the account's history. Deterministic, no credits."""
     started = time.perf_counter()
     from ...services import historical_scenarios as svc
 
-    data = svc.run_historical_scenarios(user)
-    out = HistoricalScenariosOut(
-        scenarios=[HistoricalScenarioRow(**s) for s in data.get("scenarios", [])]
-    )
+    out = HistoricalScenariosOut.model_validate(svc.run_historical_scenarios(user))
     return ok(out.model_dump(), request=request, started_at=started)
 
 

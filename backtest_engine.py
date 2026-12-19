@@ -398,8 +398,9 @@ def _simulate_portfolio(
     dates = prices.index.sort_values()
     tickers = prices.columns.tolist()
 
-    # Pre-compute daily return matrix (date x ticker), first row is 0
-    daily_returns = prices.pct_change().fillna(0.0).values  # ndarray
+    # Daily return matrix (date x ticker), first row 0. A held position is worth
+    # its last price while it does not trade.
+    daily_returns = prices.ffill().pct_change(fill_method=None).fillna(0.0).values
     ticker_idx = {tk: i for i, tk in enumerate(tickers)}
 
     n_days = len(dates)
@@ -455,7 +456,7 @@ def _build_result(
     weights: Optional[Dict[str, float]] = None,
 ) -> BacktestResult:
     """Populate a BacktestResult from an equity curve."""
-    daily_returns = equity_curve.pct_change().dropna()
+    daily_returns = equity_curve.pct_change(fill_method=None).dropna()
 
     n_years = len(equity_curve) / TRADING_DAYS_PER_YEAR
     total_ret = (equity_curve.iloc[-1] / equity_curve.iloc[0]) - 1.0
@@ -470,7 +471,7 @@ def _build_result(
 
     # Monthly returns
     monthly_eq = equity_curve.resample("ME").last().dropna()
-    monthly_rets = monthly_eq.pct_change().dropna()
+    monthly_rets = monthly_eq.pct_change(fill_method=None).dropna()
     monthly_rets.name = "monthly_return"
 
     # Benchmark comparison
@@ -479,7 +480,7 @@ def _build_result(
     beta = 0.0
     if benchmark_equity is not None and len(benchmark_equity) > 10:
         bench_total = float(benchmark_equity.iloc[-1] / benchmark_equity.iloc[0] - 1.0)
-        bench_returns = benchmark_equity.pct_change().dropna()
+        bench_returns = benchmark_equity.pct_change(fill_method=None).dropna()
         alpha, beta = _alpha_beta(daily_returns, bench_returns)
 
     return BacktestResult(
@@ -768,7 +769,7 @@ def compute_rolling_metrics(
     pd.DataFrame
         Columns: rolling_sharpe, rolling_volatility, rolling_max_drawdown.
     """
-    daily_returns = equity_curve.pct_change().dropna()
+    daily_returns = equity_curve.pct_change(fill_method=None).dropna()
     daily_rf = rf / TRADING_DAYS_PER_YEAR
 
     # Rolling volatility (annualized)

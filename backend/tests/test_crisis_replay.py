@@ -50,6 +50,22 @@ def test_observed_index_requires_the_whole_window():
     assert cr.observed_index(pd.Series(dtype=float), idx) is None
 
 
+def test_observed_index_never_takes_a_price_from_the_future():
+    """A stock listed on day 3 has no path on days 1 and 2."""
+    idx = pd.bdate_range("2020-03-02", periods=10)
+    listed = pd.Series(50.0, index=idx[2:])
+    assert cr.observed_index(listed, idx) is None
+    # A halt on day 1 is carried from the last trade before the episode.
+    halted = pd.Series([80.0, *[100.0] * 9], index=[idx[0] - pd.offsets.BDay(1), *idx[1:]])
+    assert cr.observed_index(halted, idx).iloc[:2].tolist() == [1.0, 1.25]
+
+
+def test_a_long_pause_is_not_a_replay():
+    idx = pd.bdate_range("2020-03-02", periods=20)
+    paused = pd.Series(100.0, index=idx).drop(idx[5:12])
+    assert cr.observed_index(paused, idx) is None
+
+
 def test_reconstructed_index_compounds_the_daily_factor_moves():
     idx = _idx(4)
     f = pd.DataFrame(0.0, index=idx, columns=list(fs.FACTOR_IDS))
@@ -181,5 +197,5 @@ def test_a_holding_with_no_price_is_named_not_dropped_silently():
     holdings = {**HOLDINGS, "GHOST": {"shares": 7, "asset_type": "stock"}}
     out = svc.run_crisis_replay(holdings=holdings, price_fn=_prices(df), today=TODAY)
     assert out["unpriced"] == ["GHOST"]
-    assert any("No price is available for GHOST" in w for w in out["warnings"])
+    assert any("No current price is available for GHOST" in w for w in out["warnings"])
     assert "GHOST" not in {h["ticker"] for h in out["episodes"][0]["holdings"]}

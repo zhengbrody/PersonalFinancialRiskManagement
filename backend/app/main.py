@@ -23,6 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .api.v1 import (
     account,
     account_compare,
+    account_overview,
     billing,
     copilot,
     copilot_compare,
@@ -202,6 +203,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(account.router)
     app.include_router(account_compare.router)
+    app.include_router(account_overview.router)
     app.include_router(public_risk.router)
     app.include_router(risk.router)
     app.include_router(risk_plans.router)

@@ -1,10 +1,9 @@
 "use client";
 
 /**
- * "How your ACTUAL holdings rode out real crises" — replays COVID / 2022 / 2018
- * / GFC on the user's portfolio (the /risk/historical_scenarios endpoint). Far
- * more visceral + credible than a synthetic −30%. Renders nothing if there are
- * no usable episodes (fail-soft).
+ * Today's holdings replayed through COVID / 2022 / 2018 / GFC (the
+ * /risk/historical_scenarios endpoint). A what-if, never the account's own past.
+ * Renders nothing if no episode could be replayed (fail-soft).
  */
 
 import {
@@ -36,15 +35,15 @@ export function HistoricalScenarios({
   loading: boolean;
 }) {
   const rows = data?.scenarios ?? [];
-  if (!loading && rows.length === 0) return null; // fail-soft
+  if (!loading && !rows.some((s) => s.portfolio_return != null)) return null; // fail-soft
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-base">If history repeated</CardTitle>
         <CardDescription>
-          How your current holdings would have ridden out real market crises —
-          actual prices, your weights. Not a hypothetical shock.
+          What the stocks and funds you hold today would have done in past market
+          falls, using their real prices. This is not what your account earned.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3 p-4 sm:grid-cols-2">
@@ -57,13 +56,30 @@ export function HistoricalScenarios({
         {rows.map((s) => (
           <Episode key={s.label} s={s} />
         ))}
+        {!!data?.notes?.length && (
+          <ul className="space-y-1 text-xs text-muted-foreground sm:col-span-2">
+            {data.notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        )}
       </CardContent>
     </Card>
   );
 }
 
+/** "Not back yet" and "cannot tell" are different answers. */
+function recovery(s: HistoricalScenarioRow): string {
+  if (s.recovery_days != null) return `${s.recovery_days} trading days`;
+  if (s.recovery_status === "did_not_fall") return "did not fall";
+  if (s.recovery_status === "not_recovered") {
+    return s.recovery_as_of ? `not recovered as of ${s.recovery_as_of}` : "not recovered";
+  }
+  return "cannot estimate";
+}
+
 function Episode({ s }: { s: HistoricalScenarioRow }) {
-  const recovered = s.recovery_days != null;
+  const missing = s.missing ?? [];
   return (
     <div className="rounded-lg border border-border bg-muted/20 p-3">
       <div className="flex items-baseline justify-between gap-2">
@@ -76,17 +92,24 @@ function Episode({ s }: { s: HistoricalScenarioRow }) {
         <span className={cn("font-mono text-2xl", tone(s.portfolio_return))}>
           {pct(s.portfolio_return)}
         </span>
-        <span className="text-xs text-muted-foreground">your portfolio</span>
+        <span className="text-xs text-muted-foreground">
+          {s.portfolio_return == null
+            ? "not enough price history for this period"
+            : "today's holdings"}
+        </span>
       </div>
       <dl className="mt-2 space-y-0.5 text-xs text-muted-foreground">
         <Row label="S&P 500" value={pct(s.market_return)} />
         <Row label="Deepest drawdown" value={pct(s.max_drawdown)} />
-        <Row
-          label="Time to recover"
-          value={recovered ? `~${s.recovery_days} trading days` : "had not recovered"}
-        />
-        {s.coverage != null && s.coverage < 0.95 && (
-          <Row label="Coverage" value={`${(s.coverage * 100).toFixed(0)}% of holdings traded then`} />
+        <Row label="Time to recover" value={recovery(s)} />
+        {s.portfolio_return != null && missing.length > 0 && (
+          <>
+            <Row
+              label="Share of your stocks and funds included"
+              value={s.coverage != null ? `${(s.coverage * 100).toFixed(0)}%` : "unknown"}
+            />
+            <Row label="Left out" value={missing.join(", ")} />
+          </>
         )}
       </dl>
     </div>
@@ -97,7 +120,7 @@ function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-2">
       <dt>{label}</dt>
-      <dd className="font-mono text-foreground">{value}</dd>
+      <dd className="min-w-0 break-words text-right font-mono text-foreground">{value}</dd>
     </div>
   );
 }

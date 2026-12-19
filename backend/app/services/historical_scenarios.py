@@ -1,15 +1,20 @@
-"""Historical scenario replay — what the user's ACTUAL holdings would have done
-through real market crises (not a synthetic shock).
+"""Historical scenario replay: TODAY's stocks and funds, at today's weights,
+placed at the start of real market crises and held.
 
-For each episode we slice the holdings' real adjusted-close history over the
-episode dates, weight by current market-value weights (renormalised over the
-tickers that actually traded then — reported as ``coverage``), and compute the
-portfolio's realised return, max drawdown, the S&P 500 over the same window, and
-how long it took to claw back to the pre-episode level. Far more credible — and
-visceral — than an abstract −30%.
+It is a what-if, not the account's own past: the holdings, their weights and
+the dates were never combined like this. For each episode we use the holdings'
+real closes and report the return, the deepest drawdown, the S&P 500 between
+the same two dates, and how long the way back took.
 
-All deterministic + free (yfinance via the shared cache). Raises the shared
-422/500 envelope codes for the no-portfolio / no-data cases.
+* A holding without prices at both ends of an episode is named in ``missing``
+  and the others are scaled up to fill its place (no stand-ins are used).
+* ``coverage`` is the replayed share of the stocks and funds held today. It is
+  ``None`` while any of them has no current price: the total is then unknown.
+* Cash, the margin loan and options are not in it.
+* No price is filled in. A day counts only when every replayed holding traded.
+
+All deterministic + free (the shared price cache). Raises the shared 422/500
+envelope codes for the no-portfolio / no-data cases.
 """
 
 from __future__ import annotations
@@ -17,7 +22,12 @@ from __future__ import annotations
 import math
 from typing import Optional
 
+import pandas as pd
+
+from libs.mindmarket_core.market_calendar import is_session
+
 from ..core.responses import APIError, server_error
+from ._common import is_option_holding
 from .quant_backtest import _resolve_active_holdings
 
 # (label, start, end). Dates bracket the peak→trough of each crisis.
@@ -35,9 +45,11 @@ _BENCH = "SPY"
 # 2008 instead of its 2007-10-09 peak.
 _HISTORY_HEADROOM_DAYS = 30
 # An episode whose first available row lands more than this after its start
-# date is incomplete (price history begins mid-window) and is skipped rather
-# than replayed over a shorter window under the original label.
-_START_TOLERANCE_DAYS = 7
+# date is incomplete (price history begins mid-window) and is reported as
+# unknown rather than replayed over a shorter window under the original label.
+# The same slack applies at its end, and to how old a "current" price may be.
+_TOLERANCE = pd.Timedelta(days=7)
+_ROUNDING = 1e-9  # a weighted sum can land a hair under the level it started at
 
 
 def _history_days(today=None) -> int:
@@ -57,19 +69,22 @@ def _finite(v) -> Optional[float]:
     return f if math.isfinite(f) else None
 
 
-def _mv_weights(holdings: dict, tickers: list[str], price_frame) -> dict[str, float]:
-    """Latest-row market-value weights (shares × last close), normalised."""
+def _mv_weights(holdings: dict, price_frame) -> tuple[dict[str, float], list[str]]:
+    """``(weights, unpriced)``: today's market-value weights of the stocks and
+    funds with a current price, and the names of those without one."""
+    newest = price_frame.index[-1]
     mvs: dict[str, float] = {}
-    for tk in tickers:
-        if tk not in price_frame.columns:
+    unpriced: list[str] = []
+    for tk, holding in sorted(holdings.items()):
+        shares = _finite((holding or {}).get("shares"))
+        if shares == 0:
             continue
-        closes = price_frame[tk].dropna()
-        if closes.empty:
-            continue
-        shares = float((holdings.get(tk) or {}).get("shares") or 0.0)
-        last = float(closes.iloc[-1])
-        if shares > 0 and last > 0:
-            mvs[tk] = shares * last
+        closes = price_frame[tk].dropna() if tk in price_frame.columns else pd.Series(dtype=float)
+        current = not closes.empty and closes.index[-1] >= newest - _TOLERANCE
+        if shares is None or shares < 0 or not current or closes.iloc[-1] <= 0:
+            unpriced.append(tk)
+        else:
+            mvs[tk] = shares * float(closes.iloc[-1])
     total = sum(mvs.values())
     if total <= 0:
         raise APIError(
@@ -77,104 +92,141 @@ def _mv_weights(holdings: dict, tickers: list[str], price_frame) -> dict[str, fl
             code="no_priced_holdings",
             message="Could not price any holding (shares=0 or no quote).",
         )
-    return {tk: v / total for tk, v in mvs.items()}
+    return {tk: v / total for tk, v in mvs.items()}, unpriced
 
 
 def _episode(price_frame, weights: dict[str, float], start: str, end: str) -> Optional[dict]:
-    """Replay one episode on the priced holdings. None if no holding has data
-    spanning the window."""
-    import pandas as pd
-
+    """Replay one episode. ``None`` when the price history does not span it or
+    no holding traded through it."""
     win = price_frame.loc[start:end]
-    if win.empty or len(win) < 2:
+    if len(win) < 2:
         return None
-    if win.index[0] > pd.Timestamp(start) + pd.Timedelta(days=_START_TOLERANCE_DAYS):
+    if win.index[0] > pd.Timestamp(start) + _TOLERANCE:
         return None  # history begins mid-episode: never relabel a partial window
+    if win.index[-1] < pd.Timestamp(end) - _TOLERANCE:
+        return None  # ... nor one that stops before the episode does
 
-    # Tickers that actually traded across this window (data at both ends).
-    avail = [
-        t
-        for t in weights
-        if t in win.columns and win[t].notna().iloc[0] and win[t].notna().iloc[-1]
-    ]
-    if not avail:
-        return None
-    w_total = sum(weights[t] for t in avail)
-    if w_total <= 0:
-        return None
-    w = {t: weights[t] / w_total for t in avail}
-
-    # Portfolio index over the window (normalised to 1 at the start).
-    norm = win[avail].ffill().bfill()
-    idx = (norm / norm.iloc[0]).mul(pd.Series(w)).sum(axis=1)
-    if idx.empty:
+    replayed = [t for t in weights if t in win.columns and _traded_through(win[t])]
+    share = sum(weights[t] for t in replayed)
+    if share <= 0:
         return None
 
-    port_return = float(idx.iloc[-1] - 1.0)
-    max_dd = float((idx / idx.cummax() - 1.0).min())
-
-    market_return = None
+    levels = _levels(price_frame[replayed].loc[start:], {t: weights[t] / share for t in replayed})
+    inside = levels.loc[:end]
+    market = None
     if _BENCH in win.columns:
-        spy = win[_BENCH].dropna()
-        if len(spy) >= 2:
-            market_return = float(spy.iloc[-1] / spy.iloc[0] - 1.0)
-
+        market = float(win[_BENCH].iloc[-1] / win[_BENCH].iloc[0] - 1.0)
     return {
-        "portfolio_return": _finite(port_return),
-        "market_return": _finite(market_return),
-        "max_drawdown": _finite(max_dd),
-        "coverage": _finite(w_total),
-        "recovery_days": _recovery_days(price_frame, avail, w, start),
+        "portfolio_return": _finite(inside.iloc[-1] - 1.0),
+        "market_return": _finite(market),
+        "max_drawdown": _finite((inside / inside.cummax() - 1.0).min()),
+        "coverage": _finite(share),
+        "missing": sorted(set(weights) - set(replayed)),
+        **_recovery(levels, price_frame.loc[start:].index, end),
     }
 
 
-def _recovery_days(price_frame, avail: list[str], w: dict[str, float], start: str) -> Optional[int]:
-    """Trading days from the episode start until the portfolio first claws back
-    to its pre-episode level. None if it hadn't recovered within our data."""
-    import pandas as pd
+def _traded_through(prices: pd.Series) -> bool:
+    """A price at both ends, and no pause longer than a week in between."""
+    if pd.isna(prices.iloc[0]) or pd.isna(prices.iloc[-1]):
+        return False
+    days = prices.dropna().index
+    return bool((days[1:] - days[:-1]).max() <= _TOLERANCE)
 
-    series = price_frame[avail].loc[start:]
-    if series.empty:
-        return None
-    norm = series.ffill().bfill()
-    idx = (norm / norm.iloc[0]).mul(pd.Series(w)).sum(axis=1)
-    if idx.empty:
-        return None
-    start_level = float(idx.iloc[0])
-    trough_pos = int(idx.values.argmin())
-    after = idx.iloc[trough_pos:]
-    regained = after[after >= start_level]
+
+def _levels(prices: pd.DataFrame, weights: dict[str, float]) -> pd.Series:
+    """Value of the replayed holdings, 1.0 on the first day, on the days all of
+    them have a price."""
+    known = prices.dropna()
+    return (known / known.iloc[0]).mul(pd.Series(weights)).sum(axis=1)
+
+
+def _recovery(levels: pd.Series, days: pd.Index, end: str) -> dict:
+    """The way back to the starting level after the lowest point INSIDE the
+    episode, in trading days from its first day. A later, unrelated fall does
+    not undo a recovery that already happened."""
+    inside = levels.loc[:end]
+    if inside.min() >= 1.0 - _ROUNDING:
+        return {"recovery_status": "did_not_fall", "recovery_days": None, "recovery_as_of": None}
+    after = levels.loc[inside.idxmin() :]
+    regained = after[after >= 1.0 - _ROUNDING]
     if regained.empty:
-        return None  # not recovered within available data
-    recover_pos = idx.index.get_loc(regained.index[0])
-    return int(recover_pos)  # trading days from episode start
+        return {
+            "recovery_status": "not_recovered",
+            "recovery_days": None,
+            "recovery_as_of": levels.index[-1].strftime("%Y-%m-%d"),
+        }
+    return {
+        "recovery_status": "recovered",
+        "recovery_days": int(days.get_loc(regained.index[0])),
+        "recovery_as_of": regained.index[0].strftime("%Y-%m-%d"),
+    }
 
 
 def run_historical_scenarios(user) -> dict:
     """Replay all episodes on the caller's active portfolio."""
-    holdings = _resolve_active_holdings(user)
-    tickers = sorted(holdings.keys())
+    everything = _resolve_active_holdings(user)
+    options = sorted(k for k, h in everything.items() if is_option_holding(h))
+    holdings = {str(k).upper(): h for k, h in everything.items() if k not in options}
 
     from . import market_data
 
-    fetch = sorted(set(tickers) | {_BENCH})
+    prov: dict = {}
     try:
-        price_frame = market_data.get_price_history(fetch, days=_history_days())
+        price_frame = market_data.get_price_history(
+            sorted({*holdings, _BENCH}), days=_history_days(), provenance=prov
+        )
     except Exception as exc:
         raise server_error("Market data fetch failed.", reason=type(exc).__name__) from exc
+    if not price_frame.empty:
+        # A pair that also trades at weekends is compared on stock-market days.
+        price_frame = price_frame[[is_session(day.date()) for day in price_frame.index]]
     if price_frame.empty:
         raise APIError(status=422, code="no_market_data", message="Could not fetch prices.")
 
-    weights = _mv_weights(holdings, tickers, price_frame)
+    weights, unpriced = _mv_weights(holdings, price_frame)
 
     scenarios = []
     for label, start, end in _EPISODES:
         try:
-            ep = _episode(price_frame, weights, start, end)
+            episode = _episode(price_frame, weights, start, end)
         except Exception:  # noqa: BLE001 - one bad episode shouldn't sink the rest
-            ep = None
-        if ep is None:
-            continue
-        scenarios.append({"label": label, "start": start, "end": end, **ep})
+            episode = None
+        if episode is None:
+            episode = {"missing": sorted(weights), "recovery_status": "unknown"}
+        elif unpriced:
+            episode["coverage"] = None  # a share of an unknown total is unknown
+        episode["missing"] = sorted({*episode["missing"], *unpriced})
+        scenarios.append({"label": label, "start": start, "end": end, **episode})
 
-    return {"scenarios": scenarios}
+    return {
+        "scenarios": scenarios,
+        "unpriced": unpriced,
+        "options_excluded": options,
+        "notes": _notes(scenarios, options, prov.get("basis") or {}),
+    }
+
+
+def _notes(scenarios: list[dict], options: list[str], basis: dict) -> list[str]:
+    notes = [
+        "This replays the stocks and funds you hold today, at today's weights. It is not "
+        "what your account earned at the time.",
+        (
+            "Cash, any margin loan and your options are left out."
+            if options
+            else "Cash and any margin loan are left out."
+        ),
+    ]
+    if any(row["missing"] and row["recovery_status"] != "unknown" for row in scenarios):
+        notes.append(
+            "A holding without prices in a period is left out of it, and the others are "
+            "scaled up to fill its place."
+        )
+    if basis:
+        dividends = all(kind == "adjusted_close" for kind in basis.values())
+        notes.append(
+            "Dividends are included, for your holdings and for the S&P 500."
+            if dividends
+            else "These are price changes only: dividends are not included."
+        )
+    return notes

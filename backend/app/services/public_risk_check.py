@@ -18,6 +18,8 @@ from typing import Iterable
 
 import numpy as np
 
+from libs.mindmarket_core.market_calendar import daily_returns
+
 _log = logging.getLogger(__name__)
 
 _STRESS_SHOCKS = (-0.05, -0.10, -0.20)
@@ -75,7 +77,7 @@ def run_check(holdings: Iterable) -> dict:
 
     # Portfolio daily returns (fixed current weights over the joint window —
     # the intersection of every priced ticker's history).
-    returns = closes.pct_change().dropna(how="any")
+    returns = daily_returns(frame[priced]).dropna(how="any")
     # If the joint window is thin, name the shortest-history ticker so the UI
     # can explain the dashes ("truncated by a recent IPO") rather than reading
     # them as a failure. Honest, additive — no math change.
@@ -104,7 +106,7 @@ def run_check(holdings: Iterable) -> dict:
     # Beta vs the market benchmark (for the simple stress rows).
     beta = None
     if _BENCHMARK in frame.columns and len(returns) >= 30:
-        bench = frame[_BENCHMARK].ffill().pct_change().reindex(returns.index).dropna()
+        bench = daily_returns(frame[_BENCHMARK]).reindex(returns.index).dropna()
         if len(bench) >= 30:
             w = np.array([weights[t] for t in returns.columns])
             port_series = (returns.loc[bench.index].to_numpy() @ w).ravel()

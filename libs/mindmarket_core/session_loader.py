@@ -22,6 +22,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from .market_calendar import daily_returns
 from .portfolio_scoring import AssetPosition
 
 
@@ -98,4 +99,4 @@ def returns_from_prices(prices: pd.DataFrame | None) -> pd.DataFrame:
     """
     if prices is None or getattr(prices, "empty", True):
         return pd.DataFrame()
-    return prices.pct_change(fill_method=None).dropna(how="all")
+    return daily_returns(prices).dropna(how="all")

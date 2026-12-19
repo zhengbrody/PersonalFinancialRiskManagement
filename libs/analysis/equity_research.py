@@ -311,7 +311,7 @@ def _rsi_from_closes(closes) -> Optional[float]:
 def _realized_vol(closes, window: int) -> Optional[float]:
     """Annualized realized volatility over the last ``window`` daily returns."""
     try:
-        rets = closes.pct_change().dropna()
+        rets = closes.pct_change(fill_method=None).dropna()
         if len(rets) < window:
             return None
         return _finite(float(rets.tail(window).std(ddof=1)) * math.sqrt(252.0))

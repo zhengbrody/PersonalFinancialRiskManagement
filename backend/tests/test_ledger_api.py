@@ -5,8 +5,11 @@ rules are proven in test_transaction_ledger_postgres.py."""
 import logging
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 from postgrest.exceptions import APIError as PostgrestError
+
+from backend.tests.market_rows import LAST_CLOSE, Clock, latest_rows
 
 BOOK = "55555555-5555-4555-8555-555555555555"
 BATCH = "88888888-8888-4888-8888-888888888888"
@@ -393,23 +396,18 @@ def test_performance_of_someone_elses_portfolio_is_not_found(test_client, db, au
 # ── the account value the return is measured against ────────────────────
 
 
-def _dated(prices, age_days=0):
-    import pandas as pd
-
-    frame = pd.DataFrame(prices)
-    end = pd.Timestamp.now().normalize() - pd.Timedelta(days=age_days)
-    frame.index = pd.date_range(end=end, periods=len(frame))
-    return frame
-
-
-def net_equity(monkeypatch, holdings, *, prices, option_rows=(), cash=100.0, loan=40.0):
-
+def net_equity(
+    monkeypatch, holdings, *, prices, option_rows=(), cash=100.0, loan=40.0, last_close=LAST_CLOSE
+):
     from backend.app.api.v1 import risk
     from backend.app.services import market_data, options_analytics
     from libs.auth.active_portfolio import ActivePortfolioContext
 
-    monkeypatch.setattr(market_data, "get_price_history", lambda tickers, **_: _dated(prices))
-    monkeypatch.setattr(market_data, "get_latest_prices", lambda tickers, **_: [])
+    frame = pd.DataFrame(prices)
+    frame.index = pd.date_range(end=last_close, periods=len(frame))
+    rows = lambda tickers, **_: latest_rows(frame, tickers)  # noqa: E731
+    monkeypatch.setattr(market_data, "get_latest_prices", rows)
+    monkeypatch.setattr(risk, "datetime", Clock)
     monkeypatch.setattr(
         options_analytics, "analyze_contracts", lambda specs: {"results": list(option_rows)}
     )
@@ -454,11 +452,11 @@ def test_an_incompletely_priced_account_has_no_value(monkeypatch, holdings, pric
     assert net_equity(monkeypatch, holdings, prices=prices, option_rows=option_rows) is None
 
 
-@pytest.mark.parametrize("age,priced", [(6, True), (9, False)])
-def test_an_old_price_is_no_price(monkeypatch, age, priced):
-    fresh = _dated
-    monkeypatch.setitem(globals(), "_dated", lambda prices: fresh(prices, age))
-    value = net_equity(monkeypatch, {"AAPL": {"shares": 1}}, prices={"AAPL": [5.0]})
+@pytest.mark.parametrize("last_close,priced", [("2026-12-09", True), ("2026-12-08", False)])
+def test_an_old_price_is_no_price(monkeypatch, last_close, priced):
+    value = net_equity(
+        monkeypatch, {"AAPL": {"shares": 1}}, prices={"AAPL": [5.0]}, last_close=last_close
+    )
     assert (value is not None) is priced
 
 
@@ -470,6 +468,6 @@ def test_an_unreachable_price_source_is_unpriced_not_an_error(monkeypatch):
     def boom(*_, **__):
         raise RuntimeError("down")
 
-    monkeypatch.setattr(market_data, "get_price_history", boom)
+    monkeypatch.setattr(market_data, "get_latest_prices", boom)
     context = ActivePortfolioContext(BOOK, {"AAPL": {"shares": 1}}, 0.0, 0.0, 0.0)
     assert risk.account_net_equity(context) is None

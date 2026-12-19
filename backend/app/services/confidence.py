@@ -14,7 +14,8 @@ Pure functions, no I/O.
 
 from __future__ import annotations
 
-from typing import Iterable, Optional
+from dataclasses import dataclass
+from typing import Iterable, Mapping, Optional
 
 from ..schemas.confidence import (
     ConfidenceLabel,
@@ -26,6 +27,7 @@ from ..schemas.confidence import (
     MissingReason,
     SourceType,
 )
+from .account_valuation import AccountValue
 from .providers import registry
 
 # ── label thresholds (one place; each surface still computes its own float) ───
@@ -112,6 +114,80 @@ def field_provenance(
         missing_reason=missing_reason,
         note=note,
     )
+
+
+_GAP_REASON: dict[str, MissingReason] = {
+    "no_price": "empty",
+    "option_unpriced": "empty",
+    "stale_price": "stale_fallback",
+    "invalid_quantity": "unsupported",
+    "unsupported_asset": "unsupported",
+}
+
+
+@dataclass(frozen=True)
+class PriceCoverage:
+    """How much of an account the prices behind an answer cover.
+
+    ``by_value`` is ``None`` while any holding has no current value: its share
+    of an unknown total is unknown, however few holdings are affected."""
+
+    holdings: int
+    missing: dict[str, MissingReason]  # holdings the answer had to leave out
+    by_value: Optional[float]
+
+    @property
+    def covered(self) -> int:
+        return self.holdings - len(self.missing)
+
+    @property
+    def by_count(self) -> float:
+        return self.covered / self.holdings if self.holdings else 0.0
+
+    @property
+    def share(self) -> float:
+        return self.by_count if self.by_value is None else self.by_value
+
+    def reasons(self) -> list[ConfidenceReason]:
+        if self.by_value is not None or not self.missing:
+            return []
+        return [
+            ConfidenceReason(
+                code="value_coverage_unknown",
+                severity="watch",
+                detail=(
+                    f"{self.covered} of {self.holdings} holdings have usable prices. What share "
+                    "of your money that is cannot be known until the others have a price."
+                ),
+            )
+        ]
+
+
+def price_coverage(
+    value: AccountValue, sources: Mapping[str, str], short_history: Iterable[str] = ()
+) -> PriceCoverage:
+    """Coverage over every holding: a stock or fund needs a price history and a
+    current price, an option needs a current price.
+
+    ``sources`` names who supplied each ticker's history; ``short_history`` are
+    the tickers whose history was too short to use."""
+    have, short = {t.upper() for t in sources}, {t.upper() for t in short_history}
+    missing: dict[str, MissingReason] = {}
+    for holding in value.holdings:
+        if holding.gap:
+            missing[holding.ticker] = _GAP_REASON[holding.gap]
+        elif holding.kind == "equity" and holding.ticker.upper() not in have:
+            missing[holding.ticker] = "empty"
+        elif holding.kind == "equity" and holding.ticker.upper() in short:
+            missing[holding.ticker] = "insufficient_history"
+
+    by_value = None
+    if value.complete:
+        sizes = {h.ticker: abs(float(h.value or 0)) for h in value.holdings}
+        total = sum(sizes.values())
+        left_out = sum(sizes[name] for name in missing)
+        by_value = 1.0 - left_out / total if total > 0 else 0.0
+    return PriceCoverage(len(value.holdings), missing, by_value)
 
 
 def cross_source_agreement(values: Iterable[float], *, rel_tol: float = 0.02) -> Optional[float]:
