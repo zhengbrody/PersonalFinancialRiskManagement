@@ -90,7 +90,7 @@ test.describe("analyze workspace", () => {
 
     // Nothing on the stage is wider than the screen.
     const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(1);
   });
@@ -159,7 +159,7 @@ test.describe("analyze workspace", () => {
     await expect(page.getByRole("button", { name: "Run backtest" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Run attribution" })).toBeVisible();
     const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(1);
   });
@@ -213,7 +213,7 @@ test.describe("analyze workspace", () => {
     await expect(card.getByText(/would not reach that point/)).toBeVisible();
     await expect(card.getByText(/options are not included/)).toBeVisible();
     await expect(card.getByText(/fatter tails/)).toBeVisible();
-    // innerWidth grows with an overflowing page on mobile, so compare with the
+    // document.documentElement.clientWidth grows with an overflowing page on mobile, so compare with the
     // device's own width instead.
     const rightEdge = await card.evaluate((el) =>
       Math.max(...[el, ...el.querySelectorAll("*")].map((n) => n.getBoundingClientRect().right)),

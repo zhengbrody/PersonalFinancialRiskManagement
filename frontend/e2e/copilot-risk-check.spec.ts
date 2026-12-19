@@ -108,7 +108,7 @@ test("check, inspect evidence and option bounds without leaving the conversation
   await expect(page).toHaveURL(/\/copilot$/);
   expect(
     await page.evaluate(
-      () => document.documentElement.scrollWidth - innerWidth,
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     ),
   ).toBeLessThanOrEqual(1);
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));

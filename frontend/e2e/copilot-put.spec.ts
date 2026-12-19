@@ -53,7 +53,7 @@ test("cash-secured put stays hypothetical in the existing conversation", async (
   await expect(page.getByText("Cash covered under your confirmed assumptions")).toBeVisible();
   await expect(page.getByText("-$1.00", { exact: true })).toBeVisible();
   await expect(page.getByTestId("copilot-input")).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.getByLabel("Save this original hypothetical Put calculation as a draft RiskPlan. This does not place a trade.").check();
   await page.getByRole("button", { name: "Confirm save Put plan" }).click();
   await expect(page.getByText("Original calculation saved. No holdings were changed.")).toBeVisible();

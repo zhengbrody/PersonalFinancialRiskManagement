@@ -8,6 +8,7 @@
 
 import { test, expect } from "./support/fixtures";
 import { seedSession } from "./support/auth";
+import report from "./fixtures/risk-report.json";
 
 test.use({ viewport: { width: 390, height: 844 } });
 
@@ -28,6 +29,31 @@ test.describe("no horizontal scroll at 390px", () => {
   }
 
 });
+
+// The report is the longest page and the only one with wide tables next to charts.
+for (const width of [320, 390]) {
+  test(`the full risk report fits ${width}px and no chart label is cut off`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await seedSession(page);
+    await page.route("**/api/v1/risk/report_from_active", (route) =>
+      route.fulfill({ json: { data: report, error: null, meta: { request_id: "e2e" } } }),
+    );
+    await page.goto("/analyze?view=drivers");
+    await expect(page.getByText("Factor betas").first()).toBeVisible();
+    const charts = page.getByTestId("bar-chart");
+    await expect(charts.first().locator("svg text").first()).toBeVisible();
+    expect(await pageOverflowPx(page)).toBeLessThanOrEqual(1);
+    const cut = await charts.evaluateAll((all) =>
+      all.flatMap((chart) => {
+        const left = chart.getBoundingClientRect().left;
+        return [...chart.querySelectorAll("svg text")]
+          .filter((text) => text.getBoundingClientRect().left < left - 1)
+          .map((text) => text.textContent);
+      }),
+    );
+    expect(cut).toEqual([]);
+  });
+}
 
 // The last width is a phone whose text is set to twice the size.
 for (const [width, textSize] of [[320, "100%"], [390, "100%"], [768, "100%"], [390, "200%"]] as const) {
