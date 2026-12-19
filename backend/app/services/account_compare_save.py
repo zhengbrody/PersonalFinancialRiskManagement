@@ -32,7 +32,6 @@ from ..schemas.account_compare import (
     ReviewChange,
     SaveAccountPlan,
     SavedAccountPlan,
-    UserPlan,
 )
 from ..schemas.copilot_compare import ComparisonReceipt
 from . import account_compare, comparison_replay, comparison_save, risk_plans
@@ -268,12 +267,14 @@ def reproduces(signed: SignedComparison) -> bool:
 # ── saving and reading ─────────────────────────────────────────────
 
 
-def default_title(plan: UserPlan) -> str:
-    if not plan.changes:
+def default_title(result: PlanResult) -> str:
+    if result.kind == "preference_only":
+        return "Same holdings, another risk preference"
+    if not result.plan.changes:
         return "Keep the account as it is"
     parts = [
         f"{'Sell' if c.amount_usd < 0 else 'Buy'} ${abs(c.amount_usd):,.2f} of {c.ticker}"
-        for c in plan.changes
+        for c in result.plan.changes
     ]
     title = "What if: " + ", ".join(parts)
     return title if len(title) <= 120 else title[:117] + "..."
@@ -336,6 +337,7 @@ def load(
     if row is None:
         raise APIError(404, "account_plan_missing", "No saved plan was found.")
     saved, signed, _ = verified_row(row, user_id, portfolio_id)
+    _copy_to_list(access_token, user_id, saved)
     return saved, signed
 
 
@@ -365,7 +367,7 @@ def save(
         raise APIError(
             409, "comparison_version_changed", "The calculation changed. Run the comparison again."
         )
-    title = (body.title or "").strip() or default_title(signed.result.plan.plan)
+    title = (body.title or "").strip() or default_title(signed.result.plan)
     record, signature = _confirm(user_id, portfolio_id, result_id, body, title, now)
     row = comparison_save.store(access_token, record, signature)
     return _stored(access_token, user_id, portfolio_id, row, body.receipt)
@@ -410,7 +412,7 @@ def _stored(
 
 def _copy_to_list(access_token: str, user_id: str, saved: SavedAccountPlan) -> None:
     """Copy the title and date to the plan list. The plan is already saved, so a
-    failure here is logged and retried by the next save of the same result."""
+    failure here is logged and tried again whenever the plan is opened."""
     plan_id = str(saved.plan_id)
     try:
         row = risk_plans.get_plan(access_token, user_id, plan_id)
@@ -433,7 +435,13 @@ def history_days(signed: SignedComparison, now: datetime) -> int:
 
 
 def review_symbols(signed: SignedComparison, context: ActivePortfolioContext) -> list[str]:
-    return sorted({*signed.account.holdings, *account_compare.stock_tickers(context)})
+    planned = (c.ticker for c in signed.result.plan.plan.changes)
+    return sorted({*signed.account.holdings, *planned, *account_compare.stock_tickers(context)})
+
+
+def _closes_on(prices: pd.DataFrame, day: str) -> dict[str, Decimal]:
+    row = prices.loc[prices.index.strftime("%Y-%m-%d") == day].iloc[0]
+    return {t: Decimal(str(float(v))) for t, v in row.items() if pd.notna(v)}
 
 
 def _watched(saved: SavedAccountPlan, side: CompareSide) -> float | None:
@@ -498,49 +506,41 @@ def _change(
     signed: SignedComparison,
     now_side: CompareSide,
     context: ActivePortfolioContext,
-    prices: pd.DataFrame,
+    then_closes: dict[str, Decimal],
     closes: dict[str, Decimal],
-) -> tuple[ReviewChange, dict[str, Decimal]]:
+    ratios: dict[str, Decimal],
+) -> ReviewChange:
     """Today's net equity minus the saved one, in dollars that add up.
 
     price: the saved shares at today's price; holdings: different shares, at
     today's price; cash and loan: recorded changes, including sale proceeds and
-    deposits, which can't be told apart here."""
-    day = signed.result.snapshot.price_as_of
-    then = signed.prices.frame()
-    then_closes = {
-        t: Decimal(str(float(v)))
-        for t, v in then.loc[then.index.strftime("%Y-%m-%d") == day].iloc[0].items()
-    }
-    ratios = {t: _split_ratio(prices, t, day, then_closes[t]) for t in signed.account.holdings}
+    deposits, which can't be told apart here; unexplained: the rest, normally
+    nothing or a cent of rounding."""
+    saved, held = signed.account, signed.account.holdings
     total = Decimal(str(now_side.net_equity)) - Decimal(str(signed.result.baseline.net_equity))
     cash = usd(
-        Decimal(str(context.cash_balance))
-        - Decimal(str(context.margin_loan))
-        - Decimal(str(signed.account.cash_balance))
-        + Decimal(str(signed.account.margin_loan))
+        (Decimal(str(context.cash_balance)) - Decimal(str(context.margin_loan)))
+        - (Decimal(str(saved.cash_balance)) - Decimal(str(saved.margin_loan)))
     )
-    rest = total - Decimal(str(cash))
-    if any(t not in closes for t in signed.account.holdings):
-        # A holding since sold has no price today: the split can't be known.
-        return ReviewChange(cash_and_loan_effect_usd=cash, unexplained_usd=usd(rest)), ratios
-    price = usd(
-        sum(
-            (
-                Decimal(str(h["shares"])) * (ratios[t] * closes[t] - then_closes[t])
-                for t, h in signed.account.holdings.items()
-            ),
-            Decimal(0),
-        )
-    )
-    return (
-        ReviewChange(
-            price_effect_usd=price,
-            holdings_effect_usd=usd(rest - Decimal(str(price))),
-            cash_and_loan_effect_usd=cash,
-            unexplained_usd=0.0,
-        ),
-        ratios,
+    price = holdings = None
+    if all(t in closes for t in held):
+        # Otherwise a holding since sold has no price today, and how much of
+        # the change was price can't be known.
+        price_sum = holdings_sum = Decimal(0)
+        for ticker in {*held, *context.holdings}:
+            then = Decimal(str(held[ticker]["shares"])) if ticker in held else Decimal(0)
+            now = context.holdings.get(ticker, {}).get("shares", 0)
+            if ticker in held:
+                price_sum += then * (ratios[ticker] * closes[ticker] - then_closes[ticker])
+                then *= ratios[ticker]
+            holdings_sum += (Decimal(str(now)) - then) * closes[ticker]
+        price, holdings = usd(price_sum), usd(holdings_sum)
+    known = sum((Decimal(str(v)) for v in (price, holdings, cash) if v is not None), Decimal(0))
+    return ReviewChange(
+        price_effect_usd=price,
+        holdings_effect_usd=holdings,
+        cash_and_loan_effect_usd=cash,
+        unexplained_usd=usd(total - known),
     )
 
 
@@ -548,6 +548,7 @@ def _stale(
     saved: SavedAccountPlan,
     signed: SignedComparison,
     context: ActivePortfolioContext,
+    then_closes: dict[str, Decimal],
     closes: dict[str, Decimal],
     ratios: dict[str, Decimal],
     preference: int,
@@ -555,12 +556,11 @@ def _stale(
     """What the plan took for granted that is no longer so, in plain words."""
     notes: list[str] = []
     changed = {c.ticker: c.amount_usd for c in saved.plan.plan.changes}
-    then_values = {p.ticker: p.market_value for p in saved.baseline.positions}
     for ticker, holding in sorted(signed.account.holdings.items()):
         current = context.holdings.get(ticker)
         shares_then = float(holding["shares"])
         shares_now = float(current["shares"]) if current else 0.0
-        if ratios.get(ticker, Decimal(1)) != 1:
+        if ratios[ticker] != 1:
             notes.append(
                 f"{ticker} looks like it had a share split since then. Check that your share "
                 "count is up to date."
@@ -578,14 +578,13 @@ def _stale(
                 notes.append(
                     f"Your {ticker} is worth ${worth:,.2f}, less than the ${-amount:,.2f} in the plan."
                 )
-        before = Decimal(str(then_values.get(ticker, 0)))
-        if ticker in changed and ticker in closes and before:
-            after = Decimal(str(shares_then)) * ratios[ticker] * closes[ticker]
-            move = float(after / before - 1)
-            if abs(move) >= MATERIAL_MOVE:
-                notes.append(f"The price of {ticker} is {move:+.1%} since the plan.")
     for ticker in sorted(set(context.holdings) - set(signed.account.holdings)):
         notes.append(f"{ticker} is new in your holdings.")
+    for ticker in changed:
+        if ticker in closes:
+            move = float(ratios[ticker] * closes[ticker] / then_closes[ticker] - 1)
+            if abs(move) >= MATERIAL_MOVE:
+                notes.append(f"The price of {ticker} is {move:+.1%} since the plan.")
     for label, then, current_value in (
         ("cash", signed.account.cash_balance, context.cash_balance),
         ("loan", signed.account.margin_loan, context.margin_loan),
@@ -663,12 +662,10 @@ def review(
             execution_evidence=evidence,
         )
     day = today.snapshot.price_as_of
-    closes = {
-        t: Decimal(str(float(v)))
-        for t, v in prices.loc[prices.index.strftime("%Y-%m-%d") == day].iloc[0].items()
-        if pd.notna(v)
-    }
-    change, ratios = _change(signed, today.baseline, context, prices, closes)
+    closes = _closes_on(prices, day)
+    then_day = signed.result.snapshot.price_as_of
+    then_closes = _closes_on(signed.prices.frame(), then_day)
+    ratios = {t: _split_ratio(prices, t, then_day, v) for t, v in then_closes.items()}
     material, detail = _material(saved, today.baseline)
     return AccountPlanReview(
         saved=saved,
@@ -677,8 +674,10 @@ def review(
         status_detail=detail,
         now=today.baseline,
         now_price_as_of=day,
-        net_equity_change=change,
+        net_equity_change=_change(signed, today.baseline, context, then_closes, closes, ratios),
         execution_evidence=evidence,
-        stale_assumptions=_stale(saved, signed, context, closes, ratios, risk_preference),
+        stale_assumptions=_stale(
+            saved, signed, context, then_closes, closes, ratios, risk_preference
+        ),
         material_change=material,
     )

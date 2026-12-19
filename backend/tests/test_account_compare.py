@@ -648,8 +648,20 @@ def test_a_failed_list_copy_does_not_hide_a_successful_save(call, world, compare
     assert saved["title"] == "Mine"
     assert world.db.plans[saved["plan_id"]]["title"] == "Test reducing AAA"
     world.db.fail_updates = False
-    call("POST", save_url(compared), save_body(compared, title="Mine"))
-    assert world.db.plans[saved["plan_id"]]["title"] == "Mine"
+    # Opening the plan repairs the list, but never replaces a title the user edited.
+    assert call("GET", read_url(compared)) == saved
+    row = world.db.plans[saved["plan_id"]]
+    assert row["title"] == "Mine"
+    row["title"] = "Renamed"
+    call("GET", read_url(compared))
+    assert row["title"] == "Renamed"
+
+
+def test_an_untitled_preference_plan_says_what_it_is(call, compared):
+    data = call("POST", COMPARE, request(KEEP, risk_preference=5))
+    assert call("POST", save_url(data), save_body(data))["title"] == (
+        "Same holdings, another risk preference"
+    )
 
 
 def test_each_of_two_plans_saves_once(call, world):
@@ -807,6 +819,41 @@ def test_review_splits_the_change_in_dollars_that_add_up(call, world, saved):
     assert "You held 100 shares of AAA and now hold 80." in text
     assert "The price of AAA is +10.0% since the plan." in text
     assert "cash was $5,000.00 and is now $7,700.00" in text
+
+
+def test_a_cent_of_rounding_is_not_called_a_trade(call, world):
+    # One share, $10.004 then $10.008: shown as $10.00 and $10.01, while the
+    # price effect, $0.004, shows as $0.00. Nobody traded, so the cent is left over.
+    world.prices["AAA"] *= 10.004 / 100
+    world.context = world.book(holdings={"AAA": {"shares": 1}}, cash=0.0)
+    data = call("POST", COMPARE, request(KEEP))
+    saved = call("POST", save_url(data), save_body(data))
+    later(world, AAA=10.008)
+    assert review(call, saved)["net_equity_change"] == {
+        "price_effect_usd": 0,
+        "holdings_effect_usd": 0,
+        "cash_and_loan_effect_usd": 0,
+        "unexplained_usd": 0.01,
+    }
+
+
+def test_review_of_a_planned_purchase_reads_its_price_too(call, world):
+    data = call("POST", COMPARE, request({"changes": [change("NEW", 1000)]}))
+    saved = call("POST", save_url(data), save_body(data))
+    later(world, NEW=22.0)
+    # Bought 50 NEW at $22 = $1,100 out of cash.
+    world.context = world.book(
+        holdings={**world.context.holdings, "NEW": {"shares": 50}}, cash=3900.0
+    )
+    result = review(call, saved)
+    assert result["net_equity_change"] == {
+        "price_effect_usd": 0,
+        "holdings_effect_usd": 1100,
+        "cash_and_loan_effect_usd": -1100,
+        "unexplained_usd": 0,
+    }
+    assert "NEW is new in your holdings." in result["stale_assumptions"]
+    assert "The price of NEW is +10.0% since the plan." in result["stale_assumptions"]
 
 
 def test_review_does_not_read_a_split_as_a_loss(call, world, saved):
