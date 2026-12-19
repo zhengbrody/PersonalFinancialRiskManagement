@@ -110,7 +110,6 @@ vi.mock("@/components/score-gauge", async (importOriginal) => ({
 }));
 vi.mock("@/components/risk-diagnosis", () => ({
   RiskDiagnosis: () => <div>diagnosis</div>,
-  ActionCards: () => <div>action-cards</div>,
 }));
 vi.mock("@/components/risk-alerts-card", () => ({
   RiskAlertsCard: ({ input, source }: { input: unknown; source: string }) =>
@@ -197,12 +196,13 @@ describe("AnalyzeWorkspace", () => {
     expect(pushMock).toHaveBeenCalledWith("/analyze?view=drivers");
     expect(recordMutate).not.toHaveBeenCalledWith("first_stress_test_at");
   });
-  it("renders the 5 stage tabs and shows the active book name", () => {
+  it("renders the 5 stage tabs under one page title", () => {
     render(<AnalyzeWorkspace />);
     for (const label of ["Overview", "Drivers", "Stress Test", "Action Plan", "History"]) {
       expect(screen.getByRole("tab", { name: label })).toBeInTheDocument();
     }
-    expect(screen.getByRole("heading", { name: "Book A" })).toBeInTheDocument();
+    // The portfolio's name is in the bar above, next to the switcher.
+    expect(screen.getByRole("heading", { level: 1, name: "Analyze" })).toBeInTheDocument();
   });
 
   it("shows the Overview stage by default and drives the tab from ?view=", () => {
@@ -323,11 +323,11 @@ describe("AnalyzeWorkspace", () => {
     ).toBeTruthy();
   });
 
-  it("shows in Action Plan what weighs on the score and what to consider", () => {
+  it("says once in Action Plan what weighs on the score", () => {
     searchState.view = "plan";
     render(<AnalyzeWorkspace />);
     expect(screen.getByText("improve-score")).toBeInTheDocument();
-    expect(screen.getByText("action-cards")).toBeInTheDocument();
+    expect(screen.queryByText("What to consider")).not.toBeInTheDocument();
   });
 
   it("shows total value over time in History", () => {

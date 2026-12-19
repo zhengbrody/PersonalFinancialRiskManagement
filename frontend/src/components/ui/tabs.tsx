@@ -9,7 +9,8 @@
 import { useId, useRef } from "react";
 import { cn } from "@/lib/utils";
 
-export type TabItem = { value: string; label: string };
+/** `short` is the part of the label shown on a phone, when all of it won't fit. */
+export type TabItem = { value: string; label: string; short?: string };
 
 // Shared id helpers so a caller can wire aria-labelledby/aria-controls between
 // the Tabs and its own panels (the panels live outside this component).
@@ -69,6 +70,7 @@ export function Tabs({
             role="tab"
             id={tabId(base, t.value)}
             aria-selected={active}
+            aria-label={t.short ? t.label : undefined}
             aria-controls={idBase ? tabPanelId(base, t.value) : undefined}
             tabIndex={active ? 0 : -1}
             onClick={() => onValueChange(t.value)}
@@ -80,7 +82,14 @@ export function Tabs({
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
-            {t.label}
+            {t.short ? (
+              <>
+                <span className="sm:hidden">{t.short}</span>
+                <span className="max-sm:hidden">{t.label}</span>
+              </>
+            ) : (
+              t.label
+            )}
           </button>
         );
       })}

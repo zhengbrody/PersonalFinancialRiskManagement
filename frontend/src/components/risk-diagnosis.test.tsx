@@ -1,5 +1,5 @@
 /**
- * RiskDiagnosis / ActionCards renderer tests.
+ * RiskDiagnosis renderer tests.
  *
  * Presentational components, fed the explain query state directly (no network,
  * no auth).
@@ -7,7 +7,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { ActionCards, RiskDiagnosis } from "./risk-diagnosis";
+import { RiskDiagnosis } from "./risk-diagnosis";
 import type { RiskExplain } from "@/lib/queries";
 
 // analytics is a prod-only no-op; stub so the effect never touches PostHog.
@@ -80,18 +80,5 @@ describe("RiskDiagnosis", () => {
     const href = screen.getByRole("link", { name: /ask copilot/i }).getAttribute("href")!;
     expect(new URL(href, "https://x.test").searchParams.get("q")).toMatch(/main risks/);
     expect(screen.getByText(/nothing is sent until you press ask/i)).toBeInTheDocument();
-  });
-});
-
-describe("ActionCards", () => {
-  it("renders each action with its disclaimer", () => {
-    render(<ActionCards explain={BASE} loading={false} />);
-    expect(screen.getByText(/single-name concentration in NVDA/i)).toBeInTheDocument();
-    expect(screen.getByText(/educational, not financial advice/i)).toBeInTheDocument();
-  });
-
-  it("shows a calm message when there are no actions", () => {
-    render(<ActionCards explain={{ ...BASE, suggested_actions: [] }} loading={false} />);
-    expect(screen.getByText(/none of the checks/i)).toBeInTheDocument();
   });
 });

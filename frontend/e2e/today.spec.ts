@@ -117,7 +117,8 @@ test("an account that could not be fully priced shows its gaps, not a net equity
     await expect(value).toContainText("Known value");
     await expect(value).toContainText("3 of 5 holdings have a price, so this is not your net equity.");
     await expect(value.getByRole("link", { name: "Fix in Holdings" })).toBeVisible();
-    await expect(page.getByText("known part only")).toBeVisible();
+    await expect(page.getByRole("region", { name: /If all your stocks/ })).toContainText("known part only");
+    await expect(page.getByRole("link", { name: /Health Score/ })).toContainText("known part only");
     await expect(page.getByRole("link", { name: "Test a change" })).toHaveCount(0);
     await expectNoSidewaysScroll(page);
   }
@@ -135,7 +136,12 @@ test("hiding amounts covers the page, the chart readout and the next visit to Ho
     .getByRole("link", { name: "Holdings", exact: true })
     .click();
   await expect(page.getByTestId("today-net-equity")).toHaveText("Hidden");
-  await expect(main).not.toContainText(/\$\s?\d/);
+  // The list has to be there before its absence of amounts means anything. The
+  // price of one share is public and says nothing about this account.
+  await expect(page.getByRole("button", { name: /^AAA/ })).toBeVisible();
+  const text = (await main.textContent())!;
+  expect(text).toContain("Hidden at $100.00");
+  expect(text.replace(/Hidden at \$[\d.,]+\d/g, "")).not.toMatch(/\$\s?\d/);
 });
 
 test("the chart is read with the keyboard, the mouse or a finger", async ({ page, isMobile }) => {

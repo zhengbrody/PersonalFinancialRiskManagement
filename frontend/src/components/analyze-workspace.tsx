@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScoreGauge, scoreBand } from "@/components/score-gauge";
-import { ActionCards, RiskDiagnosis } from "@/components/risk-diagnosis";
+import { RiskDiagnosis } from "@/components/risk-diagnosis";
 import { RiskAlertsCard } from "@/components/risk-alerts-card";
 import { RiskFitPrompt } from "@/components/risk-fit-prompt";
 import { ScoreDetails } from "@/components/score-details";
@@ -81,8 +81,8 @@ const QuantAttribution = dynamic(
 const VIEWS = [
   { value: "overview", label: "Overview" },
   { value: "drivers", label: "Drivers" },
-  { value: "stress", label: "Stress Test" },
-  { value: "plan", label: "Action Plan" },
+  { value: "stress", label: "Stress Test", short: "Stress" },
+  { value: "plan", label: "Action Plan", short: "Plan" },
   { value: "history", label: "History" },
 ] as const;
 type View = (typeof VIEWS)[number]["value"];
@@ -177,25 +177,7 @@ export function AnalyzeWorkspace() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0 space-y-2">
-          <p className="text-xs font-medium uppercase tracking-widest text-primary">
-            Risk workspace
-          </p>
-          <h1 className="break-words text-3xl font-semibold tracking-tight sm:text-4xl">
-            {current ? current.name : "Analyze"}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            One workspace. From understanding risk to testing your next move.
-          </p>
-        </div>
-        <Link
-          href="/portfolios"
-          className="workspace-nav-link border border-border bg-card"
-        >
-          Manage holdings
-        </Link>
-      </header>
+      <h1 className="text-2xl font-semibold tracking-tight">Analyze</h1>
 
       <div className="overflow-x-auto">
         <Tabs
@@ -203,22 +185,13 @@ export function AnalyzeWorkspace() {
           value={view}
           onValueChange={setView}
           idBase={TAB_BASE}
-          className="flex w-full rounded-2xl p-1.5 [&>button]:flex-1"
+          className="flex w-full flex-nowrap gap-0 rounded-2xl [&>button]:flex-1 [&>button]:whitespace-nowrap max-sm:[&>button]:px-1 max-sm:[&>button]:text-[0.8125rem]"
         />
       </div>
 
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-5">
-        <div className="max-w-2xl space-y-1">
-          <h2 className="text-lg font-semibold tracking-tight">
-            {STAGE_GUIDE[view].title}
-          </h2>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            {STAGE_GUIDE[view].description}
-          </p>
-        </div>
-        <span className="rounded-full bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground">
-          {VIEWS.findIndex((item) => item.value === view) + 1} / 5 views
-        </span>
+      <div className="max-w-2xl space-y-1">
+        <h2 className="text-lg font-semibold tracking-tight">{STAGE_GUIDE[view].title}</h2>
+        <p className="text-sm leading-relaxed text-muted-foreground">{STAGE_GUIDE[view].description}</p>
       </div>
 
       {/* Visited stages stay mounted (hidden) so returning is instant + no refetch. */}
@@ -268,12 +241,10 @@ export function AnalyzeWorkspace() {
           <HistoryStage />
         </StagePanel>
       )}
-      <footer className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5">
-        <p className="text-sm text-muted-foreground">
-          Explore at your own pace. Your holdings stay unchanged.
-        </p>
+      <footer className="flex justify-end border-t border-border pt-5">
         <Button
           variant="outline"
+          className="h-11"
           onClick={() => setView(STAGE_GUIDE[view].next)}
         >
           {STAGE_GUIDE[view].cta}
@@ -540,7 +511,6 @@ function StressStage({
 function PlanStage({ onRunAgain }: { onRunAgain: (seed: SavedSeed) => void }) {
   const score = useActiveScore();
   const { activePortfolioId } = usePortfolioContext();
-  const explain = useScoreExplain(score.data);
   return (
     <div className="space-y-6">
       <Card>
@@ -556,14 +526,6 @@ function PlanStage({ onRunAgain }: { onRunAgain: (seed: SavedSeed) => void }) {
         </CardContent>
       </Card>
       {score.data && <ImproveScore score={score.data} />}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">What to consider</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ActionCards explain={explain.data} loading={explain.isLoading} />
-        </CardContent>
-      </Card>
     </div>
   );
 }

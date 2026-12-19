@@ -179,61 +179,6 @@ export function RiskDiagnosis({
   );
 }
 
-/** Things to check next: the reason, the number behind it and where to look. */
-export function ActionCards({
-  explain,
-  loading,
-}: {
-  explain: RiskExplain | undefined;
-  loading: boolean;
-}) {
-  if (loading && !explain) return <DiagnosisSkeleton />;
-  if (!explain) return null;
-
-  if (explain.suggested_actions.length === 0) {
-    return (
-      <Card>
-        <CardContent className="py-6 text-sm text-muted-foreground">
-          None of the checks on this page crossed a warning level.
-        </CardContent>
-      </Card>
-    );
-  }
-
-  return (
-    <div className="space-y-3">
-      {explain.suggested_actions.map((a, i) => (
-        <Card key={i}>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">{a.reason}</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            {a.evidence && (
-              <p>
-                <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                  Why
-                </span>
-                <br />
-                {a.evidence}
-              </p>
-            )}
-            {a.next_step && (
-              <p>
-                <span className="text-xs uppercase tracking-wide text-muted-foreground">
-                  Possible next step
-                </span>
-                <br />
-                {a.next_step}
-              </p>
-            )}
-            <p className="text-xs italic text-muted-foreground">{a.disclaimer}</p>
-          </CardContent>
-        </Card>
-      ))}
-    </div>
-  );
-}
-
 function DiagnosisSkeleton() {
   return (
     <Card>
