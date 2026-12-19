@@ -71,6 +71,7 @@ def test_a_correct_sentence_passes(text):
         ("Your volatility is 12%.", "metric"),
         # small whole numbers are still figures next to a metric
         ("Your beta is 3.", "metric"),
+        ("您的条件在险价值为2.1%。", "metric"),  # the 2.1% is VaR, not CVaR
         ("Your score moved 7 points.", "number"),
         # right number, wrong stock, or a stock nobody computed
         ("MSFT is 40.0% of your holdings.", "symbol"),

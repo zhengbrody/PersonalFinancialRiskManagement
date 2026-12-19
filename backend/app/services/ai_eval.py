@@ -468,7 +468,7 @@ def match_claims(claims: list[dict], evidence_values, assumption_values=()) -> d
 
 # evidence label word → how a sentence may name it. Longer names come first.
 _METRIC_NAMES: tuple[tuple[str, str], ...] = (
-    ("cvar", r"conditional var|cvar|expected shortfall|条件风险价值"),
+    ("cvar", r"conditional var|cvar|expected shortfall|条件(?:风险|在险)价值"),
     ("health score", r"health score|健康评分|组合评分|评分"),
     ("portfolio value", r"portfolio value|组合市值|组合价值"),
     ("margin cost", r"margin cost"),
