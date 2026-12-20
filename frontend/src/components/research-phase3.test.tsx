@@ -11,6 +11,22 @@ vi.mock("@/lib/queries", () => ({
   useAnalystReport: () => useAnalystReport(),
 }));
 
+vi.mock("recharts", () => {
+  const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
+  const Noop = () => null;
+  return {
+    ResponsiveContainer: Pass,
+    BarChart: ({ data }: { data: unknown }) => (
+      <div data-testid="chart" data-rows={JSON.stringify(data)} />
+    ),
+    Bar: Noop,
+    Cell: Noop,
+    Tooltip: Noop,
+    XAxis: Noop,
+    YAxis: Noop,
+  };
+});
+
 import { EarningsComparison } from "./earnings-comparison";
 import { ResearchThesis } from "./research-thesis";
 import { AnalystReportView } from "./analyst-report";
@@ -51,6 +67,26 @@ describe("EarningsComparison", () => {
     expect(screen.getByText("Beat")).toBeInTheDocument(); // revenue beat
     expect(screen.getByText("Miss")).toBeInTheDocument(); // eps miss
     expect(screen.getByText(/missing data/i)).toBeInTheDocument();
+  });
+
+  it("draws the reported revenue, not whole billions", () => {
+    const quarter = EARNINGS.earnings.periods[0];
+    useEarnings.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        earnings: {
+          ...EARNINGS.earnings,
+          periods: [
+            { ...quarter, period: "2026-Q2", revenue: 3.5e9 },
+            { ...quarter, period: "2026-Q1", revenue: 3.11e9 },
+          ],
+        },
+      },
+    });
+    render(<EarningsComparison ticker="AAPL" />);
+    const rows = JSON.parse(screen.getByTestId("chart").dataset.rows!);
+    expect(rows.map((r: { revenue: number }) => r.revenue)).toEqual([3.11e9, 3.5e9]);
   });
 
   it("shows a loading skeleton", () => {
