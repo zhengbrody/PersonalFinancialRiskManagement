@@ -15,9 +15,8 @@ from pydantic import BaseModel, Field
 from .research import DataProvenanceItem, MissingDataItem
 
 _DISCLAIMER = (
-    "Educational and research use only — not investment advice. Earnings figures "
-    "and beat/miss are computed deterministically from provider data; missing "
-    "estimates or transcripts are listed explicitly."
+    "For education and research only, not investment advice. A quarter is only "
+    "called a beat or a miss where there was an analyst estimate."
 )
 
 

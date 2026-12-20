@@ -11,29 +11,24 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { DataConfidence } from "@/components/data-confidence";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DetailSection } from "@/components/ui/detail-section";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DataTable, type Column } from "@/components/ui/data-table";
-import { TickerNews } from "@/components/ticker-news";
-import { ResearchCoverageCard } from "@/components/research-coverage";
-import { LearnHint } from "@/components/learn-hint";
-import { ReportExportButton } from "@/components/report-export-button";
-import { ResearchTestDrawer } from "@/components/research-test-drawer";
-import { usePortfolioContext } from "@/lib/portfolio-context";
-import { ResearchFinancials } from "@/components/research-financials";
-import { ResearchCharts } from "@/components/research-charts";
-import { ValuationDcf } from "@/components/valuation-dcf";
-import { PeersComparison } from "@/components/peers-comparison";
-import { EarningsComparison } from "@/components/earnings-comparison";
-import { ResearchThesis } from "@/components/research-thesis";
 import { AnalystReportView } from "@/components/analyst-report";
+import { EarningsComparison } from "@/components/earnings-comparison";
+import { LearnHint } from "@/components/learn-hint";
+import { PeersComparison } from "@/components/peers-comparison";
+import { ReportExportButton } from "@/components/report-export-button";
+import { ResearchCharts } from "@/components/research-charts";
+import { ResearchCoverageList } from "@/components/research-coverage";
+import { ResearchFinancials } from "@/components/research-financials";
+import { ResearchTestDrawer } from "@/components/research-test-drawer";
+import { ResearchThesis } from "@/components/research-thesis";
+import { TickerNews } from "@/components/ticker-news";
+import { ValuationDcf } from "@/components/valuation-dcf";
+import { usePortfolioContext } from "@/lib/portfolio-context";
+import { day, pct, signedPct } from "@/lib/account-format";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { authHref } from "@/lib/auth-redirect";
@@ -47,6 +42,17 @@ import {
   type ResearchVerdict,
   type ResearchBundle,
 } from "@/lib/queries";
+import {
+  earningsFact,
+  financialsFact,
+  momentumFact,
+  newsFact,
+  peersFact,
+  pointsFact,
+  sourcesFact,
+  valuationFact,
+} from "@/lib/research-facts";
+import { money } from "@/lib/research-format";
 
 export default function ResearchPage() {
   const router = useRouter();
@@ -68,8 +74,7 @@ export default function ResearchPage() {
         <p className="text-xs font-medium uppercase tracking-widest text-primary">From idea to portfolio impact</p>
         <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Research</h1>
         <p className="text-sm text-muted-foreground">
-          Understand a company, check the evidence, then test how it fits your portfolio.
-          Sources and missing data stay visible alongside the analysis.
+          See what a company&apos;s own figures say, then test how it would change your portfolio.
         </p>
       </header>
 
@@ -85,7 +90,7 @@ export default function ResearchPage() {
 function ResearchWorkbench() {
   // The search box stays plain useState (no need to persist every keystroke);
   // only the ACTIVE ticker is persisted to sessionStorage, so switching
-  // screens/tabs and coming back restores the loaded cockpit (the bundle reloads
+  // screens/tabs and coming back restores the loaded company (the bundle reloads
   // from the React Query cache instantly) instead of an empty search box.
   const [symbol, setSymbol] = useState("");
   const [activeTicker, setActiveTicker] = useSessionState<string | null>(
@@ -178,15 +183,13 @@ function ResearchWorkbench() {
 function ResearchReport({ b, fp }: { b: ResearchBundle; fp: FactPack }) {
   const { hasPortfolios } = usePortfolioContext();
   const [testOpen, setTestOpen] = useState(false);
+  const coverage = useResearchCoverage(fp.ticker);
   return (
     <div className="space-y-6">
-      <FactPackHeader fp={fp} />
-      <ResearchTrustSummary ticker={fp.ticker} />
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <CompanyHeader fp={fp}>
         {hasPortfolios && (
           <Button
             type="button"
-            size="sm"
             onClick={() => {
               setTestOpen(true);
               track("research_test_started", {}); // value-free
@@ -195,12 +198,7 @@ function ResearchReport({ b, fp }: { b: ResearchBundle; fp: FactPack }) {
             Test {fp.ticker} in my portfolio
           </Button>
         )}
-        <ReportExportButton
-          kind="ticker"
-          payload={{ fact_pack: fp, verdict: b.verdict ?? null }}
-          label="Export research report"
-        />
-      </div>
+      </CompanyHeader>
       {/* No box of its own, so the spacing above does not push the panel down. */}
       <div className="contents">
         <ResearchTestDrawer ticker={fp.ticker} open={testOpen} onClose={() => setTestOpen(false)} />
@@ -208,234 +206,144 @@ function ResearchReport({ b, fp }: { b: ResearchBundle; fp: FactPack }) {
 
       {b.verdict && <HowItScreens verdict={b.verdict} />}
       <StandsOut fp={fp} verdict={b.verdict ?? null} />
-      {b.thesis && <ResearchThesis ticker={fp.ticker} initial={b.thesis} />}
 
-      {/* Charts: the trend chart is unique here; the earnings timeline, peer
-          scatter and DCF scenarios render inside their reused sections below. */}
-      <ResearchCharts financials={b.financials ?? undefined} />
-
-      {/* Valuation */}
-      <ValuationCard fp={fp} />
-      <ValuationDcf ticker={fp.ticker} data={b.dcf ?? undefined} />
-
-      {/* Quality + growth */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <QualityCard fp={fp} />
-        <GrowthCard fp={fp} />
+      <div className="border-b border-border">
+        <DetailSection title="Valuation" fact={valuationFact(b)}>
+          <ValuationCard fp={fp} />
+          <AnalystCard fp={fp} />
+          <ValuationDcf ticker={fp.ticker} data={b.dcf ?? undefined} />
+        </DetailSection>
+        <DetailSection title="Financials" fact={financialsFact(b)}>
+          <ResearchCharts financials={b.financials ?? undefined} />
+          <div className="grid gap-5 lg:grid-cols-2">
+            <ProfitabilityCard fp={fp} />
+            <GrowthCard fp={fp} />
+          </div>
+          <ResearchFinancials ticker={fp.ticker} data={b.financials ?? undefined} />
+        </DetailSection>
+        <DetailSection title="Earnings" fact={earningsFact(b)}>
+          <EarningsComparison ticker={fp.ticker} data={b.earnings ?? undefined} />
+        </DetailSection>
+        <DetailSection title="Peers" fact={peersFact(b)}>
+          <PeersComparison ticker={fp.ticker} data={b.peers ?? undefined} />
+        </DetailSection>
+        <DetailSection title="Momentum and ownership" fact={momentumFact(b)}>
+          <MomentumCard fp={fp} />
+          <OwnershipCard fp={fp} />
+        </DetailSection>
+        <DetailSection title="News and filings" fact={newsFact(b)}>
+          <TickerNews ticker={fp.ticker} data={b.news ?? undefined} />
+        </DetailSection>
+        {b.thesis && (
+          <DetailSection title="Bull and bear points" fact={pointsFact(b)}>
+            <ResearchThesis ticker={fp.ticker} initial={b.thesis} />
+          </DetailSection>
+        )}
+        <DetailSection
+          title="Sources and gaps"
+          fact={
+            coverage.data
+              ? sourcesFact(coverage.data)
+              : coverage.isLoading
+                ? "checking…"
+                : "could not be loaded"
+          }
+        >
+          {/* The list below has every source and gap, so the block leaves them out. */}
+          <DataConfidence
+            confidence={
+              coverage.data && { ...coverage.data.data_confidence, sources: [], missing: [] }
+            }
+          />
+          <ResearchCoverageList ticker={fp.ticker} />
+        </DetailSection>
+        <DetailSection title="Report" fact="to read, print or save">
+          <AnalystReportView ticker={fp.ticker} />
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">
+              Or only how it screens and what stands out, on one page:
+            </p>
+            <ReportExportButton
+              kind="ticker"
+              payload={{ fact_pack: fp, verdict: b.verdict ?? null }}
+              label="Open the one-page summary"
+            />
+          </div>
+        </DetailSection>
       </div>
 
-      {/* Financials */}
-      <ResearchFinancials ticker={fp.ticker} data={b.financials ?? undefined} />
-
-      {/* Peers */}
-      {fp.peers.length > 0 && <PeersCard fp={fp} />}
-      <PeersComparison ticker={fp.ticker} data={b.peers ?? undefined} />
-
-      {/* Earnings */}
-      <EarningsComparison ticker={fp.ticker} data={b.earnings ?? undefined} />
-
-      {/* Analyst + technicals + ownership */}
-      <AnalystCard fp={fp} />
-      <div className="grid gap-4 lg:grid-cols-2">
-        <MomentumCard fp={fp} />
-        <OwnershipInsiderCard fp={fp} />
-      </div>
-
-      {/* News + provenance */}
-      <TickerNews ticker={fp.ticker} data={b.news ?? undefined} />
-      <ResearchCoverageCard ticker={fp.ticker} />
-      <SourcesCard fp={fp} />
-
-      {/* Full HTML report (on demand) + Copilot handoff */}
-      <AnalystReportView ticker={fp.ticker} />
-      <CopilotHandoff fp={fp} />
+      <CopilotHandoff ticker={fp.ticker} />
     </div>
   );
 }
 
-/**
- * The ONE research-level trust summary — the unified <DataConfidence> block fed
- * by the coverage endpoint (confidence label + coverage + freshness + fallback
- * + cross-source agreement + critical-missing + conviction cap). Replaces the
- * old hand-rolled TrustStrip AND the header DataQualityBadge, which repeated
- * the same information in two more vocabularies. Uses the SAME query the
- * coverage matrix uses (React Query dedupes it — one request per ticker).
- */
-function ResearchTrustSummary({ ticker }: { ticker: string }) {
-  const coverage = useResearchCoverage(ticker);
-  if (coverage.isLoading) {
-    return <Skeleton className="h-16 w-full" data-testid="trust-summary-skeleton" />;
-  }
-  const dc = coverage.data?.data_confidence;
-  if (!dc) return null; // the per-figure SourcesCard still discloses provenance
-  return <DataConfidence confidence={dc} title="Data confidence" />;
-}
-
-/** Per-field provenance table — every FactPack figure with its source + coverage. */
-function SourcesCard({ fp }: { fp: FactPack }) {
-  const sources = fp.data_quality?.sources ?? [];
-  const warnings = fp.data_quality?.warnings ?? [];
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Data sources & provenance</CardTitle>
-        <CardDescription>
-          Every figure above carries its source. {fp.as_of ? `As of ${formatAsOf(fp.as_of)}.` : ""}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {warnings.length > 0 && (
-          <ul className="space-y-1 text-xs">
-            {warnings.map((w, i) => (
-              <li key={i} className="text-amber-600 dark:text-amber-400">
-                {humanizeWarning(w)}
-              </li>
-            ))}
-          </ul>
-        )}
-        {sources.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No per-field source detail available.</p>
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
-                <th className="py-1 font-medium">Field</th>
-                <th className="py-1 font-medium">Source</th>
-                <th className="py-1 text-right font-medium">Coverage</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sources.map((s) => (
-                <tr key={s.field} className="border-t border-border/40">
-                  <td className="py-1.5 text-muted-foreground">{s.field}</td>
-                  <td className="py-1.5">
-                    <SourceBadge source={s.source} />
-                  </td>
-                  <td className="py-1.5 text-right tabular-nums text-muted-foreground">
-                    {s.coverage != null ? `${Math.round(s.coverage * 100)}%` : "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        <p className="text-xs text-muted-foreground">
-          Sources: Massive · FMP · Yahoo Finance (free fallback) · SEC. Missing or
-          stale fields are flagged, never faked.
-        </p>
-      </CardContent>
-    </Card>
-  );
-}
-
-/**
- * Cross-feature handoff: take the ticker into the Copilot with a pre-filled,
- * risk-first question. Deep-links to /copilot?q=… (the box is prefilled, not
- * auto-run, so no credit is spent by navigating). Pure frontend.
- */
-function CopilotHandoff({ fp }: { fp: FactPack }) {
-  const t = fp.ticker;
-  const prompts = [
-    `What are the key risks of holding ${t}?`,
-    `How would ${t} affect my portfolio's risk?`,
-    `Compare ${t} to its peers`,
+/** Opens Copilot with a question filled in. Nothing is sent until the user does. */
+function CopilotHandoff({ ticker }: { ticker: string }) {
+  const questions = [
+    `What are the key risks of holding ${ticker}?`,
+    `How would ${ticker} affect my portfolio's risk?`,
+    `Compare ${ticker} to its peers`,
   ];
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Dig deeper with Copilot</CardTitle>
-        <CardDescription>
-          Take {t} into your Copilot for a portfolio-aware, source-grounded
-          answer. <LearnHint topic="stock-research" label="How to research a stock" />
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-wrap gap-2">
-        {prompts.map((q) => (
+    <section aria-labelledby="ask-copilot" className="space-y-3">
+      <h2 id="ask-copilot" className="text-base font-semibold">
+        Ask Copilot about {ticker}
+      </h2>
+      <div className="flex flex-wrap gap-2">
+        {questions.map((q) => (
           <Link
             key={q}
             href={`/copilot?q=${encodeURIComponent(q)}`}
             onClick={() => track("copilot_handoff_clicked", { source: "research" })}
-            className="rounded-full border border-border bg-muted px-3 py-1.5 text-xs text-muted-foreground transition hover:bg-accent hover:text-accent-foreground"
+            className="inline-flex min-h-11 items-center rounded-full border border-border px-4 py-2 text-sm text-muted-foreground transition hover:bg-accent hover:text-accent-foreground"
           >
             {q}
           </Link>
         ))}
-      </CardContent>
-    </Card>
+      </div>
+      <LearnHint topic="stock-research" label="How to research a stock" className="ui-link" />
+    </section>
   );
 }
 
-// ── source-quality helpers ──────────────────────────────────────────
+// ── the company ─────────────────────────────────────────────────────
 
-/** Find the data-quality source row matching any of the given field names. */
-function sourceFor(fp: FactPack, ...fields: string[]): string | null {
-  const rows = fp.data_quality?.sources ?? [];
-  for (const f of fields) {
-    const row = rows.find((s) => s.field === f);
-    if (row) return row.source;
-  }
-  return null;
+const SOURCE_NAME: Record<string, string> = {
+  fmp: "FMP",
+  yfinance: "Yahoo Finance",
+  "fmp+yfinance": "FMP and Yahoo Finance",
+};
+
+/** Who supplied one block of the facts, or null when nobody did. */
+function sourceOf(fp: FactPack, block: string): string | null {
+  const row = fp.data_quality.sources.find((s) => s.field === block);
+  return (row && SOURCE_NAME[row.source]) ?? null;
 }
 
-function SourceBadge({ source }: { source: string | null }) {
-  if (!source || source === "unavailable") return null;
-  const label =
-    source === "fmp"
-      ? "FMP"
-      : source === "yfinance"
-        ? "Yahoo (free)"
-        : source === "derived"
-          ? "derived"
-          : source;
-  const tone =
-    source === "fmp"
-      ? "text-emerald-600 dark:text-emerald-400"
-      : "text-muted-foreground";
+function CompanyHeader({ fp, children }: { fp: FactPack; children: React.ReactNode }) {
+  const line = [fp.sector, fp.industry].filter(Boolean).join(" · ");
+  const read = fp.as_of ?? fp.cache?.fetched_at;
   return (
-    <span
-      className={`rounded border border-border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${tone}`}
-      title={`Source: ${label}`}
-    >
-      {label}
-    </span>
-  );
-}
-
-// ── header (identity + freshness + data quality) ────────────────────
-
-function FactPackHeader({ fp }: { fp: FactPack }) {
-  const sectorLine = [fp.sector, fp.industry].filter(Boolean).join(" · ");
-  return (
-    <Card>
-      <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <CardTitle className="text-2xl">
-              {fp.name || fp.ticker}{" "}
-              <span className="text-muted-foreground">({fp.ticker})</span>
-            </CardTitle>
-            {sectorLine && <CardDescription>{sectorLine}</CardDescription>}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {fp.as_of && (
-              <span
-                className="rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
-                title={`Data as of ${formatAsOf(fp.as_of)}`}
-              >
-                as of {formatAsOf(fp.as_of)}
-              </span>
-            )}
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Stat label="Price" value={money(fp.price)} />
-          <Stat label="Market cap" value={money(fp.market_cap)} />
-          <Stat label="Beta" value={num(fp.beta)} />
-        </div>
-      </CardContent>
-    </Card>
+    <section className="space-y-4">
+      <div>
+        <h2 className="text-2xl font-semibold tracking-tight">
+          {fp.name || fp.ticker} <span className="text-muted-foreground">({fp.ticker})</span>
+        </h2>
+        {line && <p className="text-sm text-muted-foreground">{line}</p>}
+      </div>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <Stat label="Price" value={money(fp.price)} />
+        <Stat label="Market value" value={money(fp.market_cap)} />
+        <Stat label="Beta" value={num(fp.beta)} />
+      </dl>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">
+          {read && `Read on ${day(read)}. `}
+          {fp.cache?.stale && "This is an earlier copy: the latest could not be loaded."}
+        </p>
+        {children}
+      </div>
+    </section>
   );
 }
 
@@ -454,7 +362,7 @@ function HowItScreens({ verdict }: { verdict: ResearchVerdict }) {
     <Card>
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <CardTitle className="text-xl">How it screens</CardTitle>
+          <h2 className="text-xl font-semibold tracking-tight">How it screens</h2>
           <span
             className={`rounded-md px-3 py-1 text-sm font-semibold ${ratingTone(verdict.rating).badge}`}
           >
@@ -520,7 +428,7 @@ function StandsOut({ fp, verdict }: { fp: FactPack; verdict: ResearchVerdict | n
   return (
     <Card>
       <CardHeader className="pb-3">
-        <CardTitle className="text-base">What stands out</CardTitle>
+        <h2 className="text-base font-semibold">What stands out</h2>
       </CardHeader>
       <CardContent className="grid gap-5 sm:grid-cols-2">
         <Points
@@ -574,199 +482,118 @@ function Points({
   );
 }
 
-// ── valuation / quality / growth / analyst cards ────────────────────
+// ── the cards inside the sections ────────────────────────────────────
 
 function MomentumCard({ fp }: { fp: FactPack }) {
   const m = fp.momentum;
-  if (!m) return null;
-  const has =
-    m.rsi_14 != null ||
-    m.sma_50 != null ||
-    m.fifty_two_week_high != null ||
-    m.price_vs_sma200_pct != null;
-  if (!has) return null;
-
+  if (!m || (m.rsi_14 == null && m.sma_50 == null && m.fifty_two_week_high == null)) {
+    return <p className="text-sm text-muted-foreground">There is no price history to read.</p>;
+  }
   return (
-    <SectionCard
+    <FactCard
       title="Price momentum"
-      source={sourceFor(fp, "momentum")}
-      headerExtra={<TrendBadge trend={m.trend ?? null} />}
+      source={sourceOf(fp, "momentum")}
+      note="Where the price stands against its own past. Not a signal to buy or sell."
+      tag={m.trend ?? null}
+      tone={m.trend === "uptrend" ? "good" : m.trend === "downtrend" ? "bad" : null}
     >
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="RSI (14)" value={num(m.rsi_14)} />
-        <Stat label="vs 50-day" value={signedPct(m.price_vs_sma50_pct)} />
-        <Stat label="vs 200-day" value={signedPct(m.price_vs_sma200_pct)} />
-        <Stat label="From 52w high" value={signedPct(m.pct_from_52w_high)} />
-        <Stat label="Off 52w low" value={signedPct(m.pct_off_52w_low)} />
-        <Stat label="50-day avg" value={money(m.sma_50)} />
-        <Stat label="200-day avg" value={money(m.sma_200)} />
-        <Stat label="52w range" value={range52w(m.fifty_two_week_low, m.fifty_two_week_high)} />
-        <Stat label="Realized vol 20d" value={pct(m.realized_vol_20d)} />
-        <Stat label="Realized vol 60d" value={pct(m.realized_vol_60d)} />
-      </div>
-      <p className="mt-3 text-xs text-muted-foreground">
-        Where price sits versus its own history + how much it has been moving
-        (annualized realized volatility) — descriptive, not a buy/sell signal.
-      </p>
-    </SectionCard>
+      <Stat label="RSI, 14 days" value={num(m.rsi_14)} />
+      <Stat label="Against 50-day average" value={signedPct(m.price_vs_sma50_pct)} />
+      <Stat label="Against 200-day average" value={signedPct(m.price_vs_sma200_pct)} />
+      <Stat label="From 52-week high" value={signedPct(m.pct_from_52w_high)} />
+      <Stat label="From 52-week low" value={signedPct(m.pct_off_52w_low)} />
+      <Stat label="52-week low" value={money(m.fifty_two_week_low)} />
+      <Stat label="52-week high" value={money(m.fifty_two_week_high)} />
+      <Stat label="Volatility, 20 days" value={pct(m.realized_vol_20d)} />
+      <Stat label="Volatility, 60 days" value={pct(m.realized_vol_60d)} />
+    </FactCard>
   );
 }
 
-function TrendBadge({ trend }: { trend: string | null }) {
-  if (!trend) return null;
-  const tone =
-    trend === "uptrend"
-      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-      : trend === "downtrend"
-        ? "bg-red-500/15 text-red-600 dark:text-red-400"
-        : "bg-muted text-muted-foreground";
-  return (
-    <span
-      className={`rounded-md px-2.5 py-1 text-xs font-semibold capitalize ${tone}`}
-      title="Price relative to its 50- and 200-day moving averages"
-    >
-      {trend}
-    </span>
-  );
-}
-
-function OwnershipInsiderCard({ fp }: { fp: FactPack }) {
-  const own = fp.ownership;
+function OwnershipCard({ fp }: { fp: FactPack }) {
+  const held = fp.ownership?.institutional_pct;
   const ins = fp.insider;
-  const hasOwn = own?.institutional_pct != null;
-  const hasIns = ins != null && ((ins.buys_90d ?? 0) > 0 || (ins.sells_90d ?? 0) > 0);
-  if (!hasOwn && !hasIns) return null;
-
+  const traded = (ins?.buys_90d ?? 0) + (ins?.sells_90d ?? 0) > 0;
+  if (held == null && !traded) {
+    return <p className="text-sm text-muted-foreground">There are no ownership figures.</p>;
+  }
   return (
-    <SectionCard
-      title="Ownership & insiders"
-      source={sourceFor(fp, "ownership", "insider")}
-      headerExtra={ins?.signal ? <InsiderSignalBadge signal={ins.signal} /> : null}
+    <FactCard
+      title="Who owns it"
+      source={sourceOf(fp, held != null ? "ownership" : "insider")}
+      note={traded ? undefined : "We have no insider trades for the last 90 days."}
+      tag={ins?.signal ? `insiders ${ins.signal}` : null}
+      tone={ins?.signal === "net buying" ? "good" : ins?.signal === "net selling" ? "warn" : null}
     >
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Institutional held" value={pct(own?.institutional_pct)} />
-        <Stat label="Insider buys (90d)" value={hasIns ? String(ins!.buys_90d ?? 0) : "—"} />
-        <Stat label="Insider sells (90d)" value={hasIns ? String(ins!.sells_90d ?? 0) : "—"} />
-        <Stat label="Net shares (90d)" value={num(ins?.net_shares_90d)} />
-      </div>
-    </SectionCard>
+      <Stat label="Held by institutions" value={pct(held)} />
+      {traded && (
+        <>
+          <Stat label="Insider buys, 90 days" value={num(ins?.buys_90d)} />
+          <Stat label="Insider sells, 90 days" value={num(ins?.sells_90d)} />
+          <Stat label="Net shares, 90 days" value={num(ins?.net_shares_90d)} />
+        </>
+      )}
+    </FactCard>
   );
 }
 
-function InsiderSignalBadge({ signal }: { signal: string }) {
-  const tone =
-    signal === "net buying"
-      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-      : signal === "net selling"
-        ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-        : "bg-muted text-muted-foreground";
-  return (
-    <span className={`rounded-md px-2.5 py-1 text-xs font-semibold capitalize ${tone}`}>
-      {signal}
-    </span>
-  );
-}
-
-function signedPct(v: number | null | undefined): string {
-  if (v == null || !Number.isFinite(v)) return "—";
-  return `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
-}
-
-function range52w(lo: number | null | undefined, hi: number | null | undefined): string {
-  if (lo == null && hi == null) return "—";
-  return `${money(lo)} – ${money(hi)}`;
-}
+const BAND: Record<string, { text: string; tone: Tone }> = {
+  cheap: { text: "below its peers", tone: "good" },
+  "in-line": { text: "in line with its peers", tone: null },
+  rich: { text: "above its peers", tone: "warn" },
+};
 
 function ValuationCard({ fp }: { fp: FactPack }) {
   const v = fp.valuation;
+  const band = v.band ? BAND[v.band] : undefined;
   return (
-    <SectionCard
-      title="Valuation"
-      source={sourceFor(fp, "pe", "valuation", "forward_pe")}
-      headerExtra={<ValuationBand band={v.band ?? null} median={v.peer_median_pe} />}
+    <FactCard
+      title="What you pay for"
+      source={sourceOf(fp, "fundamentals")}
+      tag={band?.text ?? null}
+      tone={band?.tone ?? null}
     >
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="P/E" value={num(v.pe)} />
-        <Stat label="Forward P/E" value={num(v.forward_pe)} />
-        <Stat label="P/S" value={num(v.ps)} />
-        <Stat label="P/B" value={num(v.pb)} />
-        <Stat label="EV/EBITDA" value={num(v.ev_ebitda)} />
-        <Stat label="FCF yield" value={pct(v.fcf_yield)} />
-        <Stat label="Dividend yield" value={pct(v.dividend_yield)} />
-        <Stat label="Peer median P/E" value={num(v.peer_median_pe)} />
-      </div>
-    </SectionCard>
+      <Stat label="P/E" value={num(v.pe)} />
+      <Stat label="Forward P/E" value={num(v.forward_pe)} />
+      <Stat label="Median P/E of peers" value={num(v.peer_median_pe)} />
+      <Stat label="P/S" value={num(v.ps)} />
+      <Stat label="P/B" value={num(v.pb)} />
+      <Stat label="EV/EBITDA" value={num(v.ev_ebitda)} />
+      <Stat label="Free cash flow yield" value={pct(v.fcf_yield)} />
+      <Stat label="Dividend yield" value={pct(v.dividend_yield)} />
+    </FactCard>
   );
 }
 
-function ValuationBand({
-  band,
-  median,
-}: {
-  band: string | null;
-  median: number | null | undefined;
-}) {
-  if (!band) return null;
-  const tone =
-    band === "cheap"
-      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-      : band === "rich"
-        ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-        : "bg-muted text-muted-foreground";
-  return (
-    <span
-      className={`rounded-md px-2.5 py-1 text-xs font-semibold capitalize ${tone}`}
-      title={median != null ? `vs peer median P/E ${num(median)}` : undefined}
-    >
-      {band}
-    </span>
-  );
-}
-
-function QualityCard({ fp }: { fp: FactPack }) {
+function ProfitabilityCard({ fp }: { fp: FactPack }) {
   const q = fp.quality;
   return (
-    <SectionCard
-      title="Quality"
-      source={sourceFor(fp, "quality", "net_margin", "roe")}
-    >
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Gross margin" value={pct(q.gross_margin)} />
-        <Stat label="Operating margin" value={pct(q.operating_margin)} />
-        <Stat label="Net margin" value={pct(q.net_margin)} />
-        <Stat label="ROE" value={pct(q.roe)} />
-        <Stat label="ROA" value={pct(q.roa)} />
-        <Stat label="ROIC" value={pct(q.roic)} />
-        <Stat label="Current ratio" value={num(q.current_ratio)} />
-        <Stat label="Debt / equity (×)" value={num(q.debt_to_equity)} />
-        <Stat label="Interest coverage" value={num(q.interest_coverage)} />
-      </div>
-    </SectionCard>
+    <FactCard title="Profit and debt" source={sourceOf(fp, "fundamentals")}>
+      <Stat label="Gross margin" value={pct(q.gross_margin)} />
+      <Stat label="Operating margin" value={pct(q.operating_margin)} />
+      <Stat label="Net margin" value={pct(q.net_margin)} />
+      <Stat label="Return on equity" value={pct(q.roe)} />
+      <Stat label="Return on assets" value={pct(q.roa)} />
+      <Stat label="Return on capital" value={pct(q.roic)} />
+      <Stat label="Current ratio" value={num(q.current_ratio)} />
+      <Stat label="Debt to equity" value={num(q.debt_to_equity)} />
+      <Stat label="Interest coverage" value={num(q.interest_coverage)} />
+    </FactCard>
   );
 }
 
 function GrowthCard({ fp }: { fp: FactPack }) {
   const g = fp.growth;
   return (
-    <SectionCard
-      title="Growth"
-      source={sourceFor(fp, "growth", "revenue_cagr", "revenue_growth_yoy")}
-      headerExtra={
-        g.periods != null ? (
-          <span className="text-xs text-muted-foreground">
-            over {g.periods} periods
-          </span>
-        ) : null
-      }
+    <FactCard
+      title="Growth a year"
+      source={sourceOf(fp, "growth")}
+      note={g.periods ? `On average, over ${g.periods} reported years.` : undefined}
     >
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Revenue CAGR" value={pct(g.revenue_cagr)} />
-        <Stat label="EPS CAGR" value={pct(g.eps_cagr)} />
-        <Stat label="FCF CAGR" value={pct(g.fcf_cagr)} />
-        <Stat label="Revenue (YoY)" value={pct(g.revenue_growth_yoy)} />
-        <Stat label="Earnings (YoY)" value={pct(g.earnings_growth_yoy)} />
-      </div>
-    </SectionCard>
+      <Stat label="Revenue" value={signedPct(g.revenue_cagr)} />
+      <Stat label="EPS" value={signedPct(g.eps_cagr)} />
+      <Stat label="Free cash flow" value={signedPct(g.fcf_cagr)} />
+    </FactCard>
   );
 }
 
@@ -777,11 +604,14 @@ function AnalystCard({ fp }: { fp: FactPack }) {
   if (!a.rating && !hasTargets && a.num_analysts == null) return null;
 
   return (
-    <SectionCard
-      title="Analyst consensus"
-      source={sourceFor(fp, "analyst", "rating", "target_consensus")}
-    >
-      <div className="space-y-4">
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">What analysts say</CardTitle>
+        {sourceOf(fp, "analyst") && (
+          <CardDescription>From {sourceOf(fp, "analyst")}</CardDescription>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           {a.rating && (
             <span className={`rounded-md px-3 py-1 font-semibold ${ratingTone(a.rating).badge}`}>
@@ -789,23 +619,11 @@ function AnalystCard({ fp }: { fp: FactPack }) {
             </span>
           )}
           {a.num_analysts != null && (
-            <span className="text-muted-foreground">
-              {num(a.num_analysts)} analysts
-            </span>
+            <span className="text-muted-foreground">{num(a.num_analysts)} analysts</span>
           )}
           {a.implied_upside_pct != null && (
             <span className="text-muted-foreground">
-              Avg target implies{" "}
-              <span
-                className={
-                  a.implied_upside_pct >= 0
-                    ? "font-medium text-emerald-600 dark:text-emerald-400"
-                    : "font-medium text-red-600 dark:text-red-400"
-                }
-              >
-                {a.implied_upside_pct >= 0 ? "+" : ""}
-                {(a.implied_upside_pct * 100).toFixed(1)}%
-              </span>
+              Average target {signedPct(a.implied_upside_pct)} from the price
             </span>
           )}
         </div>
@@ -817,8 +635,8 @@ function AnalystCard({ fp }: { fp: FactPack }) {
             current={fp.price}
           />
         )}
-      </div>
-    </SectionCard>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -885,130 +703,64 @@ function PriceTargetBar({
   );
 }
 
-// ── peer comparison ─────────────────────────────────────────────────
-
-type PeerRow = FactPack["peers"][number] & { isSubject: boolean };
-
-function PeersCard({ fp }: { fp: FactPack }) {
-  const subject: PeerRow = {
-    ticker: fp.ticker,
-    name: fp.name,
-    market_cap: fp.market_cap,
-    pe: fp.valuation.pe,
-    ps: fp.valuation.ps,
-    net_margin: fp.quality.net_margin,
-    roe: fp.quality.roe,
-    isSubject: true,
-  };
-  const peers: PeerRow[] = fp.peers
-    .filter((p) => p.ticker.toUpperCase() !== fp.ticker.toUpperCase())
-    .map((p) => ({ ...p, isSubject: false }));
-  const rows = [subject, ...peers];
-
-  const columns: Column<PeerRow>[] = [
-    {
-      key: "ticker",
-      header: "Ticker",
-      align: "left",
-      render: (r) => (
-        <span className={r.isSubject ? "font-semibold text-primary" : ""}>
-          {r.ticker}
-        </span>
-      ),
-      sortValue: (r) => r.ticker,
-    },
-    {
-      key: "name",
-      header: "Name",
-      align: "left",
-      render: (r) => <span className="font-sans">{r.name || "—"}</span>,
-      sortValue: (r) => r.name ?? "",
-    },
-    {
-      key: "market_cap",
-      header: "Market cap",
-      align: "right",
-      render: (r) => money(r.market_cap),
-      sortValue: (r) => r.market_cap ?? -Infinity,
-    },
-    {
-      key: "pe",
-      header: "P/E",
-      align: "right",
-      render: (r) => num(r.pe),
-      sortValue: (r) => r.pe ?? -Infinity,
-    },
-    {
-      key: "ps",
-      header: "P/S",
-      align: "right",
-      render: (r) => num(r.ps),
-      sortValue: (r) => r.ps ?? -Infinity,
-    },
-    {
-      key: "net_margin",
-      header: "Net margin",
-      align: "right",
-      render: (r) => pct(r.net_margin),
-      sortValue: (r) => r.net_margin ?? -Infinity,
-    },
-    {
-      key: "roe",
-      header: "ROE",
-      align: "right",
-      render: (r) => pct(r.roe),
-      sortValue: (r) => r.roe ?? -Infinity,
-    },
-  ];
-
-  return (
-    <SectionCard title="Peer comparison" source={sourceFor(fp, "peers")}>
-      <DataTable
-        rows={rows}
-        columns={columns}
-        rowKey={(r) => r.ticker}
-        initialSort={{ key: "market_cap", dir: "desc" }}
-        topN={12}
-        minWidth={560}
-      />
-    </SectionCard>
-  );
-}
-
 // ── shared building blocks ──────────────────────────────────────────
 
-function SectionCard({
+type Tone = "good" | "warn" | "bad" | null;
+
+const TAG_TONE = {
+  good: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  warn: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  bad: "bg-red-500/15 text-red-700 dark:text-red-300",
+  plain: "bg-muted text-muted-foreground",
+};
+
+/** A titled grid of figures that share one source. */
+function FactCard({
   title,
   source,
-  headerExtra,
+  note,
+  tag,
+  tone = null,
   children,
 }: {
   title: string;
-  source?: string | null;
-  headerExtra?: React.ReactNode;
+  source: string | null;
+  note?: string;
+  tag?: string | null;
+  tone?: Tone;
   children: React.ReactNode;
 }) {
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-base">{title}</CardTitle>
-          <div className="flex items-center gap-2">
-            {headerExtra}
-            <SourceBadge source={source ?? null} />
-          </div>
+          {tag && (
+            <span
+              className={`rounded-md px-2.5 py-1 text-xs font-semibold first-letter:uppercase ${TAG_TONE[tone ?? "plain"]}`}
+            >
+              {tag}
+            </span>
+          )}
         </div>
+        {(source || note) && (
+          <CardDescription>
+            {[source && `From ${source}.`, note].filter(Boolean).join(" ")}
+          </CardDescription>
+        )}
       </CardHeader>
-      <CardContent>{children}</CardContent>
+      <CardContent>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">{children}</dl>
+      </CardContent>
     </Card>
   );
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-md border border-border px-3 py-2">
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="mt-0.5 text-sm font-medium tabular-nums">{value}</div>
+    <div>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 font-medium tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -1059,7 +811,7 @@ function ConfigureNotice() {
       </CardHeader>
       <CardContent className="text-sm">
         <Link href="/score">
-          <Button variant="outline">Try the public /score demo</Button>
+          <Button variant="outline">Try the demo score</Button>
         </Link>
       </CardContent>
     </Card>
@@ -1078,41 +830,11 @@ function PageSkeleton() {
 
 // ── format helpers ──────────────────────────────────────────────────
 
-function pct(v: number | null | undefined): string {
-  if (v == null || !Number.isFinite(v)) return "—";
-  return `${(v * 100).toFixed(1)}%`;
-}
-
 function num(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return "—";
   const abs = Math.abs(v);
   if (abs !== 0 && abs < 0.01) return v.toFixed(4);
   return v.toLocaleString(undefined, { maximumFractionDigits: 2 });
-}
-
-function money(v: number | null | undefined): string {
-  if (v == null || !Number.isFinite(v)) return "—";
-  const abs = Math.abs(v);
-  if (abs >= 1e12) return `$${(v / 1e12).toFixed(2)}T`;
-  if (abs >= 1e9) return `$${(v / 1e9).toFixed(2)}B`;
-  if (abs >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
-  return `$${v.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
-}
-
-function formatAsOf(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
-function humanizeWarning(w: string): string {
-  if (w === "fmp_key_missing")
-    return "Provider fields unavailable — built from public fallback sources.";
-  return w.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
 }
 
 function ratingTone(rating: string): { badge: string } {

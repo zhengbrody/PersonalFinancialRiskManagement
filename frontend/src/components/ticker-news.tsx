@@ -1,15 +1,10 @@
 "use client";
 
 /**
- * Unified news rail for a ticker — FMP stock news + press releases + SEC
- * filings, each tagged with its type + provider source. Makes the multi-source
- * news layer visible (not a single Yahoo feed). Fail-soft: always shows at least
- * the SEC filings link.
+ * Headlines, press releases and filings about one company, each with its source.
  */
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DataSourceBadges } from "@/components/data-source-badges";
 import {
   useTickerNews,
   type UnifiedNewsItem,
@@ -18,10 +13,10 @@ import {
 
 const TYPE_LABEL: Record<string, string> = {
   news: "News",
-  press_release: "Press",
+  press_release: "Press release",
   earnings_transcript: "Transcript",
   filing: "Filing",
-  macro: "Macro",
+  macro: "Economy",
 };
 
 export function TickerNews({
@@ -33,53 +28,48 @@ export function TickerNews({
 }) {
   const news = useTickerNews(data ? null : ticker);
   if (!ticker && !data) return null;
-  const value = data ?? news.data;
-
+  if (!data && news.isPending) return <Skeleton className="h-16" />;
+  const items = (data ?? news.data)?.items;
+  if (!items) {
+    return <p className="text-sm text-muted-foreground">News could not be loaded. Try again later.</p>;
+  }
+  if (items.length === 0) {
+    return <p className="text-sm text-muted-foreground">No news or filings were found.</p>;
+  }
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-sm">News &amp; filings</CardTitle>
-          {value && <DataSourceBadges sources={value.sources} />}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        {!data && news.isPending ? (
-          <>
-            <Skeleton className="h-8" />
-            <Skeleton className="h-8" />
-          </>
-        ) : !data && news.isError ? (
-          <p className="text-xs text-muted-foreground">Couldn&apos;t load news right now.</p>
-        ) : (
-          (value?.items ?? []).map((it, i) => <NewsRow key={i} item={it} />)
-        )}
-      </CardContent>
-    </Card>
+    <ul className="divide-y divide-border">
+      {items.map((item, i) => (
+        <li key={item.url ?? i}>
+          <NewsRow item={item} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
 function NewsRow({ item }: { item: UnifiedNewsItem }) {
+  const about = [
+    TYPE_LABEL[item.type] ?? "News",
+    item.source_label,
+    item.site !== item.source_label ? item.site : null,
+    item.published?.slice(0, 10),
+  ];
   const body = (
-    <div className="flex items-start gap-2">
-      <span className="mt-0.5 rounded border border-border bg-muted/50 px-1 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-        {TYPE_LABEL[item.type] ?? item.type}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-xs">{item.title}</p>
-        <p className="text-[10px] text-muted-foreground">
-          {item.source_label}
-          {item.site && item.site !== item.source_label ? ` · ${item.site}` : ""}
-          {item.published ? ` · ${item.published.slice(0, 10)}` : ""}
-        </p>
-      </div>
-    </div>
+    <>
+      <span className="block break-words text-sm">{item.title}</span>
+      <span className="block text-xs text-muted-foreground">{about.filter(Boolean).join(" · ")}</span>
+    </>
   );
   return item.url ? (
-    <a href={item.url} target="_blank" rel="noopener noreferrer" className="block hover:opacity-80">
+    <a
+      href={item.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="block min-h-11 py-2.5 hover:text-primary"
+    >
       {body}
     </a>
   ) : (
-    body
+    <div className="py-2.5">{body}</div>
   );
 }

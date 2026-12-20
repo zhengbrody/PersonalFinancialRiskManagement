@@ -131,7 +131,10 @@ def _mock_all(monkeypatch, *, empty=False):
                     ev_ebitda=24.0,
                 ),
             ],
-            missing_data=[],
+            missing_data=[
+                MissingDataItem(dataset="peers", reason="empty"),
+                MissingDataItem(dataset="subject.net_margin", reason="empty"),
+            ],
         ),
     )
     monkeypatch.setattr(
@@ -146,10 +149,10 @@ def _mock_all(monkeypatch, *, empty=False):
                     revenue_yoy=0.06,
                     eps=2.4,
                     eps_yoy=0.1,
-                    revenue_beat=True,
-                    revenue_surprise_pct=0.02,
-                    eps_beat=None,
-                    eps_surprise_pct=None,
+                    revenue_beat=None,
+                    revenue_surprise_pct=None,
+                    eps_beat=True,
+                    eps_surprise_pct=0.03,
                 )
             ],
             summary=NS(headline="Revenue +6% YoY"),
@@ -158,6 +161,20 @@ def _mock_all(monkeypatch, *, empty=False):
             missing_data=[],
         ),
     )
+
+
+def test_report_shows_an_eps_beat_and_whole_share_counts(monkeypatch):
+    _mock_all(monkeypatch)
+    html = rr.build_analyst_report("AAPL").html
+    assert "<th>EPS vs estimate</th>" in html and "<td>Beat</td>" in html
+    assert "15,000,000,000" in html
+
+
+def test_a_blank_in_the_peer_table_is_not_a_missing_company_figure(monkeypatch):
+    _mock_all(monkeypatch)
+    html = rr.build_analyst_report("AAPL").html
+    assert "Similar companies: not available" in html
+    assert "Net margin: not available" not in html
 
 
 def test_report_includes_all_required_sections(monkeypatch):

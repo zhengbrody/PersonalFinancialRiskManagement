@@ -7,6 +7,8 @@ in "Sources and gaps".
 
 from __future__ import annotations
 
+from typing import Optional
+
 from ..schemas.report import (
     AnalystReportOutput,
     AnalystReportProvenanceAppendix,
@@ -24,6 +26,15 @@ from . import (
 )
 from ._common import iso_now, safe
 from .providers import registry
+
+
+def _whole(value: Optional[float]) -> str:
+    return "—" if value is None else f"{value:,.0f}"
+
+
+def _vs_estimate(beat: Optional[bool]) -> str:
+    return "—" if beat is None else ("Beat" if beat else "Miss")
+
 
 # How the valuation model got an assumption.
 _BASIS = {
@@ -154,7 +165,7 @@ def build_analyst_report(ticker: str) -> AnalystReportOutput:
                 ["Net debt", rh._money(i.net_debt.value), _BASIS[i.net_debt.source_type]],
                 [
                     "Diluted shares",
-                    rh._num(i.diluted_shares.value, 0),
+                    _whole(i.diluted_shares.value),
                     _BASIS[i.diluted_shares.source_type],
                 ],
             ],
@@ -184,7 +195,8 @@ def build_analyst_report(ticker: str) -> AnalystReportOutput:
             rh._table(["Ticker", "Mkt cap", "Rev gr", "Net %", "P/E", "EV/EBITDA"], rows)
             + f"<p class='muted'>* {rh.esc(tk)}</p>",
         )
-        missing.extend(peers.missing_data)
+        # A blank about the company itself is already a dash in this table.
+        missing.extend(m for m in peers.missing_data if m.dataset == "peers")
     else:
         add("peers", "Peer comparison", None)
 
@@ -195,16 +207,28 @@ def build_analyst_report(ticker: str) -> AnalystReportOutput:
                 rh.esc(p.period),
                 rh._money(p.revenue),
                 rh._signed_pct(p.revenue_yoy),
+                _vs_estimate(p.revenue_beat),
                 rh._num(p.eps),
                 rh._signed_pct(p.eps_yoy),
-                ("—" if p.revenue_beat is None else ("Beat" if p.revenue_beat else "Miss")),
+                _vs_estimate(p.eps_beat),
             ]
             for p in earn.periods
         ]
         inner = ""
         if earn.summary.headline:
             inner += f"<p>{rh.esc(earn.summary.headline)}</p>"
-        inner += rh._table(["Period", "Revenue", "Rev YoY", "EPS", "EPS YoY", "vs est."], rows)
+        inner += rh._table(
+            [
+                "Period",
+                "Revenue",
+                "Revenue YoY",
+                "Revenue vs estimate",
+                "EPS",
+                "EPS YoY",
+                "EPS vs estimate",
+            ],
+            rows,
+        )
         tr = earn.transcript
         inner += (
             f"<p class='muted'>Transcript: {'available' if tr.available else 'unavailable'}"

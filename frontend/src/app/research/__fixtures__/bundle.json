@@ -1,0 +1,1830 @@
+{
+ "ticker": "AAA",
+ "generated_at": "2026-12-20T00:52:33.045703+00:00",
+ "as_of": "2026-09-30",
+ "data_confidence": 0.838,
+ "confidence_label": "high",
+ "fact_pack": {
+  "ticker": "AAA",
+  "name": "Arbor Analytics",
+  "sector": "Technology",
+  "industry": "Software",
+  "currency": "USD",
+  "as_of": null,
+  "price": 100.0,
+  "market_cap": 100000000000.0,
+  "beta": 1.5,
+  "valuation": {
+   "pe": 29.761904761904763,
+   "forward_pe": 26.573129251700678,
+   "ps": 7.142857142857143,
+   "pb": 8.928571428571429,
+   "ev_ebitda": 20.396825396825395,
+   "fcf_yield": 0.03024,
+   "dividend_yield": 0.012,
+   "band": null,
+   "peer_median_pe": null
+  },
+  "quality": {
+   "gross_margin": 0.54,
+   "operating_margin": 0.312,
+   "net_margin": 0.24,
+   "roe": 0.3,
+   "roa": 0.16,
+   "roic": null,
+   "current_ratio": 1.6,
+   "debt_to_equity": 0.5,
+   "interest_coverage": null
+  },
+  "growth": {
+   "revenue_cagr": 0.1200000000000001,
+   "eps_cagr": 0.1200000000000001,
+   "fcf_cagr": 0.1200000000000001,
+   "revenue_growth_yoy": 0.12,
+   "earnings_growth_yoy": 0.12,
+   "periods": 5
+  },
+  "analyst": {
+   "rating": "hold",
+   "num_analysts": 12,
+   "target_low": 85.0,
+   "target_consensus": 104.0,
+   "target_high": 125.0,
+   "implied_upside_pct": 0.04
+  },
+  "momentum": {
+   "rsi_14": 55.39406193274151,
+   "sma_50": 97.43115118806443,
+   "sma_200": 93.40997374550821,
+   "price_vs_sma50_pct": 0.026365785281312136,
+   "price_vs_sma200_pct": 0.07054949263176175,
+   "fifty_two_week_high": 103.90940896338132,
+   "fifty_two_week_low": 77.09400819688005,
+   "pct_from_52w_high": -0.03762324319214478,
+   "pct_off_52w_low": 0.29711766632529213,
+   "realized_vol_20d": 0.22296935443396199,
+   "realized_vol_60d": 0.19837714748899593,
+   "trend": "uptrend"
+  },
+  "ownership": {
+   "institutional_pct": 0.61
+  },
+  "insider": {
+   "buys_90d": 0,
+   "sells_90d": 0,
+   "net_shares_90d": null,
+   "signal": null
+  },
+  "peers": [],
+  "news": [],
+  "drivers": [
+   "In an uptrend \u2014 +7% vs its 200-day average",
+   "Strong returns on equity (30%)",
+   "High profitability \u2014 24% net margin",
+   "Double-digit revenue growth (12% CAGR)"
+  ],
+  "risk_flags": [],
+  "data_quality": {
+   "coverage": 0.571,
+   "sources": [
+    {
+     "field": "profile",
+     "source": "yfinance",
+     "as_of": null,
+     "coverage": 1.0
+    },
+    {
+     "field": "fundamentals",
+     "source": "yfinance",
+     "as_of": null,
+     "coverage": 1.0
+    },
+    {
+     "field": "growth",
+     "source": "yfinance",
+     "as_of": "2025-12-31",
+     "coverage": 1.0
+    },
+    {
+     "field": "analyst",
+     "source": "yfinance",
+     "as_of": null,
+     "coverage": 1.0
+    },
+    {
+     "field": "peers",
+     "source": "unavailable",
+     "as_of": null,
+     "coverage": 0.0
+    },
+    {
+     "field": "news",
+     "source": "unavailable",
+     "as_of": null,
+     "coverage": 0.0
+    },
+    {
+     "field": "insider",
+     "source": "unavailable",
+     "as_of": null,
+     "coverage": 0.0
+    },
+    {
+     "field": "momentum",
+     "source": "yfinance",
+     "as_of": null,
+     "coverage": 1.0
+    },
+    {
+     "field": "ownership",
+     "source": "yfinance",
+     "as_of": null,
+     "coverage": 1.0
+    }
+   ],
+   "warnings": [
+    "fmp_key_missing",
+    "yfinance_profile_fallback",
+    "fmp_empty_yfinance_fallback"
+   ],
+   "cross_checks": [
+    {
+     "field": "last_price",
+     "status": "only_one_source",
+     "rel_tolerance": 0.02,
+     "observed_rel_diff": null,
+     "observations": [
+      {
+       "source": "yfinance",
+       "source_type": "secondary",
+       "value": 100.0,
+       "unit": "usd",
+       "as_of": null,
+       "fetched_at": null
+      }
+     ],
+     "note": null
+    },
+    {
+     "field": "market_cap",
+     "status": "only_one_source",
+     "rel_tolerance": 0.03,
+     "observed_rel_diff": null,
+     "observations": [
+      {
+       "source": "yfinance",
+       "source_type": "secondary",
+       "value": 100000000000.0,
+       "unit": "usd_total",
+       "as_of": null,
+       "fetched_at": null
+      }
+     ],
+     "note": null
+    }
+   ]
+  },
+  "cache": {
+   "cache_hit": false,
+   "fetched_at": "2026-12-20T00:52:32.938447+00:00",
+   "expires_at": "2026-12-20T01:22:32.938447+00:00",
+   "stale": false
+  }
+ },
+ "verdict": {
+  "rating": "Favorable",
+  "conviction": "high",
+  "summary": "Arbor Analytics screens as favorable. 5 of 5 areas had data. Main strength: In an uptrend \u2014 +7% vs its 200-day average.",
+  "dimensions": [
+   {
+    "name": "valuation",
+    "score": 55,
+    "note": "Free cash flow yield 3.0%."
+   },
+   {
+    "name": "growth",
+    "score": 70,
+    "note": "Revenue grew 12% a year across 5 annual reports."
+   },
+   {
+    "name": "quality",
+    "score": 80,
+    "note": "Net margin 24%, return on equity 30%."
+   },
+   {
+    "name": "momentum",
+    "score": 54,
+    "note": "The average analyst target is 4% above the price."
+   },
+   {
+    "name": "risk",
+    "score": 80,
+    "note": "No warnings in the 8 of 10 checks that had data."
+   }
+  ],
+  "catalysts": [
+   "In an uptrend \u2014 +7% vs its 200-day average",
+   "Strong returns on equity (30%)",
+   "High profitability \u2014 24% net margin"
+  ],
+  "risks": [],
+  "what_would_change_my_mind": [
+   "Faster or slower revenue growth",
+   "A change in the net profit margin"
+  ],
+  "data_only": true,
+  "data_confidence": {
+   "label": "medium",
+   "confidence": 0.571,
+   "overall_coverage": 0.571,
+   "critical_coverage": 1.0,
+   "as_of": null,
+   "fetched_at": "2026-12-20T00:52:32.938447+00:00",
+   "stale": false,
+   "fallback_used": true,
+   "cross_source_agreement": null,
+   "conviction_cap": "high",
+   "directional_allowed": true,
+   "sources": [
+    {
+     "field": "profile",
+     "source": "yfinance",
+     "source_type": "secondary",
+     "group": null,
+     "label": "Yahoo Finance",
+     "as_of": null,
+     "fetched_at": null,
+     "stale": false,
+     "coverage": 1.0,
+     "fallback_used": true,
+     "critical": true,
+     "missing_reason": null,
+     "note": null
+    },
+    {
+     "field": "fundamentals",
+     "source": "yfinance",
+     "source_type": "secondary",
+     "group": null,
+     "label": "Yahoo Finance",
+     "as_of": null,
+     "fetched_at": null,
+     "stale": false,
+     "coverage": 1.0,
+     "fallback_used": true,
+     "critical": true,
+     "missing_reason": null,
+     "note": null
+    },
+    {
+     "field": "growth",
+     "source": "yfinance",
+     "source_type": "secondary",
+     "group": null,
+     "label": "Yahoo Finance",
+     "as_of": "2025-12-31",
+     "fetched_at": null,
+     "stale": false,
+     "coverage": 1.0,
+     "fallback_used": true,
+     "critical": false,
+     "missing_reason": null,
+     "note": null
+    },
+    {
+     "field": "analyst",
+     "source": "yfinance",
+     "source_type": "secondary",
+     "group": null,
+     "label": "Yahoo Finance",
+     "as_of": null,
+     "fetched_at": null,
+     "stale": false,
+     "coverage": 1.0,
+     "fallback_used": true,
+     "critical": false,
+     "missing_reason": null,
+     "note": null
+    },
+    {
+     "field": "peers",
+     "source": "unavailable",
+     "source_type": "secondary",
+     "group": null,
+     "label": "Unavailable",
+     "as_of": null,
+     "fetched_at": null,
+     "stale": false,
+     "coverage": 0.0,
+     "fallback_used": true,
+     "critical": false,
+     "missing_reason": null,
+     "note": null
+    },
+    {
+     "field": "news",
+     "source": "unavailable",
+     "source_type": "secondary",
+     "group": null,
+     "label": "Unavailable",
+     "as_of": null,
+     "fetched_at": null,
+     "stale": false,
+     "coverage": 0.0,
+     "fallback_used": true,
+     "critical": false,
+     "missing_reason": null,
+     "note": null
+    },
+    {
+     "field": "insider",
+     "source": "unavailable",
+     "source_type": "secondary",
+     "group": null,
+     "label": "Unavailable",
+     "as_of": null,
+     "fetched_at": null,
+     "stale": false,
+     "coverage": 0.0,
+     "fallback_used": true,
+     "critical": false,
+     "missing_reason": null,
+     "note": null
+    },
+    {
+     "field": "momentum",
+     "source": "yfinance",
+     "source_type": "secondary",
+     "group": null,
+     "label": "Yahoo Finance",
+     "as_of": null,
+     "fetched_at": null,
+     "stale": false,
+     "coverage": 1.0,
+     "fallback_used": true,
+     "critical": false,
+     "missing_reason": null,
+     "note": null
+    },
+    {
+     "field": "ownership",
+     "source": "yfinance",
+     "source_type": "secondary",
+     "group": null,
+     "label": "Yahoo Finance",
+     "as_of": null,
+     "fetched_at": null,
+     "stale": false,
+     "coverage": 1.0,
+     "fallback_used": true,
+     "critical": false,
+     "missing_reason": null,
+     "note": null
+    }
+   ],
+   "missing": [
+    {
+     "field": "peers",
+     "source": "unavailable",
+     "source_type": "secondary",
+     "group": null,
+     "label": "Unavailable",
+     "as_of": null,
+     "fetched_at": null,
+     "stale": false,
+     "coverage": 0.0,
+     "fallback_used": true,
+     "critical": false,
+     "missing_reason": "no_key",
+     "note": null
+    },
+    {
+     "field": "news",
+     "source": "unavailable",
+     "source_type": "secondary",
+     "group": null,
+     "label": "Unavailable",
+     "as_of": null,
+     "fetched_at": null,
+     "stale": false,
+     "coverage": 0.0,
+     "fallback_used": true,
+     "critical": false,
+     "missing_reason": "no_key",
+     "note": null
+    },
+    {
+     "field": "insider",
+     "source": "unavailable",
+     "source_type": "secondary",
+     "group": null,
+     "label": "Unavailable",
+     "as_of": null,
+     "fetched_at": null,
+     "stale": false,
+     "coverage": 0.0,
+     "fallback_used": true,
+     "critical": false,
+     "missing_reason": "no_key",
+     "note": null
+    }
+   ],
+   "reason_codes": [],
+   "agreement_checks": []
+  }
+ },
+ "financials": {
+  "ticker": "AAA",
+  "as_of": "2026-09-30",
+  "generated_at": "2026-12-20T00:52:33.009759+00:00",
+  "snapshot": {
+   "ticker": "AAA",
+   "name": "Arbor Analytics",
+   "sector": "Technology",
+   "industry": "Software",
+   "exchange": null,
+   "currency": "USD",
+   "price": 100.0,
+   "market_cap": 100000000000.0,
+   "beta": 1.5,
+   "shares_outstanding": 1000000000.0
+  },
+  "quarters": [
+   {
+    "revenue": 3500000000.0,
+    "gross_profit": 1890000000.0000002,
+    "operating_income": 1092000000.0,
+    "net_income": 840000000.0,
+    "eps": 0.84,
+    "eps_diluted": 0.84,
+    "free_cash_flow": 756000000.0,
+    "capex": -175000000.0,
+    "cash": 2800000000.0,
+    "debt": 5600000000.0,
+    "shares_outstanding": 1000000000.0,
+    "diluted_shares": 1000000000.0,
+    "ebitda": 1260000000.0,
+    "gross_margin": 0.54,
+    "operating_margin": 0.312,
+    "net_margin": 0.24,
+    "fcf_margin": 0.216,
+    "period": "2026-Q3",
+    "fiscal_date": "2026-09-30"
+   },
+   {
+    "revenue": 3398058252.4271846,
+    "gross_profit": 1834951456.31068,
+    "operating_income": 1060194174.7572817,
+    "net_income": 815533980.5825243,
+    "eps": 0.8155339805825244,
+    "eps_diluted": 0.8155339805825244,
+    "free_cash_flow": 733980582.5242718,
+    "capex": -169902912.62135923,
+    "cash": 2718446601.9417477,
+    "debt": 5436893203.883495,
+    "shares_outstanding": 1000000000.0,
+    "diluted_shares": 1000000000.0,
+    "ebitda": 1223300970.8737864,
+    "gross_margin": 0.54,
+    "operating_margin": 0.312,
+    "net_margin": 0.24,
+    "fcf_margin": 0.216,
+    "period": "2026-Q2",
+    "fiscal_date": "2026-06-30"
+   },
+   {
+    "revenue": 3299085681.9681406,
+    "gross_profit": 1781506268.262796,
+    "operating_income": 1029314732.7740599,
+    "net_income": 791780563.6723537,
+    "eps": 0.7917805636723537,
+    "eps_diluted": 0.7917805636723537,
+    "free_cash_flow": 712602507.3051184,
+    "capex": -164954284.09840703,
+    "cash": 2639268545.5745125,
+    "debt": 5278537091.149025,
+    "shares_outstanding": 1000000000.0,
+    "diluted_shares": 1000000000.0,
+    "ebitda": 1187670845.5085306,
+    "gross_margin": 0.54,
+    "operating_margin": 0.312,
+    "net_margin": 0.24,
+    "fcf_margin": 0.21600000000000003,
+    "period": "2026-Q1",
+    "fiscal_date": "2026-03-31"
+   },
+   {
+    "revenue": 3202995807.7360587,
+    "gross_profit": 1729617736.1774719,
+    "operating_income": 999334692.0136503,
+    "net_income": 768718993.856654,
+    "eps": 0.7687189938566541,
+    "eps_diluted": 0.7687189938566541,
+    "free_cash_flow": 691847094.4709886,
+    "capex": -160149790.38680294,
+    "cash": 2562396646.188847,
+    "debt": 5124793292.377694,
+    "shares_outstanding": 1000000000.0,
+    "diluted_shares": 1000000000.0,
+    "ebitda": 1153078490.784981,
+    "gross_margin": 0.54,
+    "operating_margin": 0.312,
+    "net_margin": 0.24,
+    "fcf_margin": 0.216,
+    "period": "2025-Q4",
+    "fiscal_date": "2025-12-31"
+   },
+   {
+    "revenue": 3109704667.7049108,
+    "gross_profit": 1679240520.560652,
+    "operating_income": 970227856.3239322,
+    "net_income": 746329120.2491785,
+    "eps": 0.7463291202491785,
+    "eps_diluted": 0.7463291202491785,
+    "free_cash_flow": 671696208.2242607,
+    "capex": -155485233.38524553,
+    "cash": 2487763734.1639285,
+    "debt": 4975527468.327857,
+    "shares_outstanding": 1000000000.0,
+    "diluted_shares": 1000000000.0,
+    "ebitda": 1119493680.3737679,
+    "gross_margin": 0.54,
+    "operating_margin": 0.312,
+    "net_margin": 0.24,
+    "fcf_margin": 0.216,
+    "period": "2025-Q3",
+    "fiscal_date": "2025-09-30"
+   }
+  ],
+  "annuals": [
+   {
+    "revenue": 14000000000.0,
+    "gross_profit": 7560000000.000001,
+    "operating_income": 4368000000.0,
+    "net_income": 3360000000.0,
+    "eps": 3.36,
+    "eps_diluted": 3.36,
+    "free_cash_flow": 3024000000.0,
+    "capex": -700000000.0,
+    "cash": 2800000000.0,
+    "debt": 5600000000.0,
+    "shares_outstanding": 1000000000.0,
+    "diluted_shares": 1000000000.0,
+    "ebitda": 5040000000.0,
+    "gross_margin": 0.54,
+    "operating_margin": 0.312,
+    "net_margin": 0.24,
+    "fcf_margin": 0.216,
+    "fiscal_year": "2025",
+    "fiscal_date": "2025-12-31"
+   },
+   {
+    "revenue": 12499999999.999998,
+    "gross_profit": 6749999999.999999,
+    "operating_income": 3899999999.9999995,
+    "net_income": 2999999999.9999995,
+    "eps": 2.9999999999999996,
+    "eps_diluted": 2.9999999999999996,
+    "free_cash_flow": 2699999999.9999995,
+    "capex": -624999999.9999999,
+    "cash": 2499999999.9999995,
+    "debt": 4999999999.999999,
+    "shares_outstanding": 1000000000.0,
+    "diluted_shares": 1000000000.0,
+    "ebitda": 4499999999.999999,
+    "gross_margin": 0.54,
+    "operating_margin": 0.312,
+    "net_margin": 0.24,
+    "fcf_margin": 0.216,
+    "fiscal_year": "2024",
+    "fiscal_date": "2024-12-31"
+   },
+   {
+    "revenue": 11160714285.714285,
+    "gross_profit": 6026785714.285714,
+    "operating_income": 3482142857.142857,
+    "net_income": 2678571428.5714283,
+    "eps": 2.6785714285714284,
+    "eps_diluted": 2.6785714285714284,
+    "free_cash_flow": 2410714285.7142854,
+    "capex": -558035714.2857143,
+    "cash": 2232142857.142857,
+    "debt": 4464285714.285714,
+    "shares_outstanding": 1000000000.0,
+    "diluted_shares": 1000000000.0,
+    "ebitda": 4017857142.8571424,
+    "gross_margin": 0.54,
+    "operating_margin": 0.312,
+    "net_margin": 0.24,
+    "fcf_margin": 0.216,
+    "fiscal_year": "2023",
+    "fiscal_date": "2023-12-31"
+   },
+   {
+    "revenue": 9964923469.387753,
+    "gross_profit": 5381058673.469387,
+    "operating_income": 3109056122.448979,
+    "net_income": 2391581632.6530604,
+    "eps": 2.3915816326530606,
+    "eps_diluted": 2.3915816326530606,
+    "free_cash_flow": 2152423469.3877544,
+    "capex": -498246173.46938765,
+    "cash": 1992984693.8775506,
+    "debt": 3985969387.755101,
+    "shares_outstanding": 1000000000.0,
+    "diluted_shares": 1000000000.0,
+    "ebitda": 3587372448.9795904,
+    "gross_margin": 0.54,
+    "operating_margin": 0.312,
+    "net_margin": 0.24,
+    "fcf_margin": 0.216,
+    "fiscal_year": "2022",
+    "fiscal_date": "2022-12-31"
+   },
+   {
+    "revenue": 8897253097.667635,
+    "gross_profit": 4804516672.740523,
+    "operating_income": 2775942966.472302,
+    "net_income": 2135340743.4402323,
+    "eps": 2.1353407434402323,
+    "eps_diluted": 2.1353407434402323,
+    "free_cash_flow": 1921806669.096209,
+    "capex": -444862654.8833818,
+    "cash": 1779450619.5335271,
+    "debt": 3558901239.0670543,
+    "shares_outstanding": 1000000000.0,
+    "diluted_shares": 1000000000.0,
+    "ebitda": 3203011115.1603484,
+    "gross_margin": 0.54,
+    "operating_margin": 0.312,
+    "net_margin": 0.24,
+    "fcf_margin": 0.216,
+    "fiscal_year": "2021",
+    "fiscal_date": "2021-12-31"
+   }
+  ],
+  "trend": {
+   "ttm_revenue": 13400139742.131384,
+   "ttm_ebitda": 4824050307.167298,
+   "ttm_fcf": 2894430184.300379,
+   "ttm_eps": 3.216033538111532,
+   "ttm_net_income": 3216033538.111532,
+   "revenue_yoy": 0.12550881000000014,
+   "revenue_qoq": 0.030000000000000027,
+   "eps_yoy": 0.12550881000000014,
+   "net_income_yoy": 0.12550881000000014,
+   "prior_revenue_yoy": null,
+   "gross_margin_delta_yoy": 0.0,
+   "operating_margin_delta_yoy": 0.0,
+   "net_margin_delta_yoy": 0.0,
+   "revenue_trend": null,
+   "flags": [],
+   "quarters_used": 5,
+   "annuals_used": 5
+  },
+  "provenance": [
+   {
+    "dataset": "profile",
+    "source": "yfinance",
+    "as_of": null,
+    "fetched_at": "2026-12-20T00:52:33.009759+00:00",
+    "coverage": 1.0,
+    "note": null
+   },
+   {
+    "dataset": "income_quarterly",
+    "source": "yfinance",
+    "as_of": "2026-09-30",
+    "fetched_at": "2026-12-20T00:52:33.009759+00:00",
+    "coverage": 1.0,
+    "note": "5 of 8 quarters available"
+   },
+   {
+    "dataset": "income_annual",
+    "source": "yfinance",
+    "as_of": "2025-12-31",
+    "fetched_at": "2026-12-20T00:52:33.009759+00:00",
+    "coverage": 1.0,
+    "note": null
+   }
+  ],
+  "missing_data": [
+   {
+    "dataset": "income_quarterly",
+    "reason": "insufficient_history",
+    "text": "Quarterly results: shorter history than usual"
+   }
+  ],
+  "data_confidence": 0.838,
+  "confidence_label": "high",
+  "disclaimer": "For education and research only, not investment advice. Figures come from company reports. What is missing is listed, never guessed."
+ },
+ "dcf": {
+  "ticker": "AAA",
+  "currency": "USD",
+  "as_of": "2025-12-31",
+  "valuation_date": "2025-12-31",
+  "generated_at": "2026-12-20T00:52:33.028928+00:00",
+  "inputs": {
+   "ticker": "AAA",
+   "projection_years": 5,
+   "base_revenue": {
+    "name": "base_revenue",
+    "value": 14000000000.0,
+    "source_type": "reported",
+    "source": "yfinance",
+    "note": "latest fiscal-year revenue"
+   },
+   "revenue_growth": [
+    {
+     "name": "revenue_growth_y1",
+     "value": 0.12,
+     "source_type": "derived",
+     "source": "derived:revenue_cagr",
+     "note": null
+    },
+    {
+     "name": "revenue_growth_y2",
+     "value": 0.09625,
+     "source_type": "derived",
+     "source": "derived:revenue_cagr",
+     "note": null
+    },
+    {
+     "name": "revenue_growth_y3",
+     "value": 0.0725,
+     "source_type": "derived",
+     "source": "derived:revenue_cagr",
+     "note": null
+    },
+    {
+     "name": "revenue_growth_y4",
+     "value": 0.04875,
+     "source_type": "derived",
+     "source": "derived:revenue_cagr",
+     "note": null
+    },
+    {
+     "name": "revenue_growth_y5",
+     "value": 0.025,
+     "source_type": "derived",
+     "source": "derived:revenue_cagr",
+     "note": null
+    }
+   ],
+   "operating_margin": [
+    {
+     "name": "operating_margin_y1",
+     "value": 0.312,
+     "source_type": "reported",
+     "source": "yfinance",
+     "note": null
+    },
+    {
+     "name": "operating_margin_y2",
+     "value": 0.312,
+     "source_type": "reported",
+     "source": "yfinance",
+     "note": null
+    },
+    {
+     "name": "operating_margin_y3",
+     "value": 0.312,
+     "source_type": "reported",
+     "source": "yfinance",
+     "note": null
+    },
+    {
+     "name": "operating_margin_y4",
+     "value": 0.312,
+     "source_type": "reported",
+     "source": "yfinance",
+     "note": null
+    },
+    {
+     "name": "operating_margin_y5",
+     "value": 0.312,
+     "source_type": "reported",
+     "source": "yfinance",
+     "note": null
+    }
+   ],
+   "tax_rate": {
+    "name": "tax_rate",
+    "value": 0.2,
+    "source_type": "derived",
+    "source": "derived:effective",
+    "note": "tax/pretax"
+   },
+   "da_pct_revenue": {
+    "name": "da_pct_revenue",
+    "value": 0.048,
+    "source_type": "derived",
+    "source": "derived:pct_of_revenue",
+    "note": null
+   },
+   "capex_pct_revenue": {
+    "name": "capex_pct_revenue",
+    "value": 0.05,
+    "source_type": "derived",
+    "source": "derived:pct_of_revenue",
+    "note": null
+   },
+   "nwc_pct_revenue": {
+    "name": "nwc_pct_revenue",
+    "value": 0.005,
+    "source_type": "derived",
+    "source": "derived:avg3_nwc_over_sales",
+    "note": "avg of last-3 \u0394NWC / sales"
+   },
+   "wacc": {
+    "name": "wacc",
+    "value": 0.1128,
+    "source_type": "derived",
+    "source": "derived:wacc",
+    "note": "%E\u00b7Ke + %D\u00b7Kd\u00b7(1\u2212tax)"
+   },
+   "wacc_breakdown": [
+    {
+     "name": "risk_free_rate",
+     "value": 0.043,
+     "source_type": "derived",
+     "source": "derived:treasury_10y",
+     "note": "10Y Treasury"
+    },
+    {
+     "name": "beta",
+     "value": 1.5,
+     "source_type": "reported",
+     "source": "fmp",
+     "note": null
+    },
+    {
+     "name": "market_risk_premium",
+     "value": 0.05,
+     "source_type": "default",
+     "source": "default",
+     "note": null
+    },
+    {
+     "name": "cost_of_equity",
+     "value": 0.118,
+     "source_type": "derived",
+     "source": "derived:capm",
+     "note": "rf + \u03b2\u00b7MRP"
+    },
+    {
+     "name": "cost_of_debt",
+     "value": 0.025,
+     "source_type": "derived",
+     "source": "derived:interest_over_debt",
+     "note": null
+    },
+    {
+     "name": "equity_value",
+     "value": 100000000000.0,
+     "source_type": "reported",
+     "source": "fmp",
+     "note": "market cap"
+    },
+    {
+     "name": "total_debt",
+     "value": 5600000000.0,
+     "source_type": "reported",
+     "source": "fmp",
+     "note": null
+    },
+    {
+     "name": "pct_equity",
+     "value": 0.947,
+     "source_type": "derived",
+     "source": "derived:capital_structure",
+     "note": null
+    },
+    {
+     "name": "pct_debt",
+     "value": 0.053,
+     "source_type": "derived",
+     "source": "derived:capital_structure",
+     "note": null
+    },
+    {
+     "name": "tax_rate",
+     "value": 0.2,
+     "source_type": "derived",
+     "source": "derived:effective",
+     "note": null
+    },
+    {
+     "name": "wacc",
+     "value": 0.1128,
+     "source_type": "derived",
+     "source": "derived:wacc",
+     "note": "%E\u00b7Ke + %D\u00b7Kd\u00b7(1\u2212tax)"
+    }
+   ],
+   "terminal_growth": {
+    "name": "terminal_growth",
+    "value": 0.025,
+    "source_type": "default",
+    "source": "default",
+    "note": "long-run ~GDP"
+   },
+   "net_debt": {
+    "name": "net_debt",
+    "value": 2800000000.0,
+    "source_type": "reported",
+    "source": "fmp",
+    "note": "debt + minority \u2212 cash \u2212 ST investments"
+   },
+   "diluted_shares": {
+    "name": "diluted_shares",
+    "value": 1000000000.0,
+    "source_type": "reported",
+    "source": "yfinance",
+    "note": null
+   },
+   "provenance": [
+    {
+     "dataset": "income_annual",
+     "source": "yfinance",
+     "as_of": "2025-12-31",
+     "fetched_at": "2026-12-20T00:52:33.026923+00:00",
+     "coverage": 1.0,
+     "note": null
+    }
+   ],
+   "missing_data": []
+  },
+  "historical": [
+   {
+    "fiscal_year": "2021",
+    "fiscal_date": "2021-12-31",
+    "revenue": 8897253097.667635,
+    "revenue_growth": null,
+    "ebit": 2775942966.472302,
+    "ebit_margin": 0.312,
+    "taxes": 533835185.86005807,
+    "tax_pct_ebit": 0.19230769230769232,
+    "da": 427068148.68804646,
+    "da_pct_sales": 0.047999999999999994,
+    "capex": 444862654.8833818,
+    "capex_pct_sales": 0.05,
+    "change_nwc": 44486265.48833817,
+    "nwc_pct_sales": 0.005
+   },
+   {
+    "fiscal_year": "2022",
+    "fiscal_date": "2022-12-31",
+    "revenue": 9964923469.387753,
+    "revenue_growth": 0.12000000000000015,
+    "ebit": 3109056122.448979,
+    "ebit_margin": 0.312,
+    "taxes": 597895408.1632651,
+    "tax_pct_ebit": 0.1923076923076923,
+    "da": 478316326.5306121,
+    "da_pct_sales": 0.048,
+    "capex": 498246173.46938765,
+    "capex_pct_sales": 0.05,
+    "change_nwc": 49824617.34693877,
+    "nwc_pct_sales": 0.005
+   },
+   {
+    "fiscal_year": "2023",
+    "fiscal_date": "2023-12-31",
+    "revenue": 11160714285.714285,
+    "revenue_growth": 0.1200000000000002,
+    "ebit": 3482142857.142857,
+    "ebit_margin": 0.312,
+    "taxes": 669642857.1428571,
+    "tax_pct_ebit": 0.1923076923076923,
+    "da": 535714285.7142857,
+    "da_pct_sales": 0.048,
+    "capex": 558035714.2857143,
+    "capex_pct_sales": 0.05,
+    "change_nwc": 55803571.428571425,
+    "nwc_pct_sales": 0.005
+   },
+   {
+    "fiscal_year": "2024",
+    "fiscal_date": "2024-12-31",
+    "revenue": 12499999999.999998,
+    "revenue_growth": 0.11999999999999991,
+    "ebit": 3899999999.9999995,
+    "ebit_margin": 0.312,
+    "taxes": 749999999.9999999,
+    "tax_pct_ebit": 0.1923076923076923,
+    "da": 599999999.9999999,
+    "da_pct_sales": 0.048,
+    "capex": 624999999.9999999,
+    "capex_pct_sales": 0.049999999999999996,
+    "change_nwc": 62499999.99999999,
+    "nwc_pct_sales": 0.005
+   },
+   {
+    "fiscal_year": "2025",
+    "fiscal_date": "2025-12-31",
+    "revenue": 14000000000.0,
+    "revenue_growth": 0.12000000000000018,
+    "ebit": 4368000000.0,
+    "ebit_margin": 0.312,
+    "taxes": 840000000.0,
+    "tax_pct_ebit": 0.19230769230769232,
+    "da": 672000000.0,
+    "da_pct_sales": 0.048,
+    "capex": 700000000.0,
+    "capex_pct_sales": 0.05,
+    "change_nwc": 70000000.0,
+    "nwc_pct_sales": 0.005
+   }
+  ],
+  "projections": [
+   {
+    "year": 1,
+    "revenue": 15680000000.000002,
+    "revenue_growth": 0.12,
+    "operating_margin": 0.312,
+    "ebit": 4892160000.000001,
+    "nopat": 3913728000.000001,
+    "da": 752640000.0000001,
+    "capex": 784000000.0000001,
+    "change_nwc": 78400000.00000001,
+    "fcf": 3803968000.000001,
+    "discount_factor": 0.8986340762041697,
+    "pv_fcf": 3418375269.590224
+   },
+   {
+    "year": 2,
+    "revenue": 17189200000.0,
+    "revenue_growth": 0.09625,
+    "operating_margin": 0.312,
+    "ebit": 5363030400.0,
+    "nopat": 4290424320.0,
+    "da": 825081600.0,
+    "capex": 859460000.0,
+    "change_nwc": 85946000.0,
+    "fcf": 4170099920.0,
+    "discount_factor": 0.8075432029153213,
+    "pv_fcf": 3367535845.8737254
+   },
+   {
+    "year": 3,
+    "revenue": 18435417000.0,
+    "revenue_growth": 0.0725,
+    "operating_margin": 0.312,
+    "ebit": 5751850104.0,
+    "nopat": 4601480083.2,
+    "da": 884900016.0,
+    "capex": 921770850.0,
+    "change_nwc": 92177085.0,
+    "fcf": 4472432164.2,
+    "discount_factor": 0.7256858401467662,
+    "pv_fcf": 3245580692.5768967
+   },
+   {
+    "year": 4,
+    "revenue": 19334143578.75,
+    "revenue_growth": 0.04875,
+    "operating_margin": 0.312,
+    "ebit": 6032252796.57,
+    "nopat": 4825802237.256,
+    "da": 928038891.78,
+    "capex": 966707178.9375,
+    "change_nwc": 96670717.89375,
+    "fcf": 4690463232.204749,
+    "discount_factor": 0.6521260245747359,
+    "pv_fcf": 3058773141.0316496
+   },
+   {
+    "year": 5,
+    "revenue": 19817497168.21875,
+    "revenue_growth": 0.025,
+    "operating_margin": 0.312,
+    "ebit": 6183059116.48425,
+    "nopat": 4946447293.1874,
+    "da": 951239864.0745,
+    "capex": 990874858.4109375,
+    "change_nwc": 99087485.84109375,
+    "fcf": 4807724813.009869,
+    "discount_factor": 0.5860226676624155,
+    "pv_fcf": 2817435720.306831
+   }
+  ],
+  "terminal_value": 56126627942.313385,
+  "pv_terminal_value": 32891476233.65036,
+  "enterprise_value": 48799176903.029686,
+  "cash": 2800000000.0,
+  "short_term_investments": null,
+  "total_debt": 5600000000.0,
+  "minority_interest": null,
+  "diluted_shares": 1000000000.0,
+  "equity_value": 45999176903.029686,
+  "implied_value_per_share": 45.999176903029685,
+  "current_price": 100.0,
+  "upside_pct": -0.5400082309697032,
+  "scenarios": [
+   {
+    "name": "bear",
+    "implied_value_per_share": 34.93967431863704,
+    "enterprise_value": 37739674318.63704,
+    "equity_value": 34939674318.63704,
+    "upside_pct": -0.6506032568136296
+   },
+   {
+    "name": "base",
+    "implied_value_per_share": 45.999176903029685,
+    "enterprise_value": 48799176903.029686,
+    "equity_value": 45999176903.029686,
+    "upside_pct": -0.5400082309697032
+   },
+   {
+    "name": "bull",
+    "implied_value_per_share": 62.24954684526261,
+    "enterprise_value": 65049546845.2626,
+    "equity_value": 62249546845.2626,
+    "upside_pct": -0.37750453154737396
+   }
+  ],
+  "sensitivity": [
+   {
+    "title": "Value per share by discount rate and long-run growth",
+    "row_label": "Discount rate",
+    "col_label": "Long-run growth",
+    "rows": [
+     0.1028,
+     0.1078,
+     0.1128,
+     0.1178,
+     0.1228
+    ],
+    "cols": [
+     0.015,
+     0.02,
+     0.025,
+     0.03,
+     0.035
+    ],
+    "values": [
+     [
+      47.60601436533106,
+      49.841633011798486,
+      52.36460624007404,
+      55.23414172498087,
+      58.526912532145346
+     ],
+     [
+      44.834931901940415,
+      46.793874319778425,
+      48.989403986147586,
+      51.46713540911948,
+      54.28521455502705
+     ],
+     [
+      42.34795891182751,
+      44.07520535378631,
+      45.999176903029685,
+      48.15551216594981,
+      50.58901134441236
+     ],
+     [
+      40.10362493176972,
+      41.63513979200758,
+      43.33168858115037,
+      45.22146616176729,
+      47.33947774970508
+     ],
+     [
+      38.06815382139758,
+      39.43301384731304,
+      40.93743011309715,
+      42.603960200625245,
+      44.46030009311096
+     ]
+    ]
+   },
+   {
+    "title": "Value per share by revenue growth and operating margin",
+    "row_label": "Revenue growth a year",
+    "col_label": "Operating margin",
+    "rows": [
+     0.0325,
+     0.0525,
+     0.0725,
+     0.0925,
+     0.1125
+    ],
+    "cols": [
+     0.272,
+     0.292,
+     0.312,
+     0.332,
+     0.352
+    ],
+    "values": [
+     [
+      32.71057736777898,
+      35.40843699685999,
+      38.10629662594103,
+      40.80415625502205,
+      43.50201588410306
+     ],
+     [
+      35.76373689819234,
+      38.69355546595623,
+      41.62337403372013,
+      44.553192601484035,
+      47.48301116924793
+     ],
+     [
+      39.03872524213966,
+      42.21735583983308,
+      45.395986437526496,
+      48.57461703521993,
+      51.75324763291334
+     ],
+     [
+      42.54790488573347,
+      45.99313982482054,
+      49.43837476390761,
+      52.88360970299468,
+      56.32884464208174
+     ],
+     [
+      46.30409664167322,
+      50.034702274468906,
+      53.765307907264585,
+      57.49591354006027,
+      61.22651917285596
+     ]
+    ]
+   }
+  ],
+  "valid": true,
+  "warnings": [],
+  "disclaimer": "For education and research only, not investment advice. Figures come from company reports, and each assumption says where it came from."
+ },
+ "peers": {
+  "ticker": "AAA",
+  "as_of": "2026-12-20T00:52:33.029158+00:00",
+  "generated_at": "2026-12-20T00:52:33.029158+00:00",
+  "peer_source": "sector",
+  "rows": [
+   {
+    "ticker": "AAA",
+    "name": "Arbor Analytics",
+    "is_subject": true,
+    "market_cap": 100000000000.0,
+    "revenue_growth": 0.1200000000000001,
+    "gross_margin": 0.54,
+    "operating_margin": 0.312,
+    "net_margin": null,
+    "fcf_margin": 0.216,
+    "roe": null,
+    "roic": null,
+    "pe": null,
+    "forward_pe": null,
+    "ev_sales": 7.3428571428571425,
+    "ev_ebitda": null,
+    "ps": null,
+    "debt_to_equity": null,
+    "net_cash": -2800000000.0,
+    "return_1y": null
+   },
+   {
+    "ticker": "AAPL",
+    "name": null,
+    "is_subject": false,
+    "market_cap": null,
+    "revenue_growth": null,
+    "gross_margin": null,
+    "operating_margin": null,
+    "net_margin": null,
+    "fcf_margin": null,
+    "roe": null,
+    "roic": null,
+    "pe": null,
+    "forward_pe": null,
+    "ev_sales": null,
+    "ev_ebitda": null,
+    "ps": null,
+    "debt_to_equity": null,
+    "net_cash": null,
+    "return_1y": null
+   },
+   {
+    "ticker": "MSFT",
+    "name": null,
+    "is_subject": false,
+    "market_cap": null,
+    "revenue_growth": null,
+    "gross_margin": null,
+    "operating_margin": null,
+    "net_margin": null,
+    "fcf_margin": null,
+    "roe": null,
+    "roic": null,
+    "pe": null,
+    "forward_pe": null,
+    "ev_sales": null,
+    "ev_ebitda": null,
+    "ps": null,
+    "debt_to_equity": null,
+    "net_cash": null,
+    "return_1y": null
+   },
+   {
+    "ticker": "NVDA",
+    "name": null,
+    "is_subject": false,
+    "market_cap": null,
+    "revenue_growth": null,
+    "gross_margin": null,
+    "operating_margin": null,
+    "net_margin": null,
+    "fcf_margin": null,
+    "roe": null,
+    "roic": null,
+    "pe": null,
+    "forward_pe": null,
+    "ev_sales": null,
+    "ev_ebitda": null,
+    "ps": null,
+    "debt_to_equity": null,
+    "net_cash": null,
+    "return_1y": null
+   },
+   {
+    "ticker": "GOOGL",
+    "name": null,
+    "is_subject": false,
+    "market_cap": null,
+    "revenue_growth": null,
+    "gross_margin": null,
+    "operating_margin": null,
+    "net_margin": null,
+    "fcf_margin": null,
+    "roe": null,
+    "roic": null,
+    "pe": null,
+    "forward_pe": null,
+    "ev_sales": null,
+    "ev_ebitda": null,
+    "ps": null,
+    "debt_to_equity": null,
+    "net_cash": null,
+    "return_1y": null
+   },
+   {
+    "ticker": "AVGO",
+    "name": null,
+    "is_subject": false,
+    "market_cap": null,
+    "revenue_growth": null,
+    "gross_margin": null,
+    "operating_margin": null,
+    "net_margin": null,
+    "fcf_margin": null,
+    "roe": null,
+    "roic": null,
+    "pe": null,
+    "forward_pe": null,
+    "ev_sales": null,
+    "ev_ebitda": null,
+    "ps": null,
+    "debt_to_equity": null,
+    "net_cash": null,
+    "return_1y": null
+   }
+  ],
+  "percentiles": [
+   {
+    "metric": "revenue_growth",
+    "subject_value": 0.1200000000000001,
+    "peer_median": 0.1200000000000001,
+    "percentile": null,
+    "n": 1
+   },
+   {
+    "metric": "gross_margin",
+    "subject_value": 0.54,
+    "peer_median": 0.54,
+    "percentile": null,
+    "n": 1
+   },
+   {
+    "metric": "operating_margin",
+    "subject_value": 0.312,
+    "peer_median": 0.312,
+    "percentile": null,
+    "n": 1
+   },
+   {
+    "metric": "net_margin",
+    "subject_value": null,
+    "peer_median": null,
+    "percentile": null,
+    "n": 0
+   },
+   {
+    "metric": "fcf_margin",
+    "subject_value": 0.216,
+    "peer_median": 0.216,
+    "percentile": null,
+    "n": 1
+   },
+   {
+    "metric": "roe",
+    "subject_value": null,
+    "peer_median": null,
+    "percentile": null,
+    "n": 0
+   },
+   {
+    "metric": "roic",
+    "subject_value": null,
+    "peer_median": null,
+    "percentile": null,
+    "n": 0
+   },
+   {
+    "metric": "pe",
+    "subject_value": null,
+    "peer_median": null,
+    "percentile": null,
+    "n": 0
+   },
+   {
+    "metric": "forward_pe",
+    "subject_value": null,
+    "peer_median": null,
+    "percentile": null,
+    "n": 0
+   },
+   {
+    "metric": "ev_sales",
+    "subject_value": 7.3428571428571425,
+    "peer_median": 7.3428571428571425,
+    "percentile": null,
+    "n": 1
+   },
+   {
+    "metric": "ev_ebitda",
+    "subject_value": null,
+    "peer_median": null,
+    "percentile": null,
+    "n": 0
+   },
+   {
+    "metric": "ps",
+    "subject_value": null,
+    "peer_median": null,
+    "percentile": null,
+    "n": 0
+   },
+   {
+    "metric": "debt_to_equity",
+    "subject_value": null,
+    "peer_median": null,
+    "percentile": null,
+    "n": 0
+   },
+   {
+    "metric": "net_cash",
+    "subject_value": -2800000000.0,
+    "peer_median": -2800000000.0,
+    "percentile": null,
+    "n": 1
+   },
+   {
+    "metric": "market_cap",
+    "subject_value": 100000000000.0,
+    "peer_median": 100000000000.0,
+    "percentile": null,
+    "n": 1
+   }
+  ],
+  "provenance": [
+   {
+    "metric": "revenue_growth",
+    "source": "derived",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "gross_margin",
+    "source": "fmp",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "operating_margin",
+    "source": "fmp",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "net_margin",
+    "source": "fmp",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "fcf_margin",
+    "source": "derived",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "roe",
+    "source": "fmp",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "roic",
+    "source": "fmp",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "pe",
+    "source": "fmp",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "forward_pe",
+    "source": "fmp",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "ev_sales",
+    "source": "derived",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "ev_ebitda",
+    "source": "fmp",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "ps",
+    "source": "fmp",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "debt_to_equity",
+    "source": "fmp",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "net_cash",
+    "source": "derived",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   },
+   {
+    "metric": "market_cap",
+    "source": "fmp",
+    "as_of": "2026-12-20T00:52:33.029158+00:00"
+   }
+  ],
+  "missing_data": [
+   {
+    "dataset": "subject.net_margin",
+    "reason": "empty",
+    "text": "Net margin: not available"
+   },
+   {
+    "dataset": "subject.roe",
+    "reason": "empty",
+    "text": "Return on equity: not available"
+   },
+   {
+    "dataset": "subject.roic",
+    "reason": "empty",
+    "text": "Return on invested capital: not available"
+   },
+   {
+    "dataset": "subject.pe",
+    "reason": "empty",
+    "text": "P/E: not available"
+   },
+   {
+    "dataset": "subject.forward_pe",
+    "reason": "empty",
+    "text": "Forward P/E: not available"
+   },
+   {
+    "dataset": "subject.ev_ebitda",
+    "reason": "empty",
+    "text": "EV/EBITDA: not available"
+   },
+   {
+    "dataset": "subject.ps",
+    "reason": "empty",
+    "text": "P/S: not available"
+   },
+   {
+    "dataset": "subject.debt_to_equity",
+    "reason": "empty",
+    "text": "Debt to equity: not available"
+   },
+   {
+    "dataset": "return_1y",
+    "reason": "not_fetched",
+    "text": "One-year returns: not available"
+   }
+  ],
+  "disclaimer": "For education and research only, not investment advice. Figures come from company reports, and each assumption says where it came from."
+ },
+ "earnings": {
+  "ticker": "AAA",
+  "as_of": "2026-09-30",
+  "generated_at": "2026-12-20T00:52:33.030004+00:00",
+  "periods": [
+   {
+    "period": "2026-Q3",
+    "fiscal_date": "2026-09-30",
+    "revenue": 3500000000.0,
+    "revenue_yoy": 0.12550881000000014,
+    "revenue_qoq": 0.030000000000000027,
+    "eps": 0.84,
+    "eps_yoy": 0.12550881000000014,
+    "eps_qoq": 0.029999999999999805,
+    "revenue_estimate": null,
+    "eps_estimate": 0.8155339805825242,
+    "revenue_surprise_pct": null,
+    "eps_surprise_pct": 0.03,
+    "revenue_beat": null,
+    "eps_beat": true
+   },
+   {
+    "period": "2026-Q2",
+    "fiscal_date": "2026-06-30",
+    "revenue": 3398058252.4271846,
+    "revenue_yoy": null,
+    "revenue_qoq": 0.030000000000000027,
+    "eps": 0.8155339805825244,
+    "eps_yoy": null,
+    "eps_qoq": 0.030000000000000027,
+    "revenue_estimate": null,
+    "eps_estimate": 0.8321775312066575,
+    "revenue_surprise_pct": null,
+    "eps_surprise_pct": -0.01999999999999999,
+    "revenue_beat": null,
+    "eps_beat": false
+   },
+   {
+    "period": "2026-Q1",
+    "fiscal_date": "2026-03-31",
+    "revenue": 3299085681.9681406,
+    "revenue_yoy": null,
+    "revenue_qoq": 0.030000000000000027,
+    "eps": 0.7917805636723537,
+    "eps_yoy": null,
+    "eps_qoq": 0.030000000000000027,
+    "revenue_estimate": null,
+    "eps_estimate": 0.7839411521508453,
+    "revenue_surprise_pct": null,
+    "eps_surprise_pct": 0.010000000000000018,
+    "revenue_beat": null,
+    "eps_beat": true
+   },
+   {
+    "period": "2025-Q4",
+    "fiscal_date": "2025-12-31",
+    "revenue": 3202995807.7360587,
+    "revenue_yoy": null,
+    "revenue_qoq": 0.03000000000000025,
+    "eps": 0.7687189938566541,
+    "eps_yoy": null,
+    "eps_qoq": 0.03000000000000025,
+    "revenue_estimate": null,
+    "eps_estimate": 0.7391528787083212,
+    "revenue_surprise_pct": null,
+    "eps_surprise_pct": 0.04,
+    "revenue_beat": null,
+    "eps_beat": true
+   },
+   {
+    "period": "2025-Q3",
+    "fiscal_date": "2025-09-30",
+    "revenue": 3109704667.7049108,
+    "revenue_yoy": null,
+    "revenue_qoq": null,
+    "eps": 0.7463291202491785,
+    "eps_yoy": null,
+    "eps_qoq": null,
+    "revenue_estimate": null,
+    "eps_estimate": 0.7463291202491785,
+    "revenue_surprise_pct": null,
+    "eps_surprise_pct": 0.0,
+    "revenue_beat": null,
+    "eps_beat": true
+   }
+  ],
+  "transcript": {
+   "available": false,
+   "quarter": null,
+   "fiscal_year": null,
+   "date": null,
+   "source": null,
+   "excerpt_length": 0
+  },
+  "summary": {
+   "headline": "2026-Q3: Revenue +12.6% YoY; Revenue +3.0% QoQ",
+   "points": [
+    "Revenue +12.6% YoY",
+    "Revenue +3.0% QoQ",
+    "EPS +12.6% YoY",
+    "EPS beat estimate by 3.0%"
+   ],
+   "ai_generated": false
+  },
+  "provenance": [
+   {
+    "dataset": "income_quarterly",
+    "source": "yfinance",
+    "as_of": "2026-09-30",
+    "fetched_at": "2026-12-20T00:52:33.030004+00:00",
+    "coverage": 1.0,
+    "note": null
+   },
+   {
+    "dataset": "earnings_estimates",
+    "source": "yfinance",
+    "as_of": "2026-10-30",
+    "fetched_at": "2026-12-20T00:52:33.030004+00:00",
+    "coverage": 1.0,
+    "note": null
+   }
+  ],
+  "missing_data": [
+   {
+    "dataset": "transcript",
+    "reason": "no_key",
+    "text": "Earnings call transcript: not available"
+   }
+  ],
+  "disclaimer": "For education and research only, not investment advice. A quarter is only called a beat or a miss where there was an analyst estimate."
+ },
+ "thesis": {
+  "ticker": "AAA",
+  "generated_at": "2026-12-20T00:52:33.045541+00:00",
+  "bull_case": [
+   "In an uptrend \u2014 +7% vs its 200-day average.",
+   "Strong returns on equity (30%).",
+   "High profitability \u2014 24% net margin.",
+   "Double-digit revenue growth (12% CAGR).",
+   "Revenue grew 13% from a year earlier in 2026-Q3.",
+   "Earnings per share grew 13% from a year earlier in 2026-Q3.",
+   "Earnings per share beat the analyst estimate by 3.0% in 2026-Q3."
+  ],
+  "bear_case": [
+   "Even our high case, $62, is below the $100 price."
+  ],
+  "key_debate": "Our base case values the shares at $46, 54% below the $100 price. The question is whether growth and margins will be better or worse than the model assumes.",
+  "what_would_change_view": [
+   "Growth or margins moving away from what the valuation model assumes."
+  ],
+  "monitor_next_quarter": [
+   "Operating margin, last reported at 31%.",
+   "Revenue, after +13% from a year earlier in 2026-Q3.",
+   "Earnings per share, after +13% from a year earlier in 2026-Q3."
+  ],
+  "questions_for_management": [
+   "What is behind revenue growth of 12% a year, and can it last?",
+   "Where should the operating margin settle, compared with 31% today?"
+  ],
+  "ai_generated": false,
+  "red_flags": [],
+  "flagged_numbers": [],
+  "warnings": [],
+  "disclaimer": "For education and research only, not investment advice. Every sentence is built from the figures shown. Check them against the company's own filings."
+ },
+ "news": {
+  "items": [
+   {
+    "title": "AAA \u2014 SEC filings (EDGAR)",
+    "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&ticker=AAA&type=&dateb=&owner=include&count=40",
+    "type": "filing",
+    "source": "sec",
+    "source_label": "SEC EDGAR",
+    "site": "SEC EDGAR",
+    "published": null,
+    "snippet": null
+   }
+  ],
+  "sources": [
+   {
+    "field": "filings",
+    "provider": "sec",
+    "label": "SEC EDGAR",
+    "role": "primary",
+    "endpoint": null,
+    "as_of": null,
+    "freshness": "link",
+    "confidence": null,
+    "cache_hit": null,
+    "latency_ms": null,
+    "fallback_used": false,
+    "warning": null
+   }
+  ],
+  "warnings": [
+   "fmp_key_missing"
+  ]
+ }
+}

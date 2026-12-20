@@ -1,6 +1,5 @@
 /**
- * TickerNews: renders unified news items (type + source label) + source badges
- * from /research/news. Always shows the SEC filing entry (fail-soft).
+ * TickerNews: headlines and filings with their source, from /research/news.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -42,13 +41,11 @@ describe("TickerNews", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders source-labeled items + source badges", async () => {
+  it("names the kind, source and date of every item", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(newsJson());
     renderWithQuery(<TickerNews ticker="AAPL" />);
     expect(await screen.findByText("Apple beats earnings")).toBeInTheDocument();
-    expect(screen.getByText(/AAPL — SEC filings/)).toBeInTheDocument();
-    // source labels surface on rows + the header badge row
-    expect(screen.getAllByText("FMP").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("SEC EDGAR").length).toBeGreaterThan(0);
+    expect(screen.getByText("News · FMP · Reuters · 2026-06-13")).toBeInTheDocument();
+    expect(screen.getByText("Filing · SEC EDGAR")).toBeInTheDocument();
   });
 });

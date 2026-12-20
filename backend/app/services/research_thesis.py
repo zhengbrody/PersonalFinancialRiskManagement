@@ -58,8 +58,8 @@ class _Case:
 
 
 def _from_facts(case: _Case, fp) -> None:
-    case.bull += fp.drivers
-    case.bear += fp.risk_flags
+    case.bull += [f"{text}." for text in fp.drivers]
+    case.bear += [f"{text}." for text in fp.risk_flags]
     v, q, target = fp.valuation, fp.quality, fp.analyst.implied_upside_pct
     if v.band == "rich" and v.pe and v.peer_median_pe:
         if not any(flag.startswith("Rich valuation") for flag in fp.risk_flags):
