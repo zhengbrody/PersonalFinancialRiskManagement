@@ -231,8 +231,11 @@ _DATASET_WORDS = {
     "transcript": "Earnings call transcript",
     "peers": "Similar companies",
     "return_1y": "One-year returns",
+    "base_revenue": "Latest revenue",
     "equity_market_value": "Market value",
     "diluted_shares": "Share count",
+    "wacc": "Discount rate",
+    "terminal_growth": "Long-run growth",
     "subject.pe": "P/E",
     "subject.forward_pe": "Forward P/E",
     "subject.ps": "P/S",
@@ -377,7 +380,6 @@ class ResearchFactPack(BaseModel):
     data_confidence: float = 0.0  # 0..1, deterministic
     confidence_label: str = "low"  # "high" | "medium" | "low"
     disclaimer: str = (
-        "Educational and research use only — not investment advice. All figures "
-        "are computed deterministically from provider data; missing data is listed "
-        "explicitly and never inferred by an AI model."
+        "For education and research only, not investment advice. Figures come from "
+        "company reports. What is missing is listed, never guessed."
     )

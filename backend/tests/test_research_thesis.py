@@ -121,7 +121,7 @@ def test_a_risk_flag_is_not_said_twice():
             valuation=R.ValuationBlock(pe=44.0, peer_median_pe=28.0, band="rich"),
         )
     )
-    assert [s for s in t.bear_case if "44" in s] == [flag]
+    assert [s for s in t.bear_case if "44" in s] == [f"{flag}."]
 
 
 def test_a_model_value_of_zero_or_less_is_said_in_words():

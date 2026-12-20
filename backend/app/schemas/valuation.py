@@ -20,9 +20,8 @@ from .research import DataProvenanceItem, MissingDataItem
 SourceType = Literal["reported", "derived", "default", "user_override", "unavailable"]
 
 _DISCLAIMER = (
-    "Educational and research use only — not investment advice. All figures are "
-    "computed deterministically from provider data and labeled assumptions; "
-    "defaults are explicit and every input shows its source."
+    "For education and research only, not investment advice. Figures come from "
+    "company reports, and each assumption says where it came from."
 )
 
 

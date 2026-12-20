@@ -16,7 +16,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Optional
 
-from ..schemas.research import DataProvenanceItem, MissingDataItem
+from ..schemas.research import DataProvenanceItem, MissingDataItem, dataset_words
 from ..schemas.valuation import (
     DCFAssumption,
     DCFHistoricalRow,
@@ -89,11 +89,11 @@ def project(
     """Pure DCF. Returns projections + terminal value + EV/equity/per-share.
     Raises InvalidDCF for WACC ≤ 0, terminal growth ≥ WACC, or no shares."""
     if wacc is None or wacc <= 0:
-        raise InvalidDCF("WACC must be positive")
+        raise InvalidDCF("The discount rate must be above zero.")
     if terminal_growth >= wacc:
-        raise InvalidDCF("terminal growth must be below WACC")
+        raise InvalidDCF("Long-run growth must stay below the discount rate.")
     if not shares or shares <= 0:
-        raise InvalidDCF("diluted shares unavailable")
+        raise InvalidDCF("There is no share count, so there is no value per share.")
 
     rev_prev = base_revenue
     pv_sum = 0.0
@@ -199,7 +199,9 @@ def run_dcf(inp: DCFInput, *, current_price: Optional[float]) -> DCFValuationOut
     if missing_inputs:
         out.valid = False
         out.warnings.append(
-            "Insufficient inputs to run the DCF: " + ", ".join(missing_inputs) + "."
+            "The valuation model cannot run without these figures: "
+            + ", ".join(dataset_words(name).lower() for name in missing_inputs)
+            + "."
         )
         return out
 
@@ -218,8 +220,6 @@ def run_dcf(inp: DCFInput, *, current_price: Optional[float]) -> DCFValuationOut
     except InvalidDCF as exc:
         out.valid = False
         out.warnings.append(str(exc))
-        if "terminal growth" in str(exc):
-            out.warnings.append("Terminal growth must be below WACC — adjust the assumptions.")
         return out
 
     out.projections = [DCFProjectionYear(**p) for p in base["projections"]]
@@ -233,8 +233,6 @@ def run_dcf(inp: DCFInput, *, current_price: Optional[float]) -> DCFValuationOut
 
     out.scenarios = _scenarios(growths, margins, wacc, tg, core, current_price)
     out.sensitivity = _sensitivity(growths, margins, wacc, tg, core)
-    if shares is None:
-        out.warnings.append("Diluted shares unavailable — per-share value omitted.")
     return out
 
 
@@ -279,9 +277,9 @@ def _sensitivity(growths, margins, wacc, tg, core) -> list[DCFSensitivityTable]:
     waccs = [w for w in _axis(wacc, 0.005) if w > 0]
     tgs = _axis(tg, 0.005)
     t1 = DCFSensitivityTable(
-        title="Implied value/share — WACC × terminal growth",
-        row_label="WACC",
-        col_label="Terminal growth",
+        title="Value per share by discount rate and long-run growth",
+        row_label="Discount rate",
+        col_label="Long-run growth",
         rows=waccs,
         cols=tgs,
         values=[
@@ -301,9 +299,9 @@ def _sensitivity(growths, margins, wacc, tg, core) -> list[DCFSensitivityTable]:
     cagrs = _axis(base_cagr, 0.02)
     tmargins = [m for m in _axis(base_margin, 0.02) if m > 0]
     t2 = DCFSensitivityTable(
-        title="Implied value/share — revenue CAGR × terminal operating margin",
-        row_label="Revenue CAGR",
-        col_label="Terminal op. margin",
+        title="Value per share by revenue growth and operating margin",
+        row_label="Revenue growth a year",
+        col_label="Operating margin",
         rows=cagrs,
         cols=tmargins,
         values=[

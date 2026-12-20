@@ -255,7 +255,7 @@ def test_build_dcf_invalid_when_no_data(monkeypatch):
 def test_build_dcf_terminal_growth_guardrail_via_overrides(mock_fmp):
     out = dcf.build_dcf("ACME", DCFOverrides(wacc=0.03, terminal_growth=0.05))
     assert out.valid is False
-    assert any("terminal growth" in w.lower() for w in out.warnings)
+    assert out.warnings == ["Long-run growth must stay below the discount rate."]
 
 
 # ── scenarios + sensitivity ─────────────────────────────────────────
@@ -273,7 +273,7 @@ def test_sensitivity_tables_present_and_guard_invalid_cells(mock_fmp):
     out = dcf.build_dcf("ACME")
     assert len(out.sensitivity) == 2
     wacc_tg = out.sensitivity[0]
-    assert wacc_tg.row_label == "WACC" and wacc_tg.col_label == "Terminal growth"
+    assert wacc_tg.row_label == "Discount rate" and wacc_tg.col_label == "Long-run growth"
     # grid shape matches axes
     assert len(wacc_tg.values) == len(wacc_tg.rows)
     assert all(len(r) == len(wacc_tg.cols) for r in wacc_tg.values)
@@ -285,7 +285,7 @@ def test_sensitivity_tables_present_and_guard_invalid_cells(mock_fmp):
         if g >= w
     ]
     assert all(c is None for c in invalid)
-    assert out.sensitivity[1].row_label == "Revenue CAGR"
+    assert out.sensitivity[1].row_label == "Revenue growth a year"
 
 
 # ── Phase-2 upgrade: workbook-parity WACC + equity bridge + NWC%sales + history ──
@@ -487,8 +487,10 @@ def test_dcf_warning_lists_exact_missing_fields(monkeypatch):
     monkeypatch.setattr(fp, "get_profile", lambda t: fp.ProviderResult(data=None))
     out = dcf.build_dcf("ZZZ")
     assert out.valid is False
-    w = " ".join(out.warnings)
-    # Exact missing fields, not a generic "insufficient inputs".
-    assert "base_revenue" in w and "operating_margin" in w
+    (warning,) = out.warnings
+    # Exact missing figures, by the names people use for them.
+    assert warning.startswith("The valuation model cannot run without these figures: ")
+    assert "latest revenue" in warning and "operating margin" in warning
+    assert "_" not in warning
     # The missing-data items are surfaced on the input for the UI.
     assert {m.dataset for m in out.inputs.missing_data} >= {"base_revenue", "operating_margin"}

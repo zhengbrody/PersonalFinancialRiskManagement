@@ -200,6 +200,28 @@ def test_build_factpack_partial_when_providers_fail(monkeypatch):
     assert pack.data_confidence == 0.0 and pack.confidence_label == "low"
 
 
+def test_a_short_history_is_stated_in_words(monkeypatch):
+    monkeypatch.setattr(fp, "get_profile", lambda t: fp.ProviderResult(data=None))
+    monkeypatch.setattr(
+        fp,
+        "get_financial_statements",
+        lambda t, *, period, limit: fp.ProviderResult(
+            data=[{"period": "2026-Q1", "revenue": 3.11e9}] * (5 if period == "quarter" else 3),
+            source="yfinance",
+            coverage=1.0,
+        ),
+    )
+    pack = rfin.build_research_fact_pack("aapl")
+    notes = {p.dataset: p.note for p in pack.provenance}
+    assert notes["income_quarterly"] == "5 of 8 quarters available"
+    assert notes["income_annual"] == "3 of 5 years available"
+    assert {m.text for m in pack.missing_data} >= {
+        "Quarterly results: shorter history than usual",
+        "Company profile: not available",
+    }
+    assert "deterministic" not in pack.disclaimer.lower()
+
+
 def test_build_factpack_happy_path_with_mocked_provider(monkeypatch):
     monkeypatch.setattr(
         fp,
