@@ -267,6 +267,14 @@ def test_a_changed_figure_is_never_answered_from_the_cache(post, monkeypatch):
     assert "$90" in later["key_debate"]
 
 
+def test_an_answer_kept_under_older_rules_is_not_served(post, monkeypatch):
+    meter = _Meter(monkeypatch, {"order": ["bear_2"]})
+    post()
+    monkeypatch.setattr(rt, "THESIS_VERSION", "research-thesis-next")
+    post()
+    assert len(meter.calls) == 2
+
+
 def test_a_refused_answer_is_paid_for_but_not_kept(post, monkeypatch):
     meter = _Meter(monkeypatch, {"order": ["nonsense"]})
     assert post()["ai_generated"] is False
