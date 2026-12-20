@@ -167,20 +167,16 @@ def _factpack(critical_cov: float) -> R.FactPack:
 
 
 def test_research_verdict_low_critical_gives_no_directional_rating():
-    v = research_factpack.build_verdict(_factpack(0.25), llm_callable=None)
+    v = research_factpack.build_verdict(_factpack(0.25))
     assert v.rating == "Insufficient data"
     assert v.conviction == "none"
     assert v.data_confidence.directional_allowed is False
 
 
-def test_research_verdict_llm_cannot_exceed_data_ceiling():
-    # medium-coverage data → the LLM claiming "high" is capped down.
-    def fake_llm(**kw):
-        return '{"rating":"Strong","conviction":"high","summary":"s","dimensions":[]}'
-
-    v = research_factpack.build_verdict(_factpack(0.6), llm_callable=fake_llm)
-    assert v.conviction in ("none", "low")  # 40–70% critical → cap at low
-    assert v.data_confidence.conviction_cap in ("none", "low")
+def test_research_conviction_stays_under_the_data_ceiling():
+    v = research_factpack.build_verdict(_factpack(0.6))
+    assert v.data_confidence.conviction_cap == "low"  # 40–70% of the core figures
+    assert v.conviction in ("none", "low")
 
 
 def test_research_noncritical_gap_does_not_cap_complete_core_facts():
@@ -196,7 +192,7 @@ def test_research_noncritical_gap_does_not_cap_complete_core_facts():
             warnings=["news_empty"],
         ),
     )
-    v = research_factpack.build_verdict(fp, llm_callable=None)
+    v = research_factpack.build_verdict(fp)
     assert v.data_confidence.critical_coverage == 1.0
     assert v.data_confidence.missing[0].field == "news"
     assert v.data_confidence.missing[0].critical is False
@@ -206,7 +202,7 @@ def test_research_noncritical_gap_does_not_cap_complete_core_facts():
 def test_research_stale_factpack_is_visible_and_caps_conviction():
     fp = _factpack(1.0)
     fp.cache = R.CacheProvenance(stale=True, fetched_at="2026-07-01T00:00:00Z")
-    v = research_factpack.build_verdict(fp, llm_callable=None)
+    v = research_factpack.build_verdict(fp)
     assert v.data_confidence.stale is True
     assert v.data_confidence.conviction_cap == "low"
 

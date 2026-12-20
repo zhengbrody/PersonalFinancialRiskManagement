@@ -1,11 +1,10 @@
-"""Ticker Research 2.0 — the compact **FactPack** + LLM **Verdict** contracts.
+"""Ticker Research: the compact **FactPack** and how a company **screens** on it.
 
 The FactPack is the deterministic, source-attributed projection of all the
 provider/free data for one ticker. It is intentionally SMALL: top-K drivers,
 key ratios, a peer-relative valuation band, risk flags, analyst implied upside,
-and per-source provenance. This — never raw provider JSON — is what the verdict
-LLM receives, so the model explains/ranks/concludes over vetted numbers and
-cannot invent them.
+and per-source provenance. The screen is computed from it by fixed rules; no
+model takes part.
 """
 
 from __future__ import annotations
@@ -111,8 +110,7 @@ class PeerCompareRow(BaseModel):
 
 
 class NewsHeadline(BaseModel):
-    """Metadata ONLY — title/site/published/url. No article body is ever
-    forwarded to the LLM (principle: no raw blobs)."""
+    """Metadata ONLY — title/site/published/url, never the article body."""
 
     title: str
     site: Optional[str] = None
@@ -173,27 +171,28 @@ class FactPack(BaseModel):
     cache: Optional[CacheProvenance] = None
 
 
-# ── Verdict (LLM over the FactPack) ─────────────────────────────────
+# ── How the company screens (fixed rules over the FactPack) ──────────
 
 
 class DimensionScore(BaseModel):
     name: str  # valuation | growth | quality | momentum | risk
-    score: int = Field(ge=0, le=100)
-    note: str = ""
+    score: Optional[int] = Field(default=None, ge=0, le=100)  # None = no data for it
+    note: str = ""  # the figures behind the score, or what is missing
 
 
 class ResearchVerdict(BaseModel):
-    """The LLM's ranked judgment over the FactPack. The model phrases + ranks;
-    every number it cites already lives in the FactPack."""
+    """How the company screens: fixed rules over the FactPack, no model."""
 
-    rating: str  # data screen: "Strong"|"Favorable"|"Mixed"|"Weak"|"Very Weak" (never buy/sell)
-    conviction: str = "medium"  # low | medium | high
+    # "Strong"|"Favorable"|"Mixed"|"Weak"|"Very Weak" (never buy/sell), from the
+    # areas that have a score, or "Insufficient data".
+    rating: str
+    conviction: str = "medium"  # none | low | medium | high
     summary: str
     dimensions: list[DimensionScore] = Field(default_factory=list)
     catalysts: list[str] = Field(default_factory=list)
     risks: list[str] = Field(default_factory=list)
     what_would_change_my_mind: list[str] = Field(default_factory=list)
-    data_only: bool = False  # True when no LLM key → deterministic placeholder
+    data_only: bool = True  # no model wrote any of this
     # Unified data-confidence block. When ``data_confidence.directional_allowed``
     # is False (critical coverage < 40%) the rating is "Insufficient data" and
     # conviction is "none" — no directional verdict on thin data (rule #3).
@@ -209,7 +208,7 @@ class VerdictRequest(BaseModel):
         default=None,
         description=(
             "The FactPack already fetched from GET /research/fact_pack/{ticker}. "
-            "When supplied the verdict REUSES it (no second network fetch)."
+            "When supplied it is reused (no second network fetch)."
         ),
     )
 
@@ -217,8 +216,7 @@ class VerdictRequest(BaseModel):
 # ════════════════════════════════════════════════════════════════════
 # Institutional Research FactPack (Phase 1) — financial statements +
 # deterministic trend engine. ADDITIVE: this is a separate, richer contract
-# from the compact FactPack above (which the verdict LLM consumes). Every
-# number below is computed in backend code; the LLM never produces any of them.
+# from the compact FactPack above. Every number below is computed in backend code.
 # Missing data is explicit (never hidden); provenance is per-dataset.
 # ════════════════════════════════════════════════════════════════════
 

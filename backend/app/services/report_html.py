@@ -16,6 +16,9 @@ from typing import Any, Optional
 
 from libs.mindmarket_core.score_version import SCORE_VERSION
 
+from ..schemas.research import FactPack, ResearchVerdict
+from .research_factpack import no_warnings, nothing_stands_out
+
 _DISCLAIMER = (
     "Educational analysis, not investment advice. Figures are computed from "
     "market data; the AI narrative only explains those numbers and never invents "
@@ -369,26 +372,38 @@ def render_portfolio_report(report: Any, diagnosis: Any) -> str:
     )
 
 
-def render_ticker_report(fact_pack: Any, verdict: Any) -> str:
+_SCREEN_AREAS = {
+    "valuation": "Valuation",
+    "growth": "Growth",
+    "quality": "Profitability",
+    "momentum": "Analyst targets",
+    "risk": "Risk checks",
+}
+
+
+def render_ticker_report(fact_pack: FactPack, verdict: Optional[ResearchVerdict]) -> str:
     fp = fact_pack
     name = _g(fp, "name") or _g(fp, "ticker")
     subtitle = " · ".join(x for x in [_g(fp, "sector"), _g(fp, "industry")] if x)
 
-    ai = ""
+    screen = ""
     if verdict is not None:
         dims = _table(
-            ["Dimension", "Score", "Note"],
+            ["Area", "Score", "Based on"],
             [
-                [_g(d, "name"), f"{_num(_g(d, 'score'), 0)}/100", _g(d, "note") or ""]
-                for d in _g(verdict, "dimensions", []) or []
+                [
+                    _SCREEN_AREAS.get(d.name, d.name),
+                    "No data" if d.score is None else f"{d.score}/100",
+                    d.note,
+                ]
+                for d in verdict.dimensions
             ],
         )
-        inner = (
-            f'<p><span class="pill">{esc(_g(verdict, "rating"))}</span> '
-            f'<span class="muted">{esc(_g(verdict, "conviction"))} conviction</span></p>'
-            f"<p>{esc(_g(verdict, 'summary'))}</p>{dims}"
+        screen = _section(
+            "How it screens",
+            f'<p><span class="pill">{esc(verdict.rating)}</span></p>'
+            f"<p>{esc(verdict.summary)}</p>{dims}",
         )
-        ai = _ai_box("AI analyst view", not bool(_g(verdict, "data_only")), inner)
 
     head = _kpis(
         [
@@ -474,34 +489,29 @@ def render_ticker_report(fact_pack: Any, verdict: Any) -> str:
         empty="No recent headlines.",
     )
 
-    drivers = _bullets(list(_g(fp, "drivers", []) or []), empty="No standout drivers.")
-    flags = _bullets(list(_g(fp, "risk_flags", []) or []), empty="No risk flags.")
-    casework = ""
-    if verdict is not None:
-        casework = (
-            "<h3>Catalysts</h3>"
-            + _bullets(list(_g(verdict, "catalysts", []) or []))
-            + "<h3>Key risks</h3>"
-            + _bullets(list(_g(verdict, "risks", []) or []))
-            + "<h3>What would change the view</h3>"
-            + _bullets(list(_g(verdict, "what_would_change_my_mind", []) or []))
-        )
+    drivers = _bullets(fp.drivers, empty=nothing_stands_out(fp))
+    flags = _bullets(fp.risk_flags, empty=no_warnings(fp))
+    changes = verdict.what_would_change_my_mind if verdict is not None else []
 
     dq = _g(fp, "data_quality")
     sources = _provenance(_g(dq, "sources", []) or [], list(_g(dq, "warnings", []) or []))
 
     body = (
         _section("Overview", head)
-        + ai
+        + screen
         + _section("Valuation", valuation, appendix=True)
         + _section("Fundamentals & growth", fundamentals, appendix=True)
         + _section("Technicals", technicals, appendix=True)
         + _section("Analyst consensus", analyst, appendix=True)
         + _section("Peers", peers, appendix=True)
         + _section("News & events", news, appendix=True)
-        + _section("Drivers", drivers, appendix=True)
-        + _section("Risk flags", flags, appendix=True)
-        + (_section("Bull / bear case", casework, appendix=True) if casework else "")
+        + _section("What stands out", drivers, appendix=True)
+        + _section("Warnings", flags, appendix=True)
+        + (
+            _section("What would change the view", _bullets(changes), appendix=True)
+            if changes
+            else ""
+        )
         + _section("Sources & provenance", sources, appendix=True)
     )
     return _document(

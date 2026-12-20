@@ -102,25 +102,42 @@ def test_report_escapes_unsafe_text():
     assert "&lt;script&gt;" in html  # escaped
 
 
-def test_ticker_report_renders_verdict_and_valuation():
+def test_ticker_report_renders_the_screen_and_valuation():
     fp = FactPack(
         ticker="AAPL",
         name="Apple Inc.",
         price=200.0,
+        beta=1.1,
         valuation=ValuationBlock(pe=30.0, band="rich"),
+        drivers=["High profitability — 25% net margin"],
     )
     verdict = ResearchVerdict(
-        rating="Hold",
+        rating="Mixed",
         conviction="medium",
-        summary="Fairly valued.",
-        dimensions=[DimensionScore(name="valuation", score=55)],
-        data_only=False,
+        summary="Apple Inc. screens as mixed.",
+        dimensions=[
+            DimensionScore(name="valuation", score=55),
+            DimensionScore(name="risk", score=80, note="No warnings in the 4 of 10 checks."),
+        ],
     )
     html = report_html.render_ticker_report(fp, verdict)
     assert "Apple Inc." in html and "AAPL" in html
-    assert "AI analyst view" in html and "Hold" in html
+    assert "How it screens" in html and "Mixed" in html and "55/100" in html
+    assert "AI analyst" not in html and "AI-generated" not in html
     assert "Valuation" in html and "30.00" in html
     assert "rich" in html
+    assert "None of our checks raised a warning." in html
+
+
+def test_ticker_report_says_when_there_is_nothing_to_judge():
+    from backend.app.services import research_factpack
+
+    fp = FactPack(ticker="TST")
+    html = report_html.render_ticker_report(fp, research_factpack.build_verdict(fp))
+    assert "Insufficient data" in html
+    assert html.count("<td>No data</td>") == 5 and "—/100" not in html
+    assert "None of our checks raised a warning." not in html and "No risk flags" not in html
+    assert html.count("There is not enough data to judge") == 2
 
 
 def test_options_report_renders_strategy_payoff_svg():
