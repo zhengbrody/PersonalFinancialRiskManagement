@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDcf, type DcfOutput } from "@/lib/queries";
+import { axisMoney, money } from "@/lib/research-format";
 
 const pct = (v: number | null | undefined, d = 1) =>
   v == null || !Number.isFinite(v) ? "—" : `${(v * 100).toFixed(d)}%`;
@@ -302,21 +303,25 @@ function AssumptionEditor({
 
 function ProjectionChart({ out }: { out: DcfOutput }) {
   const data = out.projections.map((p) => ({
-    year: `Y${p.year}`,
-    Revenue: Math.round(p.revenue / 1e9),
-    FCF: Math.round(p.fcf / 1e9),
+    year: `Year ${p.year}`,
+    revenue: p.revenue,
+    fcf: p.fcf,
   }));
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">Projected revenue &amp; free cash flow ($B)</CardTitle>
+        <CardTitle className="text-base">Projected revenue and free cash flow</CardTitle>
       </CardHeader>
       <CardContent>
         <div className="h-56 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
+            <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
               <XAxis dataKey="year" tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
-              <YAxis tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
+              <YAxis
+                tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                tickFormatter={axisMoney}
+                width={52}
+              />
               <Tooltip
                 contentStyle={{
                   background: "hsl(var(--card))",
@@ -324,9 +329,10 @@ function ProjectionChart({ out }: { out: DcfOutput }) {
                   borderRadius: 8,
                   fontSize: 12,
                 }}
+                formatter={(value, name) => [money(Number(value)), name]}
               />
-              <Bar dataKey="Revenue" fill="hsl(var(--primary))" radius={[3, 3, 0, 0]} opacity={0.85} />
-              <Line dataKey="FCF" stroke="#D4A017" strokeWidth={2} dot={false} />
+              <Bar dataKey="revenue" name="Revenue" fill="hsl(var(--primary))" radius={[3, 3, 0, 0]} opacity={0.85} />
+              <Line dataKey="fcf" name="Free cash flow" stroke="#D4A017" strokeWidth={2} dot={false} />
             </ComposedChart>
           </ResponsiveContainer>
         </div>

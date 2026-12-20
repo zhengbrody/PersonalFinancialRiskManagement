@@ -10,6 +10,7 @@ import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useEarnings, type EarningsOutput } from "@/lib/queries";
+import { axisMoney, money } from "@/lib/research-format";
 
 const usd = (v: number | null | undefined) => {
   if (v == null || !Number.isFinite(v)) return "—";
@@ -62,22 +63,26 @@ function Timeline({ e }: { e: EarningsOutput }) {
     .filter((p) => p.revenue != null)
     .slice()
     .reverse()
-    .map((p) => ({ period: p.period, rev: Math.round((p.revenue as number) / 1e9), beat: p.revenue_beat }));
+    .map((p) => ({ period: p.period, revenue: p.revenue, beat: p.revenue_beat }));
   return (
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="text-base">Earnings timeline</CardTitle>
         <CardDescription>
-          {e.summary.headline ?? "Quarterly revenue ($B)"} · oldest → newest
+          {e.summary.headline ?? "Quarterly revenue"} · oldest first
         </CardDescription>
       </CardHeader>
       <CardContent>
         {data.length >= 2 ? (
           <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: -8 }}>
+              <BarChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                 <XAxis dataKey="period" tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
-                <YAxis tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
+                <YAxis
+                  tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                  tickFormatter={axisMoney}
+                  width={48}
+                />
                 <Tooltip
                   contentStyle={{
                     background: "hsl(var(--card))",
@@ -85,9 +90,9 @@ function Timeline({ e }: { e: EarningsOutput }) {
                     borderRadius: 8,
                     fontSize: 12,
                   }}
-                  formatter={(value) => [`$${Number(value)}B`, "Revenue"]}
+                  formatter={(value) => [money(Number(value)), "Revenue"]}
                 />
-                <Bar dataKey="rev" radius={[3, 3, 0, 0]}>
+                <Bar dataKey="revenue" radius={[3, 3, 0, 0]}>
                   {data.map((d, i) => (
                     <Cell
                       key={i}

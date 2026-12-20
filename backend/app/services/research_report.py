@@ -1,24 +1,18 @@
-"""Institutional analyst HTML report (Phase 3).
+"""The full research report: one self-contained, printable HTML document.
 
-Assembles the deterministic engines SERVER-SIDE (financials FactPack + compact
-FactPack + DCF + peers + earnings + a deterministic thesis) into ONE
-self-contained, PDF-ready HTML document. No recomputation in the frontend, no LLM
-number — the executive summary uses the DETERMINISTIC thesis fallback so the
-report is free + always renders. Reuses the report_html helpers (inline CSS,
-@media print, html.escape). Fail-soft per section; a missing engine becomes an
-explicit note + a provenance/missing-data appendix entry.
+Assembled from the same cached engines as the page, with no model. Each section
+fails soft: an engine that gave nothing becomes a note in its section and a line
+in "Sources and gaps".
 """
 
 from __future__ import annotations
-
-import logging
 
 from ..schemas.report import (
     AnalystReportOutput,
     AnalystReportProvenanceAppendix,
     AnalystReportSection,
 )
-from ..schemas.research import DataProvenanceItem, MissingDataItem
+from ..schemas.research import DataProvenanceItem, FactPack, MissingDataItem, dataset_words
 from . import report_html as rh
 from . import (
     research_dcf,
@@ -29,8 +23,16 @@ from . import (
     research_thesis,
 )
 from ._common import iso_now, safe
+from .providers import registry
 
-_log = logging.getLogger(__name__)
+# How the valuation model got an assumption.
+_BASIS = {
+    "reported": "Reported",
+    "derived": "Calculated from reports",
+    "default": "Typical value",
+    "user_override": "Your value",
+    "unavailable": "Not available",
+}
 
 
 def build_analyst_report(ticker: str) -> AnalystReportOutput:
@@ -40,15 +42,13 @@ def build_analyst_report(ticker: str) -> AnalystReportOutput:
     fin = safe(
         "research.report.financials", lambda: research_financials.build_research_fact_pack(tk)
     )
-    fp = safe("research.report.factpack", lambda: research_factpack.build_fact_pack(tk))
+    fp = safe("research.report.factpack", lambda: research_factpack.build_fact_pack_cached(tk))
     dcf = safe("research.report.dcf", lambda: research_dcf.build_dcf(tk))
     peers = safe("research.report.peers", lambda: research_peers.build_peer_comparison(tk))
     earn = safe("research.report.earnings", lambda: research_earnings.build_earnings_comparison(tk))
-    # The thesis reuses the FactPack/DCF/earnings already built above instead of
-    # rebuilding them (engine recompute over the same cached provider data).
     thesis = safe(
         "research.report.thesis",
-        lambda: research_thesis.build_thesis(tk, llm_callable=None, fp=fp, dcf=dcf, earn=earn),
+        lambda: research_thesis.build_thesis(tk, fp=fp, dcf=dcf, earn=earn),
     )
 
     name = (getattr(fin, "snapshot", None) and fin.snapshot.name) or tk
@@ -81,10 +81,6 @@ def build_analyst_report(ticker: str) -> AnalystReportOutput:
                     ("Industry", rh.esc(s.industry or "—")),
                     ("Price", rh._money(s.price)),
                     ("Market cap", rh._money(s.market_cap)),
-                    (
-                        "Data confidence",
-                        f"{fin.confidence_label} ({round(fin.data_confidence * 100)}%)",
-                    ),
                 ]
             ),
         )
@@ -94,13 +90,14 @@ def build_analyst_report(ticker: str) -> AnalystReportOutput:
         add("snapshot", "Company snapshot", None, note="Financial data unavailable.")
         missing.append(MissingDataItem(dataset="financials", reason="empty"))
 
-    # ── Executive summary (deterministic thesis)
+    # ── Executive summary
     if thesis is not None:
         inner = ""
         if thesis.key_debate:
             inner += f"<p>{rh.esc(thesis.key_debate)}</p>"
-        inner += "<h4>Bull case</h4>" + rh._bullets(thesis.bull_case)
-        inner += "<h4>Bear case</h4>" + rh._bullets(thesis.bear_case)
+        empty = "Nothing in the figures points this way."
+        inner += "<h4>Bull case</h4>" + rh._bullets(thesis.bull_case, empty=empty)
+        inner += "<h4>Bear case</h4>" + rh._bullets(thesis.bear_case, empty=empty)
         add("exec_summary", "Executive summary", inner)
     else:
         add("exec_summary", "Executive summary", None)
@@ -145,28 +142,28 @@ def build_analyst_report(ticker: str) -> AnalystReportOutput:
             ]
         )
         inner += rh._table(
-            ["Assumption", "Value", "Source"],
+            ["Assumption", "Value", "Basis"],
             [
-                ["WACC", rh._pct(i.wacc.value), rh.esc(i.wacc.source_type)],
+                ["Discount rate (WACC)", rh._pct(i.wacc.value), _BASIS[i.wacc.source_type]],
                 [
                     "Terminal growth",
                     rh._pct(i.terminal_growth.value),
-                    rh.esc(i.terminal_growth.source_type),
+                    _BASIS[i.terminal_growth.source_type],
                 ],
-                ["Tax rate", rh._pct(i.tax_rate.value), rh.esc(i.tax_rate.source_type)],
-                ["Net debt", rh._money(i.net_debt.value), rh.esc(i.net_debt.source_type)],
+                ["Tax rate", rh._pct(i.tax_rate.value), _BASIS[i.tax_rate.source_type]],
+                ["Net debt", rh._money(i.net_debt.value), _BASIS[i.net_debt.source_type]],
                 [
                     "Diluted shares",
                     rh._num(i.diluted_shares.value, 0),
-                    rh.esc(i.diluted_shares.source_type),
+                    _BASIS[i.diluted_shares.source_type],
                 ],
             ],
         )
-        add("dcf", "DCF model & scenario valuation", inner)
+        add("dcf", "Valuation model", inner)
         prov.extend(i.provenance)
         missing.extend(i.missing_data)
     else:
-        add("dcf", "DCF model & scenario valuation", None, note="Not enough data for a DCF.")
+        add("dcf", "Valuation model", None, note="Not enough data to run the valuation model.")
 
     # ── Peer comparison
     if peers is not None and len(peers.rows) > 1:
@@ -183,9 +180,9 @@ def build_analyst_report(ticker: str) -> AnalystReportOutput:
         ]
         add(
             "peers",
-            f"Peer comparison ({rh.esc(peers.peer_source)})",
+            "Peer comparison",
             rh._table(["Ticker", "Mkt cap", "Rev gr", "Net %", "P/E", "EV/EBITDA"], rows)
-            + "<p class='muted'>* subject. Percentiles + charts in the live cockpit.</p>",
+            + f"<p class='muted'>* {rh.esc(tk)}</p>",
         )
         missing.extend(peers.missing_data)
     else:
@@ -224,29 +221,37 @@ def build_analyst_report(ticker: str) -> AnalystReportOutput:
     else:
         add("earnings", "Earnings analysis", None)
 
-    # ── Risks + monitoring checklist (deterministic)
-    risk_items = list(getattr(fp, "risk_flags", []) or [])
-    if thesis is not None:
-        risk_items += [r for r in thesis.red_flags if r not in risk_items]
-    add("risks", "Risks", rh._bullets(risk_items, empty="No deterministic risk flags surfaced."))
+    # ── Warnings + what to watch
+    facts = fp if fp is not None else FactPack(ticker=tk)
+    add(
+        "risks",
+        "Warnings",
+        rh._bullets(facts.risk_flags, empty=research_factpack.no_warnings(facts)),
+    )
     monitor = thesis.monitor_next_quarter if thesis is not None else []
-    add("monitoring", "Monitoring checklist (next quarter)", rh._bullets(monitor, empty="—"))
+    add(
+        "monitoring",
+        "What to watch next quarter",
+        rh._bullets(monitor, empty="There is not enough data to say."),
+    )
 
-    # ── Provenance appendix
+    # ── Sources and gaps. Two engines can read the same statements, so each line
+    # is listed once.
     prov_rows = [
-        [rh.esc(p.dataset), rh.esc(p.source), rh.esc(p.as_of or "—"), rh._pct(p.coverage)]
+        [dataset_words(p.dataset), registry.label(p.source), p.as_of or "—", rh._pct(p.coverage, 0)]
         for p in prov
     ]
-    miss_rows = [[rh.esc(m.dataset), rh.esc(m.reason)] for m in missing]
-    appendix = rh._table(["Dataset", "Source", "As of", "Coverage"], prov_rows) + (
-        "<h4>Missing data</h4>" + rh._table(["Dataset", "Reason"], miss_rows) if miss_rows else ""
+    prov_rows = [row for i, row in enumerate(prov_rows) if row not in prov_rows[:i]]
+    gaps = list(dict.fromkeys(m.text for m in missing))
+    appendix = rh._table(["Figures", "Source", "As of", "Complete"], prov_rows) + (
+        "<h4>What is missing</h4>" + rh._bullets(gaps) if gaps else ""
     )
-    body.append(rh._section("Data provenance appendix", appendix, appendix=True))
-    sections.append(AnalystReportSection(key="provenance", title="Data provenance appendix"))
+    body.append(rh._section("Sources and gaps", appendix, appendix=True))
+    sections.append(AnalystReportSection(key="provenance", title="Sources and gaps"))
 
     html = rh._document(
         title=f"{name} ({tk}) — Research report",
-        subtitle="Deterministic, source-attributed equity research · educational only, not financial advice",
+        subtitle="Every figure comes from the sources listed at the end. For education only, not financial advice.",
         as_of=str(as_of or ""),
         kind="research",
         body="".join(body),

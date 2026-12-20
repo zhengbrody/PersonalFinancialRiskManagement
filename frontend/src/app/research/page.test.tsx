@@ -1,17 +1,7 @@
 /**
- * `/research` — consolidated single-page cockpit.
- *
- * One bundle fetch (`GET /research/{ticker}/bundle`) feeds the whole page; the
- * AI verdict (`POST /research/verdict`) auto-fires from the bundle's FactPack.
- * The heavy data sections (financials / DCF / peers / earnings / news / charts)
- * are reused components with their own tests — stubbed here so the page test
- * stays focused on composition + the verdict branch.
- *
- * Branches asserted:
- *   1. empty state + search box render.
- *   2. searching a ticker paints the whole cockpit (identity, trust strip,
- *      driver, valuation band, ownership, momentum) AND the auto-fired verdict.
- *   3. a quota_exceeded on the verdict shows the upgrade CTA while data stays.
+ * `/research`: one bundle fetch feeds the whole page, and nothing on it calls a
+ * model. The heavy data sections are reused components with their own tests, so
+ * they are stubbed here.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -151,6 +141,23 @@ const FACT_PACK = {
   },
 };
 
+const VERDICT = {
+  rating: "Favorable",
+  conviction: "high",
+  summary: "Apple Inc. screens as favorable. 5 of 5 areas had data.",
+  dimensions: [
+    { name: "valuation", score: 45, note: "P/E 30 against a peer median of 24" },
+    { name: "growth", score: 60, note: null },
+    { name: "quality", score: 88, note: "Net margin 25%" },
+    { name: "momentum", score: 65, note: null },
+    { name: "risk", score: 70, note: null },
+  ],
+  catalysts: ["High gross margins and durable franchise"],
+  risks: ["Trades at a rich multiple vs peers"],
+  what_would_change_my_mind: [],
+  data_only: true,
+};
+
 const BUNDLE = {
   ticker: "AAPL",
   generated_at: "2026-05-31T00:00:00+00:00",
@@ -158,29 +165,13 @@ const BUNDLE = {
   data_confidence: 0.82,
   confidence_label: "high",
   fact_pack: FACT_PACK,
+  verdict: VERDICT,
   financials: null,
   dcf: null,
   peers: null,
   earnings: null,
   thesis: null,
   news: null,
-};
-
-const VERDICT = {
-  rating: "Buy",
-  conviction: "high",
-  summary: "Durable franchise at a fair multiple.",
-  dimensions: [
-    { name: "valuation", score: 55, note: "Slightly rich" },
-    { name: "growth", score: 60, note: null },
-    { name: "quality", score: 88, note: "Wide moat" },
-    { name: "momentum", score: 65, note: null },
-    { name: "risk", score: 70, note: null },
-  ],
-  catalysts: ["Earnings beat"],
-  risks: ["Valuation rich"],
-  what_would_change_my_mind: ["A demand collapse"],
-  data_only: false,
 };
 
 const COVERAGE = {
@@ -228,7 +219,7 @@ const COVERAGE = {
   },
 };
 
-function routeFetch(verdict: { body: unknown; status?: number }) {
+function routeFetch(bundle: Record<string, unknown> = BUNDLE) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input.toString();
     if (url.includes("/coverage")) {
@@ -239,20 +230,19 @@ function routeFetch(verdict: { body: unknown; status?: number }) {
       const tk = bundleMatch[1];
       const body =
         tk === "AAPL"
-          ? BUNDLE
+          ? bundle
           : {
-              ...BUNDLE,
+              ...bundle,
               ticker: tk,
               fact_pack: { ...FACT_PACK, ticker: tk, name: `${tk} Corp` },
             };
       return envelope({ data: { bundle: body }, error: null, meta: { request_id: "r-b" } });
     }
-    if (url.includes("/research/verdict")) {
-      return envelope(verdict.body, verdict.status ?? 200);
-    }
     return envelope(billingEnvelope);
   });
 }
+
+const urls = (spy: ReturnType<typeof routeFetch>) => spy.mock.calls.map((c) => String(c[0]));
 
 beforeEach(() => {
   authed();
@@ -267,7 +257,7 @@ afterEach(() => {
 
 describe("ResearchPage", () => {
   it("renders the search box and the empty state", () => {
-    routeFetch({ body: {} });
+    routeFetch();
     renderWithQuery(<ResearchPage />);
 
     expect(screen.getByRole("heading", { name: /research/i })).toBeInTheDocument();
@@ -275,86 +265,66 @@ describe("ResearchPage", () => {
     expect(screen.getByText(/search a ticker above/i)).toBeInTheDocument();
   });
 
-  it("paints the whole cockpit and the auto-fired AI verdict after a search", async () => {
-    routeFetch({
-      body: { data: { verdict: VERDICT, fact_pack: FACT_PACK }, error: null, meta: { request_id: "r-v" } },
-    });
-
+  it("shows how the company screens from the figures, and asks no model for it", async () => {
+    const fetchSpy = routeFetch();
     const user = userEvent.setup();
-    renderWithQuery(<ResearchPage />);
-
+    const view = renderWithQuery(<ResearchPage />);
     await user.type(screen.getByRole("textbox", { name: /ticker symbol/i }), "aapl");
     await user.click(screen.getByRole("button", { name: /research/i }));
 
-    // Identity + the UNIFIED trust summary + driver — all on one page, no tabs.
-    expect((await screen.findAllByText(/apple inc\./i)).length).toBeGreaterThanOrEqual(1);
-    // The unified <DataConfidence> replaces the old hand-rolled strip — exactly
-    // ONE research-level confidence block, fed by the coverage endpoint.
-    expect(await screen.findByText(/High confidence · 82%/)).toBeInTheDocument();
-    expect(screen.getAllByLabelText("Data confidence")).toHaveLength(1);
-    // Cross-source agreement renders BOTH raw values + the verdict per field.
-    const checks = await screen.findByTestId("agreement-checks");
-    expect(checks).toHaveTextContent("Last price");
-    expect(checks).toHaveTextContent("within tolerance");
-    expect(checks).toHaveTextContent("FMP $200.5 vs Yahoo $200.9");
-    expect(checks).toHaveTextContent("Market cap");
-    expect(checks).toHaveTextContent("sources disagree");
-    expect(checks).toHaveTextContent("$3.10T");
-    expect(checks).toHaveTextContent("$2.73T"); // both raw values preserved
+    expect(await screen.findByText(/screens as favorable/i)).toBeInTheDocument();
+    expect(screen.getByText("Favorable")).toBeInTheDocument();
+    expect(screen.getByRole("meter", { name: "Profitability" })).toHaveAttribute("aria-valuenow", "88");
     expect(screen.getByText(/high gross margins and durable franchise/i)).toBeInTheDocument();
-    // Valuation band + dividend yield (always visible now).
-    expect(screen.getByText(/^rich$/i)).toBeInTheDocument();
-    expect(screen.getByText("2.5%")).toBeInTheDocument();
-    // Ownership + momentum cards.
-    expect(screen.getByText(/^net buying$/i)).toBeInTheDocument();
-    expect(screen.getByText(/^uptrend$/i)).toBeInTheDocument();
-    // The auto-fired AI verdict.
-    expect(await screen.findByText(/durable franchise at a fair multiple/i)).toBeInTheDocument();
-    expect(screen.getByText("88/100")).toBeInTheDocument(); // quality dimension bar
+
+    view.rerender(<ResearchPage />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(urls(fetchSpy).filter((u) => /verdict|thesis/.test(u))).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/AI analyst|AI key|deterministic|quota|see plans/i);
   });
 
-  it("shows the upgrade CTA on a quota_exceeded verdict, keeping the data", async () => {
+  it("says No data for an area nobody scored, and does not call silence good news", async () => {
     routeFetch({
-      body: {
-        data: null,
-        error: { code: "quota_exceeded", message: "Monthly analysis quota exhausted." },
-        meta: { request_id: "r-q" },
+      ...BUNDLE,
+      fact_pack: { ...FACT_PACK, drivers: [], risk_flags: [] },
+      verdict: {
+        ...VERDICT,
+        rating: "Insufficient data",
+        summary: "We have no figures to rate Apple Inc. on.",
+        dimensions: VERDICT.dimensions.map((d) => ({ ...d, score: null, note: null })),
       },
-      status: 429,
     });
-
-    const user = userEvent.setup();
+    searchParamsHolder.value = new URLSearchParams("ticker=AAPL");
     renderWithQuery(<ResearchPage />);
 
-    await user.type(screen.getByRole("textbox", { name: /ticker symbol/i }), "aapl");
-    await user.click(screen.getByRole("button", { name: /research/i }));
+    expect(await screen.findByText("Insufficient data")).toBeInTheDocument();
+    expect(screen.getAllByText("No data")).toHaveLength(5);
+    expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\d+\/100/);
+    expect(screen.getByText("There is not enough data to judge this.")).toBeInTheDocument();
+    expect(screen.getByText("There is not enough data to judge the risks.")).toBeInTheDocument();
+    expect(screen.queryByText(/none flagged|none of our checks/i)).not.toBeInTheDocument();
+  });
 
-    // Fact pack still painted.
-    expect((await screen.findAllByText(/apple inc\./i)).length).toBeGreaterThanOrEqual(1);
-    // Verdict replaced by the upgrade CTA.
-    expect(await screen.findByText(/used your ai analysis quota/i)).toBeInTheDocument();
-    const link = screen.getByRole("link", { name: /see plans/i });
-    expect(link).toHaveAttribute("href", "/pricing");
+  it("says no check raised a warning only when the risk checks ran", async () => {
+    routeFetch({ ...BUNDLE, fact_pack: { ...FACT_PACK, risk_flags: [] } });
+    searchParamsHolder.value = new URLSearchParams("ticker=AAPL");
+    renderWithQuery(<ResearchPage />);
+    expect(await screen.findByText("None of our checks raised a warning.")).toBeInTheDocument();
   });
 
   it("normalizes a lowercase/whitespace ?ticker= deep-link on mount", async () => {
-    const fetchSpy = routeFetch({
-      body: { data: { verdict: VERDICT, fact_pack: FACT_PACK }, error: null, meta: { request_id: "r-v" } },
-    });
+    const fetchSpy = routeFetch();
     searchParamsHolder.value = new URLSearchParams("ticker=  nvda ");
     renderWithQuery(<ResearchPage />);
 
     expect((await screen.findAllByText(/NVDA Corp/i)).length).toBeGreaterThanOrEqual(1);
-    const bundleCalls = fetchSpy.mock.calls
-      .map((c) => String(c[0]))
-      .filter((u) => u.includes("/bundle"));
+    const bundleCalls = urls(fetchSpy).filter((u) => u.includes("/bundle"));
     expect(bundleCalls.every((u) => u.includes("/research/NVDA/bundle"))).toBe(true);
   });
 
   it("reacts to an in-place ?ticker= change AND browser back/forward between two tickers", async () => {
-    const fetchSpy = routeFetch({
-      body: { data: { verdict: VERDICT, fact_pack: FACT_PACK }, error: null, meta: { request_id: "r-v" } },
-    });
+    const fetchSpy = routeFetch();
     searchParamsHolder.value = new URLSearchParams("ticker=NVDA");
     const view = renderWithQuery(<ResearchPage />);
     expect((await screen.findAllByText(/NVDA Corp/i)).length).toBeGreaterThanOrEqual(1);
@@ -363,42 +333,16 @@ describe("ResearchPage", () => {
     searchParamsHolder.value = new URLSearchParams("ticker=MSFT");
     view.rerender(<ResearchPage />);
     expect((await screen.findAllByText(/MSFT Corp/i)).length).toBeGreaterThanOrEqual(1);
-    expect(
-      fetchSpy.mock.calls.some((c) => String(c[0]).includes("/research/MSFT/bundle")),
-    ).toBe(true);
+    expect(urls(fetchSpy).some((u) => u.includes("/research/MSFT/bundle"))).toBe(true);
 
-    // Browser BACK → the first deep-link becomes active again (served from the
-    // query cache — no assertion on a re-fetch, only on the visible state).
+    // Browser BACK: the first deep-link becomes active again (from the cache).
     searchParamsHolder.value = new URLSearchParams("ticker=NVDA");
     view.rerender(<ResearchPage />);
     expect((await screen.findAllByText(/NVDA Corp/i)).length).toBeGreaterThanOrEqual(1);
-  });
-
-  it("an unchanged ?ticker= never refires the credit-gated verdict", async () => {
-    const fetchSpy = routeFetch({
-      body: { data: { verdict: VERDICT, fact_pack: FACT_PACK }, error: null, meta: { request_id: "r-v" } },
-    });
-    searchParamsHolder.value = new URLSearchParams("ticker=NVDA");
-    const view = renderWithQuery(<ResearchPage />);
-    expect((await screen.findAllByText(/NVDA Corp/i)).length).toBeGreaterThanOrEqual(1);
-    await screen.findByText(/durable franchise at a fair multiple/i);
-    const verdictCalls = () =>
-      fetchSpy.mock.calls.filter((c) => String(c[0]).includes("/research/verdict")).length;
-    const before = verdictCalls();
-    expect(before).toBe(1);
-
-    // Re-render with the SAME param value (e.g. an unrelated state change).
-    searchParamsHolder.value = new URLSearchParams("ticker=NVDA");
-    view.rerender(<ResearchPage />);
-    // Give any (wrong) refire a chance to happen, then assert it didn't.
-    await new Promise((r) => setTimeout(r, 50));
-    expect(verdictCalls()).toBe(before);
   });
 
   it("an empty ?ticker= never clears the persisted active ticker", async () => {
-    routeFetch({
-      body: { data: { verdict: VERDICT, fact_pack: FACT_PACK }, error: null, meta: { request_id: "r-v" } },
-    });
+    routeFetch();
     sessionStorage.setItem("mm:research:ticker", JSON.stringify("NVDA"));
     searchParamsHolder.value = new URLSearchParams(); // plain /research
     renderWithQuery(<ResearchPage />);

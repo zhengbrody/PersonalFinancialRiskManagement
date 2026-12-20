@@ -16,6 +16,10 @@ from typing import Any, Optional
 
 from libs.mindmarket_core.score_version import SCORE_VERSION
 
+from ..schemas.research import FactPack, ResearchVerdict
+from .providers import registry
+from .research_factpack import no_warnings, nothing_stands_out
+
 _DISCLAIMER = (
     "Educational analysis, not investment advice. Figures are computed from "
     "market data; the AI narrative only explains those numbers and never invents "
@@ -102,19 +106,32 @@ def _ai_box(title: str, ai_generated: bool, inner: str) -> str:
     )
 
 
-def _provenance(sources: list[Any], warnings: list[str]) -> str:
-    rows = []
-    for s in sources or []:
-        field = _g(s, "field") if not isinstance(s, dict) else s.get("field")
-        src = _g(s, "source") if not isinstance(s, dict) else s.get("source")
-        cov = _g(s, "coverage") if not isinstance(s, dict) else s.get("coverage")
-        rows.append([field or "—", src or "—", _pct(cov, 0) if cov is not None else "—"])
-    warn_html = (
-        '<ul class="warn">' + "".join(f"<li>{esc(w)}</li>" for w in warnings) + "</ul>"
-        if warnings
-        else ""
+# What the ticker report calls each block of the fact pack.
+_BLOCKS = {
+    "profile": "Company profile",
+    "fundamentals": "Profitability and valuation",
+    "growth": "Growth",
+    "analyst": "Analyst views",
+    "peers": "Similar companies",
+    "news": "News",
+    "insider": "Insider trades",
+    "momentum": "Price momentum",
+    "ownership": "Ownership",
+}
+
+
+def _sources(fp: FactPack) -> str:
+    return _table(
+        ["Figures", "Source", "Complete"],
+        [
+            [
+                _BLOCKS.get(s.field, s.field),
+                registry.label(s.source) if s.coverage else "Not available",
+                _pct(s.coverage, 0) if s.coverage else "—",
+            ]
+            for s in fp.data_quality.sources
+        ],
     )
-    return warn_html + _table(["Field", "Source", "Coverage"], rows)
 
 
 def _svg_payoff(payoff: list[Any], breakevens: list[float]) -> str:
@@ -181,7 +198,6 @@ th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);font-s
 th{font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);}
 td:not(:first-child),th:not(:first-child){text-align:right;}
 ul{margin:6px 0;padding-left:18px;}li{margin:3px 0;}
-.warn li{color:var(--bad);}
 .ai-box{background:#f4faf9;border:1px solid #d4ebe8;border-radius:10px;padding:14px 16px;margin-top:26px;}
 .ai-head{display:flex;align-items:center;justify-content:space-between;gap:10px;}
 .ai-head h2{border:0;margin:0;padding:0;}
@@ -369,26 +385,38 @@ def render_portfolio_report(report: Any, diagnosis: Any) -> str:
     )
 
 
-def render_ticker_report(fact_pack: Any, verdict: Any) -> str:
+_SCREEN_AREAS = {
+    "valuation": "Valuation",
+    "growth": "Growth",
+    "quality": "Profitability",
+    "momentum": "Analyst targets",
+    "risk": "Risk checks",
+}
+
+
+def render_ticker_report(fact_pack: FactPack, verdict: Optional[ResearchVerdict]) -> str:
     fp = fact_pack
     name = _g(fp, "name") or _g(fp, "ticker")
     subtitle = " · ".join(x for x in [_g(fp, "sector"), _g(fp, "industry")] if x)
 
-    ai = ""
+    screen = ""
     if verdict is not None:
         dims = _table(
-            ["Dimension", "Score", "Note"],
+            ["Area", "Score", "Based on"],
             [
-                [_g(d, "name"), f"{_num(_g(d, 'score'), 0)}/100", _g(d, "note") or ""]
-                for d in _g(verdict, "dimensions", []) or []
+                [
+                    _SCREEN_AREAS.get(d.name, d.name),
+                    "No data" if d.score is None else f"{d.score}/100",
+                    d.note,
+                ]
+                for d in verdict.dimensions
             ],
         )
-        inner = (
-            f'<p><span class="pill">{esc(_g(verdict, "rating"))}</span> '
-            f'<span class="muted">{esc(_g(verdict, "conviction"))} conviction</span></p>'
-            f"<p>{esc(_g(verdict, 'summary'))}</p>{dims}"
+        screen = _section(
+            "How it screens",
+            f'<p><span class="pill">{esc(verdict.rating)}</span></p>'
+            f"<p>{esc(verdict.summary)}</p>{dims}",
         )
-        ai = _ai_box("AI analyst view", not bool(_g(verdict, "data_only")), inner)
 
     head = _kpis(
         [
@@ -474,35 +502,27 @@ def render_ticker_report(fact_pack: Any, verdict: Any) -> str:
         empty="No recent headlines.",
     )
 
-    drivers = _bullets(list(_g(fp, "drivers", []) or []), empty="No standout drivers.")
-    flags = _bullets(list(_g(fp, "risk_flags", []) or []), empty="No risk flags.")
-    casework = ""
-    if verdict is not None:
-        casework = (
-            "<h3>Catalysts</h3>"
-            + _bullets(list(_g(verdict, "catalysts", []) or []))
-            + "<h3>Key risks</h3>"
-            + _bullets(list(_g(verdict, "risks", []) or []))
-            + "<h3>What would change the view</h3>"
-            + _bullets(list(_g(verdict, "what_would_change_my_mind", []) or []))
-        )
-
-    dq = _g(fp, "data_quality")
-    sources = _provenance(_g(dq, "sources", []) or [], list(_g(dq, "warnings", []) or []))
+    drivers = _bullets(fp.drivers, empty=nothing_stands_out(fp))
+    flags = _bullets(fp.risk_flags, empty=no_warnings(fp))
+    changes = verdict.what_would_change_my_mind if verdict is not None else []
 
     body = (
         _section("Overview", head)
-        + ai
+        + screen
         + _section("Valuation", valuation, appendix=True)
         + _section("Fundamentals & growth", fundamentals, appendix=True)
         + _section("Technicals", technicals, appendix=True)
         + _section("Analyst consensus", analyst, appendix=True)
         + _section("Peers", peers, appendix=True)
         + _section("News & events", news, appendix=True)
-        + _section("Drivers", drivers, appendix=True)
-        + _section("Risk flags", flags, appendix=True)
-        + (_section("Bull / bear case", casework, appendix=True) if casework else "")
-        + _section("Sources & provenance", sources, appendix=True)
+        + _section("What stands out", drivers, appendix=True)
+        + _section("Warnings", flags, appendix=True)
+        + (
+            _section("What would change the view", _bullets(changes), appendix=True)
+            if changes
+            else ""
+        )
+        + _section("Sources", _sources(fp), appendix=True)
     )
     return _document(
         title=f"{name} ({_g(fp, 'ticker')}) — Research Report",

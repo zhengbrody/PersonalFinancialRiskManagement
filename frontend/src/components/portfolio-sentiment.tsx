@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * Per-holding AI sentiment (signed-in only). On-demand — it spends credits, so
- * the user clicks to run it. Each holding gets a 0–100 sentiment bar + label +
- * a one-line narrative. Quota → "see plans" CTA; data-only without an LLM key.
+ * How positive the recent headlines of each holding are (signed-in only).
+ * On demand: it spends credits, so the user clicks to run it. A row shows the
+ * score and the headlines it came from, or "Not scored" and why.
  */
 
 import Link from "next/link";
@@ -49,9 +49,10 @@ export function PortfolioSentiment() {
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <CardTitle className="text-base">Your holdings — AI sentiment</CardTitle>
+            <CardTitle className="text-base">Headlines about your holdings</CardTitle>
             <CardDescription>
-              What the latest headlines say about each of your positions.
+              AI reads recent headlines and scores how positive they are. It does not change your
+              risk figures.
             </CardDescription>
           </div>
           <Button
@@ -94,7 +95,7 @@ export function PortfolioSentiment() {
           </div>
         )}
         {err && !quotaHit && (
-          <p className="text-sm text-red-500">Couldn&apos;t score sentiment — try again shortly.</p>
+          <p className="text-sm text-red-500">The headlines could not be scored. Try again shortly.</p>
         )}
 
         {sentiment.data && sentiment.data.sentiments.length === 0 && (
@@ -107,22 +108,46 @@ export function PortfolioSentiment() {
           <div key={s.ticker} className="rounded-md border border-border bg-muted/20 p-3">
             <div className="flex items-center justify-between gap-3">
               <span className="font-mono font-medium">{s.ticker}</span>
-              <span className={cn("text-sm font-semibold", tone(s.score))}>{s.label}</span>
+              <span
+                className={cn(
+                  "text-sm font-semibold",
+                  s.score === null ? "text-muted-foreground" : tone(s.score),
+                )}
+              >
+                {s.label}
+              </span>
             </div>
-            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
-              <div className={cn("h-full", barColor(s.score))} style={{ width: `${s.score}%` }} />
-            </div>
+            {s.score !== null && (
+              <div
+                role="meter"
+                aria-label={`${s.ticker} headlines, ${s.score} of 100`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={s.score}
+                className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted"
+              >
+                <div className={cn("h-full", barColor(s.score))} style={{ width: `${s.score}%` }} />
+              </div>
+            )}
             {s.narrative && (
               <p className="mt-1.5 text-xs text-muted-foreground">{s.narrative}</p>
             )}
+            {s.headlines.length > 0 && (
+              <details className="mt-1 text-xs text-muted-foreground">
+                <summary className="min-h-11 cursor-pointer py-3.5">
+                  {s.headlines.length === 1 ? "1 headline" : `${s.headlines.length} headlines`} read
+                </summary>
+                <ul className="list-disc space-y-1 pl-4">
+                  {s.headlines.map((h) => (
+                    <li key={h} className="break-words">
+                      {h}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </div>
         ))}
-
-        {sentiment.data && !sentiment.data.ai_generated && sentiment.data.sentiments.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            Showing headline counts only — AI scoring is unavailable right now.
-          </p>
-        )}
       </CardContent>
     </Card>
   );

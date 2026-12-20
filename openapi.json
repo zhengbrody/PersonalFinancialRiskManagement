@@ -5537,15 +5537,21 @@
             "type": "string"
           },
           "score": {
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Score",
-            "type": "integer"
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
           }
         },
         "required": [
-          "name",
-          "score"
+          "name"
         ],
         "title": "DimensionScore",
         "type": "object"
@@ -14525,7 +14531,7 @@
         "type": "object"
       },
       "NewsHeadline": {
-        "description": "Metadata ONLY \u2014 title/site/published/url. No article body is ever\nforwarded to the LLM (principle: no raw blobs).",
+        "description": "Metadata ONLY \u2014 title/site/published/url, never the article body.",
         "properties": {
           "published": {
             "anyOf": [
@@ -19343,7 +19349,7 @@
         "type": "object"
       },
       "ResearchVerdict": {
-        "description": "The LLM's ranked judgment over the FactPack. The model phrases + ranks;\nevery number it cites already lives in the FactPack.",
+        "description": "How the company screens: fixed rules over the FactPack, no model.",
         "properties": {
           "catalysts": {
             "items": {
@@ -19368,7 +19374,7 @@
             ]
           },
           "data_only": {
-            "default": false,
+            "default": true,
             "title": "Data Only",
             "type": "boolean"
           },
@@ -23588,12 +23594,19 @@
         "type": "object"
       },
       "SentimentRow": {
-        "description": "One holding's AI sentiment over its recent headlines.",
+        "description": "How positive one holding's recent headlines are. ``score`` is null when\nnothing could be scored, and ``narrative`` then says why.",
         "properties": {
           "headline_count": {
             "default": 0,
             "title": "Headline Count",
             "type": "integer"
+          },
+          "headlines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Headlines",
+            "type": "array"
           },
           "label": {
             "title": "Label",
@@ -23605,11 +23618,18 @@
             "type": "string"
           },
           "score": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "0 bearish \u00b7 50 neutral \u00b7 100 bullish",
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Score",
-            "type": "integer"
+            "title": "Score"
           },
           "ticker": {
             "title": "Ticker",
@@ -23618,7 +23638,6 @@
         },
         "required": [
           "ticker",
-          "score",
           "label"
         ],
         "title": "SentimentRow",
@@ -26026,7 +26045,7 @@
                 "type": "null"
               }
             ],
-            "description": "The FactPack already fetched from GET /research/fact_pack/{ticker}. When supplied the verdict REUSES it (no second network fetch)."
+            "description": "The FactPack already fetched from GET /research/fact_pack/{ticker}. When supplied it is reused (no second network fetch)."
           },
           "ticker": {
             "anyOf": [
@@ -29325,7 +29344,7 @@
     },
     "/api/v1/market/sentiment": {
       "post": {
-        "description": "Per-holding AI sentiment over recent headlines for the caller's ACTIVE\nportfolio. Credit-gated (it's an LLM call per ticker); fail-open on a\nmetering blip; degrades to neutral/data-only without an LLM key, so it never\n500s. Cached per ticker-set in the service.",
+        "description": "Per-holding AI sentiment over recent headlines for the caller's ACTIVE\nportfolio. Credit-gated (it's an LLM call per ticker); fail-open on a\nmetering blip. A holding without a usable answer has no score, with the\nreason. Cached per ticker in the service.",
         "operationId": "portfolio_sentiment_api_v1_market_sentiment_post",
         "responses": {
           "200": {
@@ -30283,7 +30302,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "LLM verdict over a FactPack (credit-gated)",
+        "summary": "How a company screens on its FactPack, by fixed rules (no credit)",
         "tags": [
           "research"
         ]
@@ -30291,7 +30310,7 @@
     },
     "/api/v1/research/{ticker}/bundle": {
       "get": {
-        "description": "Everything the consolidated research page needs, assembled in ONE request\nso a ticker search fans out to the providers ONCE (the engines share the\nin-process FMP cache within the call) instead of one fan-out per tab: compact\nFactPack + institutional financials + DCF + peers + earnings + a deterministic\nthesis + news. Each block is fail-soft (a failing engine becomes ``null``,\nnever a 500). All numbers are deterministic \u2014 no credit, no LLM here; the AI\nsummary is a separate on-demand upgrade (``POST /research/{ticker}/thesis``).",
+        "description": "Everything the consolidated research page needs, assembled in ONE request\nso a ticker search fans out to the providers ONCE (the engines share the\nin-process FMP cache within the call) instead of one fan-out per tab: compact\nFactPack + how it screens + institutional financials + DCF + peers + earnings\n+ the bull and bear points + news. Each block is fail-soft (a failing engine\nbecomes ``null``, never a 500). No credit and no model.",
         "operationId": "research_bundle_api_v1_research__ticker__bundle_get",
         "parameters": [
           {
@@ -30679,7 +30698,7 @@
     },
     "/api/v1/research/{ticker}/thesis": {
       "post": {
-        "description": "Bull/bear debate + what-to-monitor + management questions, written by the\nLLM over the deterministic FactPack/DCF/earnings evidence ONLY (no invented\nnumbers \u2014 validated + flagged; no buy/sell/hold). No LLM key / failure \u2192\ndeterministic fallback. Credit-gated; cache hit is free.",
+        "description": "The bull and bear points built from the figures on the page. A model may\nonly pick which of those sentences come first. Credits are checked only when\nit is about to be asked, and the same sentences are never paid for twice.",
         "operationId": "research_thesis_api_v1_research__ticker__thesis_post",
         "parameters": [
           {
@@ -30716,7 +30735,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "AI-grounded bull/bear/monitor thesis over deterministic evidence (credit-gated)",
+        "summary": "Bull and bear points, with the order picked by a model (credit-gated)",
         "tags": [
           "research"
         ]

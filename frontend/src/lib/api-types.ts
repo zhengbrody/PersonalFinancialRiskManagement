@@ -1215,8 +1215,8 @@ export interface paths {
          * AI sentiment per holding (authed, credits)
          * @description Per-holding AI sentiment over recent headlines for the caller's ACTIVE
          *     portfolio. Credit-gated (it's an LLM call per ticker); fail-open on a
-         *     metering blip; degrades to neutral/data-only without an LLM key, so it never
-         *     500s. Cached per ticker-set in the service.
+         *     metering blip. A holding without a usable answer has no score, with the
+         *     reason. Cached per ticker in the service.
          */
         post: operations["portfolio_sentiment_api_v1_market_sentiment_post"];
         delete?: never;
@@ -1683,7 +1683,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** LLM verdict over a FactPack (credit-gated) */
+        /** How a company screens on its FactPack, by fixed rules (no credit) */
         post: operations["verdict_api_v1_research_verdict_post"];
         delete?: never;
         options?: never;
@@ -1703,10 +1703,9 @@ export interface paths {
          * @description Everything the consolidated research page needs, assembled in ONE request
          *     so a ticker search fans out to the providers ONCE (the engines share the
          *     in-process FMP cache within the call) instead of one fan-out per tab: compact
-         *     FactPack + institutional financials + DCF + peers + earnings + a deterministic
-         *     thesis + news. Each block is fail-soft (a failing engine becomes ``null``,
-         *     never a 500). All numbers are deterministic — no credit, no LLM here; the AI
-         *     summary is a separate on-demand upgrade (``POST /research/{ticker}/thesis``).
+         *     FactPack + how it screens + institutional financials + DCF + peers + earnings
+         *     + the bull and bear points + news. Each block is fail-soft (a failing engine
+         *     becomes ``null``, never a 500). No credit and no model.
          */
         get: operations["research_bundle_api_v1_research__ticker__bundle_get"];
         put?: never;
@@ -1892,11 +1891,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * AI-grounded bull/bear/monitor thesis over deterministic evidence (credit-gated)
-         * @description Bull/bear debate + what-to-monitor + management questions, written by the
-         *     LLM over the deterministic FactPack/DCF/earnings evidence ONLY (no invented
-         *     numbers — validated + flagged; no buy/sell/hold). No LLM key / failure →
-         *     deterministic fallback. Credit-gated; cache hit is free.
+         * Bull and bear points, with the order picked by a model (credit-gated)
+         * @description The bull and bear points built from the figures on the page. A model may
+         *     only pick which of those sentences come first. Credits are checked only when
+         *     it is about to be asked, and the same sentences are never paid for twice.
          */
         post: operations["research_thesis_api_v1_research__ticker__thesis_post"];
         delete?: never;
@@ -4425,7 +4423,7 @@ export interface components {
              */
             note?: string;
             /** Score */
-            score: number;
+            score?: number | null;
         };
         /** DimensionScoreOut */
         DimensionScoreOut: {
@@ -7197,8 +7195,7 @@ export interface components {
         };
         /**
          * NewsHeadline
-         * @description Metadata ONLY — title/site/published/url. No article body is ever
-         *     forwarded to the LLM (principle: no raw blobs).
+         * @description Metadata ONLY — title/site/published/url, never the article body.
          */
         NewsHeadline: {
             /** Published */
@@ -8932,8 +8929,7 @@ export interface components {
         };
         /**
          * ResearchVerdict
-         * @description The LLM's ranked judgment over the FactPack. The model phrases + ranks;
-         *     every number it cites already lives in the FactPack.
+         * @description How the company screens: fixed rules over the FactPack, no model.
          */
         ResearchVerdict: {
             /** Catalysts */
@@ -8946,7 +8942,7 @@ export interface components {
             data_confidence?: components["schemas"]["DataConfidence-Input"] | null;
             /**
              * Data Only
-             * @default false
+             * @default true
              */
             data_only?: boolean;
             /** Dimensions */
@@ -10381,7 +10377,8 @@ export interface components {
         };
         /**
          * SentimentRow
-         * @description One holding's AI sentiment over its recent headlines.
+         * @description How positive one holding's recent headlines are. ``score`` is null when
+         *     nothing could be scored, and ``narrative`` then says why.
          */
         SentimentRow: {
             /**
@@ -10389,6 +10386,8 @@ export interface components {
              * @default 0
              */
             headline_count?: number;
+            /** Headlines */
+            headlines?: string[];
             /** Label */
             label: string;
             /**
@@ -10400,7 +10399,7 @@ export interface components {
              * Score
              * @description 0 bearish · 50 neutral · 100 bullish
              */
-            score: number;
+            score?: number | null;
             /** Ticker */
             ticker: string;
         };
@@ -11244,7 +11243,7 @@ export interface components {
         };
         /** VerdictRequest */
         VerdictRequest: {
-            /** @description The FactPack already fetched from GET /research/fact_pack/{ticker}. When supplied the verdict REUSES it (no second network fetch). */
+            /** @description The FactPack already fetched from GET /research/fact_pack/{ticker}. When supplied it is reused (no second network fetch). */
             fact_pack?: components["schemas"]["FactPack"] | null;
             /** Ticker */
             ticker?: string | null;

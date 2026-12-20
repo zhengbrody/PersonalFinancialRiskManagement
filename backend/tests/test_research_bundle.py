@@ -107,3 +107,37 @@ def test_bundle_records_aggregate_dataset_health_without_ticker(monkeypatch, min
     assert by["news"]["empty"] == 1
     # NO ticker leaks into the bucket names.
     assert "NVDA" not in {d["name"] for d in snap}
+
+
+def test_bundle_carries_how_the_company_screens(monkeypatch, mint_token):
+    """Opening the page needs no second request for it, and no model."""
+    from backend.app.schemas import research as R
+    from backend.app.services import llm_client, research_factpack
+
+    pack = R.FactPack(
+        ticker="AAPL",
+        quality=R.QualityBlock(roe=0.2),
+        data_quality=R.DataQuality(
+            coverage=1.0, sources=[R.SourceRef(field="fundamentals", source="fmp", coverage=1.0)]
+        ),
+    )
+    monkeypatch.setattr(rmod.rf, "build_fact_pack_cached", lambda tk: pack)
+    for mod, name in (
+        (rmod.rfin, "build_research_fact_pack"),
+        (rmod.rdcf, "build_dcf"),
+        (rmod.rpeers, "build_peer_comparison"),
+        (rmod.rearn, "build_earnings_comparison"),
+        (rmod.rthesis, "build_thesis"),
+        (rmod.news_svc, "get_ticker_news"),
+    ):
+        monkeypatch.setattr(mod, name, lambda *a, **k: None)
+    asked = []
+    monkeypatch.setattr(llm_client, "get_llm_callable", lambda *a, **k: asked.append(1))
+
+    resp = TestClient(create_app()).get(
+        "/api/v1/research/AAPL/bundle", headers={"Authorization": f"Bearer {mint_token()}"}
+    )
+    verdict = resp.json()["data"]["bundle"]["verdict"]
+    assert verdict == research_factpack.build_verdict(pack).model_dump()
+    assert {d["name"]: d["score"] for d in verdict["dimensions"]}["growth"] is None
+    assert asked == []

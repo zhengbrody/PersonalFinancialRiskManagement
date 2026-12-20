@@ -143,56 +143,6 @@ def test_explain_template_output_is_not_cached(test_client, mint_token, monkeypa
     assert r2.json()["data"]["ai_generated"] is True
 
 
-# ── /research/verdict ──────────────────────────────────────────────────
-
-
-class _FakeVerdict:
-    data_only = False
-
-    def model_dump(self):
-        return {"rating": "hold", "data_only": False}
-
-
-def test_verdict_cache_hit_skips_llm_and_credit_gate(test_client, mint_token, monkeypatch):
-    from backend.app.services import llm_client, research_factpack
-
-    calls = {"n": 0}
-
-    def fake_build_verdict(fp, llm_callable=None):
-        calls["n"] += 1
-        return _FakeVerdict()
-
-    monkeypatch.setattr(research_factpack, "build_verdict", fake_build_verdict)
-    monkeypatch.setattr(llm_client, "get_llm_callable", lambda *a, **k: (lambda **_: "x"))
-    monkeypatch.setattr("backend.app.api.v1.research._record_verdict_cost", lambda *a, **k: None)
-
-    body = {"fact_pack": {"ticker": "AAPL"}}
-    first = test_client.post("/api/v1/research/verdict", json=body, headers=_auth(mint_token))
-    assert first.status_code == 200, first.json()
-    assert calls["n"] == 1
-
-    # Out of credits now — the cached answer must still be served (free).
-    from libs.billing.usage import QuotaExceeded
-
-    def no_credits(*a, **k):
-        raise QuotaExceeded("analysis", "free", 25, 25)
-
-    monkeypatch.setattr("libs.billing.usage.check_credits", no_credits)
-
-    second = test_client.post("/api/v1/research/verdict", json=body, headers=_auth(mint_token))
-    assert second.status_code == 200, second.json()
-    assert calls["n"] == 1
-    assert second.json()["data"]["verdict"] == first.json()["data"]["verdict"]
-
-    # A DIFFERENT FactPack misses the cache and now hits the (exhausted) gate.
-    third = test_client.post(
-        "/api/v1/research/verdict",
-        json={"fact_pack": {"ticker": "MSFT"}},
-        headers=_auth(mint_token),
-    )
-    assert third.status_code == 429
-
-
 # ── /copilot/ask ───────────────────────────────────────────────────────
 
 

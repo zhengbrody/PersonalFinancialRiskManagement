@@ -5,8 +5,7 @@ with free yfinance (fallback), then computes — in plain Python, never the LLM 
 the derived signals an analyst actually reasons over: peer-relative valuation
 band, revenue/EPS CAGR, analyst implied upside, the top-K drivers, and risk
 flags. The output is small and fully attributed (every block carries its source
-+ as_of + coverage), so the verdict LLM explains vetted numbers and cannot make
-any up.
++ as_of + coverage). How the company screens follows from it by fixed rules.
 
 Fail-soft throughout: a missing FMP key or a dead endpoint degrades a block to
 ``None`` (and yfinance fills the core scalars) — it never raises, so the page
@@ -16,6 +15,7 @@ renders for free-tier/no-key deploys.
 from __future__ import annotations
 
 import logging
+import math
 import time
 from typing import Callable, Optional
 
@@ -36,7 +36,7 @@ _ENRICH_VERSION = "v1"
 # Cache the whole composed FactPack by ticker + version. A repeat search within
 # the TTL skips every provider round-trip; a rebuild failure serves the last
 # good pack marked stale (see build_fact_pack_cached). Bump on shape changes.
-FACTPACK_VERSION = "v1"
+FACTPACK_VERSION = "v2"
 _FACTPACK_TTL = 30 * 60
 # A THIN pack (coverage under the shared no-directional floor — typically a
 # provider throttle/outage window) must not lock research verdicts + copilot
@@ -62,19 +62,36 @@ def _pref(*vals):
 
 
 def _cagr(series: list[Optional[float]]) -> Optional[float]:
-    """Compound annual growth from an oldest→newest numeric series. Needs ≥2
-    strictly-positive endpoints (negatives make the root undefined)."""
-    clean = [v for v in series if v is not None]
-    if len(clean) < 2 or clean[0] <= 0 or clean[-1] <= 0:
+    """Compound annual growth from an oldest→newest numeric series, one entry
+    per year. Needs two known, strictly-positive endpoints (negatives make the
+    root undefined). A year with no figure still counts as time passed."""
+    known = [(year, v) for year, v in enumerate(series) if v is not None]
+    if len(known) < 2 or known[0][1] <= 0 or known[-1][1] <= 0:
         return None
-    n = len(clean) - 1
-    return (clean[-1] / clean[0]) ** (1.0 / n) - 1.0
+    (first, start), (last, end) = known[0], known[-1]
+    return (end / start) ** (1.0 / (last - first)) - 1.0
 
 
 def _pct(numer: Optional[float], denom: Optional[float]) -> Optional[float]:
     if numer is None or not denom:
         return None
     return numer / denom
+
+
+def _annual_growth(tk: str):
+    """Annual revenue and EPS, oldest first. When the growth endpoint gives
+    nothing, the annual statements (which have a free fallback) do."""
+    growth = fmp.get_growth(tk)
+    if growth.data:
+        return growth
+    statements = fmp.get_financial_statements(tk, period="annual", limit=5)
+    if not statements.data:
+        return growth
+    rows = [
+        fmp.GrowthRow(period=str(r.get("period") or ""), revenue=r.get("revenue"), eps=r.get("eps"))
+        for r in reversed(statements.data)
+    ]
+    return statements.model_copy(update={"data": rows})
 
 
 def build_fact_pack(
@@ -85,8 +102,7 @@ def build_fact_pack(
     """Compose provider + free data into a compact FactPack. Pure data — no LLM.
 
     ``yf_enricher`` is injectable for tests; defaults to the proven free
-    ``equity_research._enrich_from_yfinance`` and is only invoked when FMP can't
-    cover the core scalars (saves a network hit when the key is present).
+    ``equity_research._enrich_from_yfinance``.
     """
     tk = (ticker or "").strip().upper()
     if not tk:
@@ -94,7 +110,7 @@ def build_fact_pack(
 
     profile = fmp.get_profile(tk)
     fund = fmp.get_fundamentals(tk)
-    growth = fmp.get_growth(tk)
+    growth = _annual_growth(tk)
     analyst = fmp.get_analyst(tk)
     peers = fmp.get_peers(tk)
     news = fmp.get_news(tk, limit=6)
@@ -153,7 +169,7 @@ def build_fact_pack(
         fcf_cagr=yf_fund.get("fcf_cagr"),  # free yfinance cash-flow statement
         revenue_growth_yoy=yf_fund.get("revenue_growth_yoy"),
         earnings_growth_yoy=yf_fund.get("earnings_growth_yoy"),
-        periods=len(grows),
+        periods=sum(1 for g in grows if g.revenue is not None),
     )
 
     a = analyst.data
@@ -219,9 +235,7 @@ def build_fact_pack(
     )
     fp.drivers = _drivers(fp)
     fp.risk_flags = _risk_flags(fp)
-    fp.data_quality = _data_quality(
-        profile, fund, growth, analyst, peers, news, insider, used_yf=bool(yf)
-    )
+    fp.data_quality = _data_quality(fp, profile, fund, growth, analyst, peers, news, insider)
     # Cross-source agreement — computed at the ONE point where both providers'
     # raw values are simultaneously in scope, BEFORE the _pref merge discards
     # the loser. Independence guard: the profile result is itself yfinance-
@@ -434,58 +448,117 @@ def build_fact_pack_cached(
     return fp
 
 
-# ── verdict (deterministic skeleton → LLM phrasing) ─────────────────
+# ── how the company screens (rules only, no model) ──────────────────
 
-_VERDICT_SYSTEM = (
-    "You are a buy-side equity analyst. You are given a compact, pre-computed "
-    "FactPack of vetted numbers for ONE stock. RULES: (1) Use ONLY numbers that "
-    "appear in the FactPack — never invent prices, ratios, or targets. (2) You "
-    "judge, rank, and explain; the math is already done. (3) Be concise and "
-    "specific, citing the FactPack's own figures. (4) The rating describes how "
-    "the stock SCREENS on the supplied data — it is NOT a buy/sell "
-    "recommendation; never advise buying or selling.\n"
-    "Return JSON ONLY with this exact schema: {rating: one of "
-    '"Strong"|"Favorable"|"Mixed"|"Weak"|"Very Weak", conviction: '
-    '"low"|"medium"|"high", summary: string (2-3 sentences), dimensions: '
-    "[{name: one of valuation|growth|quality|momentum|risk, score: 0-100 int, "
-    "note: short string}], catalysts: [string], risks: [string], "
-    "what_would_change_my_mind: [string]}."
-)
+_BAND_SCORES = {"cheap": 78.0, "in-line": 55.0, "rich": 32.0}
+INSUFFICIENT_DATA = "Insufficient data"
+
+
+def _known(value: Optional[float]) -> Optional[float]:
+    return value if value is not None and math.isfinite(value) else None
 
 
 def _dimension_scores(fp: R.FactPack) -> list[R.DimensionScore]:
-    """Deterministic 0-100 scores per dimension (higher = better; for `risk`,
-    higher = lower risk)."""
+    """0-100 per area, higher is better (for `risk`, fewer warnings). An area
+    with none of its inputs has no score, and its note says what is missing."""
 
-    def clamp(x: float) -> int:
-        return int(max(0, min(100, round(x))))
+    def dim(name: str, score: Optional[float], note: str) -> R.DimensionScore:
+        whole = None if score is None else int(max(0, min(100, round(score))))
+        return R.DimensionScore(name=name, score=whole, note=note)
 
-    v, q, g, a = fp.valuation, fp.quality, fp.growth, fp.analyst
-    val = {"cheap": 78, "in-line": 55, "rich": 32}.get(v.band or "", 50)
-    if v.fcf_yield:
-        val += min(15, v.fcf_yield * 100)
-    growth = 40 + (g.revenue_cagr * 250 if g.revenue_cagr else 0)
-    qual = 50.0
-    if q.net_margin is not None:
-        qual = 40 + q.net_margin * 150
-    if q.roe:
-        qual = (qual + (40 + q.roe * 150)) / 2
-    mom = 50 + (a.implied_upside_pct * 100 if a.implied_upside_pct else 0)
-    risk = 80 - 12 * len(fp.risk_flags)
+    def sentence(parts: list[str], missing: str) -> str:
+        text = ", ".join(parts)
+        return f"{text[0].upper()}{text[1:]}." if text else missing
+
+    v = fp.valuation
+    band, fcf = _BAND_SCORES.get(v.band or ""), _known(v.fcf_yield)
+    pe, peers = _known(v.pe), _known(v.peer_median_pe)
+    value_parts = []
+    if band is not None:
+        value_parts.append(
+            f"P/E {pe:.0f} against a peer median of {peers:.0f}"
+            if pe is not None and peers is not None
+            else f"priced {v.band} against its peers"
+        )
+    if fcf is not None:
+        value_parts.append(f"free cash flow yield {fcf:.1%}")
+    value = band
+    if fcf is not None:
+        value = 40 + fcf * 500 if band is None else band + min(15, fcf * 100)
+
+    cagr, last_year = _known(fp.growth.revenue_cagr), _known(fp.growth.revenue_growth_yoy)
+    pace = cagr if cagr is not None else last_year
+    growth_note = "No revenue growth figure."
+    if pace is not None:
+        span = (
+            "over the last year"
+            if cagr is None
+            else f"a year across {fp.growth.periods} annual reports"
+        )
+        growth_note = f"Revenue {'fell' if pace < 0 else 'grew'} {abs(pace):.0%} {span}."
+
+    profit = [
+        (label, x)
+        for label, x in (
+            ("net margin", _known(fp.quality.net_margin)),
+            ("return on equity", _known(fp.quality.roe)),
+        )
+        if x is not None
+    ]
+
+    upside = _known(fp.analyst.implied_upside_pct)
+    target_note = "No analyst price targets."
+    if upside is not None:
+        side = "below" if upside < 0 else "above"
+        target_note = f"The average analyst target is {abs(upside):.0%} {side} the price."
+
+    checks = _risk_checks(fp)
+    ran = [warning for had_data, warning in checks if had_data]
+    raised = sum(1 for warning in ran if warning)
+    count = {0: "No warnings", 1: "1 warning"}.get(raised, f"{raised} warnings")
+
     return [
-        R.DimensionScore(name="valuation", score=clamp(val), note=v.band or "n/a"),
-        R.DimensionScore(name="growth", score=clamp(growth), note=f"{g.periods} yrs of data"),
-        R.DimensionScore(name="quality", score=clamp(qual), note="margins + ROE"),
-        R.DimensionScore(name="momentum", score=clamp(mom), note="analyst implied upside"),
-        R.DimensionScore(name="risk", score=clamp(risk), note=f"{len(fp.risk_flags)} risk flag(s)"),
+        dim("valuation", value, sentence(value_parts, "No peer comparison or cash flow yield.")),
+        dim("growth", None if pace is None else 40 + pace * 250, growth_note),
+        dim(
+            "quality",
+            sum(40 + x * 150 for _, x in profit) / len(profit) if profit else None,
+            sentence(
+                [f"{label} {x:.0%}" for label, x in profit],
+                "No profit margin or return on equity.",
+            ),
+        ),
+        dim("momentum", None if upside is None else 50 + upside * 100, target_note),
+        dim(
+            "risk",
+            80 - 12 * raised if ran else None,
+            (
+                f"{count} in the {len(ran)} of {len(checks)} checks that had data."
+                if ran
+                else "None of our risk checks had data."
+            ),
+        ),
     ]
 
 
-# Non-transactional data-screen vocabulary — how the stock SCREENS on the
-# data, deliberately NOT buy/sell/hold (compliance boundary).
-_RATINGS = ("Strong", "Favorable", "Mixed", "Weak", "Very Weak")
+def nothing_stands_out(fp: R.FactPack) -> str:
+    """What to say when there are no drivers: an answer needs something to judge."""
+    scored = any(d.score is not None for d in _dimension_scores(fp) if d.name != "risk")
+    return "Nothing stands out." if scored else "There is not enough data to judge this."
 
 
+def no_warnings(fp: R.FactPack) -> str:
+    """What to say when there are no risk flags. Silence is only good news when
+    a check could run."""
+    ran = any(had_data for had_data, _ in _risk_checks(fp))
+    return (
+        "None of our checks raised a warning."
+        if ran
+        else "There is not enough data to judge the risks."
+    )
+
+
+# How the stock SCREENS on the data, deliberately not buy/sell/hold.
 def _rating_from(score: float) -> str:
     if score >= 72:
         return "Strong"
@@ -498,36 +571,11 @@ def _rating_from(score: float) -> str:
     return "Very Weak"
 
 
-def _deterministic_verdict(fp: R.FactPack) -> R.ResearchVerdict:
-    dims = _dimension_scores(fp)
-    avg = sum(d.score for d in dims) / len(dims)
-    name = fp.name or fp.ticker
-    return R.ResearchVerdict(
-        rating=_rating_from(avg),
-        conviction="medium" if fp.data_quality.coverage > 0.5 else "low",
-        summary=(
-            f"{name} screens as {_rating_from(avg).lower()} on the data. "
-            + (f"Key positives: {fp.drivers[0].lower()}. " if fp.drivers else "")
-            + (f"Watch: {fp.risk_flags[0].lower()}." if fp.risk_flags else "")
-        ).strip(),
-        dimensions=dims,
-        catalysts=fp.drivers[:3],
-        risks=fp.risk_flags[:3],
-        what_would_change_my_mind=[
-            "A change in the peer-relative valuation band",
-            "A break in the revenue / margin trend",
-        ],
-        data_only=True,
-    )
-
-
 _CRITICAL_FACTPACK_FIELDS = {"profile", "fundamentals", "financials", "price"}
-_CONVICTION_ORDER = ["none", "low", "medium", "high"]
 
 
 def _data_base_conviction(critical_coverage: float) -> str:
-    """The strongest conviction the DATA alone supports (before the LLM can
-    lower it). Data sets the ceiling; the model never raises it."""
+    """The strongest conviction the data supports."""
     if critical_coverage >= 0.85:
         return "high"
     if critical_coverage >= 0.70:
@@ -535,12 +583,6 @@ def _data_base_conviction(critical_coverage: float) -> str:
     if critical_coverage >= 0.40:
         return "low"
     return "none"
-
-
-def _min_conviction(a: str, b: str) -> str:
-    ia = _CONVICTION_ORDER.index(a) if a in _CONVICTION_ORDER else len(_CONVICTION_ORDER) - 1
-    ib = _CONVICTION_ORDER.index(b) if b in _CONVICTION_ORDER else len(_CONVICTION_ORDER) - 1
-    return _CONVICTION_ORDER[min(ia, ib)]
 
 
 def _verdict_confidence(fp: R.FactPack):
@@ -590,76 +632,52 @@ def _verdict_confidence(fp: R.FactPack):
     )
 
 
-def build_verdict(fp: R.FactPack, llm_callable: Optional[Callable[..., str]] = None):
-    """LLM judgment over the FactPack. ``llm_callable`` None → deterministic
-    placeholder so the feature renders without a key. Dimension SCORES are
-    always the deterministic floor's (same rule as risk_explain: the model
-    phrases and ranks, it never invents a number); the LLM's per-dimension
-    note text is kept where the names line up.
+def build_verdict(fp: R.FactPack) -> R.ResearchVerdict:
+    """How the company screens on the figures we have. Same pack, same answer.
 
-    Data-confidence enforcement (rule #3): the DataConfidence's conviction cap is
-    applied to the verdict, and when it disallows a directional read (critical
-    coverage < 40%) NO rating is produced (and no LLM call is made) — the verdict
-    is 'Insufficient data', conviction 'none'."""
-    floor = _deterministic_verdict(fp)
+    There is no rating when the core figures are mostly missing (the shared
+    data-confidence rule), or when nothing but the risk checks could run:
+    finding no warning is not a strength."""
     dc = _verdict_confidence(fp)
-
+    dims = _dimension_scores(fp)
+    scores = [d.score for d in dims if d.score is not None]
+    name = fp.name or fp.ticker
     if not dc.directional_allowed:
-        floor.rating = "Insufficient data"
-        floor.conviction = "none"
-        floor.summary = (
-            f"Only {dc.critical_coverage:.0%} of the core financial facts are available "
-            f"for {fp.name or fp.ticker} — not enough to screen it directionally. "
-            "This is informational context only."
+        rating = INSUFFICIENT_DATA
+        summary = (
+            f"Only {dc.critical_coverage:.0%} of the core figures for {name} are available. "
+            "That is not enough to rate it."
         )
-        floor.data_confidence = dc
-        floor.data_only = True
-        return floor
-
-    if llm_callable is None:
-        floor.conviction = dc.conviction_cap
-        floor.data_confidence = dc
-        return floor
-
-    import json
-
-    from libs.analysis.equity_research import _extract_json
-
-    prompt = (
-        "FactPack (JSON — use ONLY these numbers):\n"
-        + json.dumps(fp.model_dump(), indent=2, sort_keys=True, default=str)
-        + "\n\nReturn the verdict JSON now."
+    elif all(d.score is None for d in dims if d.name != "risk"):
+        rating = INSUFFICIENT_DATA
+        summary = f"We have no valuation, growth, profit or analyst figures to rate {name} on."
+    else:
+        rating = _rating_from(sum(scores) / len(scores))
+        summary = (
+            f"{name} screens as {rating.lower()}. {len(scores)} of {len(dims)} areas had data."
+            + (f" Main strength: {fp.drivers[0]}." if fp.drivers else "")
+            + (f" Main warning: {fp.risk_flags[0]}." if fp.risk_flags else "")
+        )
+    changes = [
+        text
+        for text, figure in (
+            ("The P/E moving closer to its peers, or further away", fp.valuation.band),
+            ("Faster or slower revenue growth", _known(fp.growth.revenue_cagr)),
+            ("A change in the net profit margin", _known(fp.quality.net_margin)),
+        )
+        if figure is not None
+    ]
+    return R.ResearchVerdict(
+        rating=rating,
+        conviction="none" if rating == INSUFFICIENT_DATA else dc.conviction_cap,
+        summary=summary,
+        dimensions=dims,
+        catalysts=fp.drivers[:3],
+        risks=fp.risk_flags[:3],
+        what_would_change_my_mind=changes,
+        data_only=True,
+        data_confidence=dc,
     )
-    verdict = floor
-    try:
-        raw = llm_callable(prompt=prompt, system=_VERDICT_SYSTEM, max_tokens=1100, temperature=0.3)
-        parsed = _extract_json(raw or "")
-        if parsed:
-            llm_notes = {
-                str(d.get("name", "")).lower(): str(d.get("note", "") or "")
-                for d in (parsed.get("dimensions") or [])
-                if isinstance(d, dict)
-            }
-            parsed["dimensions"] = [
-                {**d.model_dump(), "note": llm_notes.get(d.name.lower()) or d.note}
-                for d in floor.dimensions
-            ]
-            # Vocabulary clamp: the rating must stay in the non-transactional
-            # closed set — an off-vocabulary LLM rating (e.g. "Buy") is replaced
-            # by the deterministic floor's.
-            if parsed.get("rating") not in _RATINGS:
-                parsed["rating"] = floor.rating
-            parsed["data_only"] = False
-            verdict = R.ResearchVerdict.model_validate(parsed)
-    except Exception:  # noqa: BLE001 - any LLM/parse failure → deterministic floor
-        _log.warning("research.verdict.llm_failed ticker=%s", fp.ticker)
-        verdict = floor
-
-    # Enforce the conviction cap: the data sets the ceiling (dc.conviction_cap);
-    # the LLM's own conviction can only LOWER it, never raise above the data.
-    verdict.conviction = _min_conviction(dc.conviction_cap, verdict.conviction)
-    verdict.data_confidence = dc
-    return verdict
 
 
 def _drivers(fp: R.FactPack) -> list[str]:
@@ -689,51 +707,137 @@ def _drivers(fp: R.FactPack) -> list[str]:
     return [s for _, s in out[:4]]
 
 
+def _risk_checks(fp: R.FactPack) -> list[tuple[bool, Optional[str]]]:
+    """Every risk check as (it had data, the warning it raised)."""
+    q, v, m = fp.quality, fp.valuation, fp.momentum
+    debt, margin, current = map(_known, (q.debt_to_equity, q.net_margin, q.current_ratio))
+    cagr, pe, peers = map(_known, (fp.growth.revenue_cagr, v.pe, v.peer_median_pe))
+    analysts, beta = fp.analyst.num_analysts, _known(fp.beta)
+    rsi, off_high = _known(m.rsi_14), _known(m.pct_from_52w_high)
+    checks: list[tuple[bool, Optional[str]]] = []
+
+    def check(had_data: bool, raised: bool, warning: str) -> None:
+        checks.append((had_data, warning if raised else None))
+
+    check(
+        debt is not None,
+        (debt or 0) > 2.0,
+        f"High leverage — debt/equity {debt or 0:.1f}×",
+    )
+    check(margin is not None, (margin or 0) < 0, "Unprofitable — negative net margin")
+    check(
+        current is not None,
+        current is not None and current < 1.0,
+        f"Weak liquidity — current ratio {current or 0:.2f}",
+    )
+    check(cagr is not None, (cagr or 0) < 0, "Shrinking revenue over the trailing window")
+    compared = bool(v.band) and pe is not None and peers is not None
+    check(
+        compared,
+        compared and v.band == "rich" and pe > 40,
+        f"Rich valuation — P/E {pe or 0:.0f} vs peer median {peers or 0:.0f}",
+    )
+    check(analysts is not None, analysts is not None and analysts < 3, "Thin analyst coverage")
+    check(beta is not None, (beta or 0) > 1.5, f"High market sensitivity (beta {beta or 0:.1f})")
+    check(
+        rsi is not None,
+        (rsi or 0) >= 70,
+        f"Technically stretched — RSI {rsi or 0:.0f} (overbought zone)",
+    )
+    check(
+        off_high is not None,
+        (off_high or 0) <= -0.30,
+        f"Deep below its 52-week high ({off_high or 0:.0%})",
+    )
+    check(
+        fp.insider.signal is not None,
+        fp.insider.signal == "net selling",
+        "Insiders were net sellers over the last 90 days",
+    )
+    return checks
+
+
 def _risk_flags(fp: R.FactPack) -> list[str]:
     """Material risks a reviewer should not miss."""
-    flags: list[str] = []
-    q, v, g, a = fp.quality, fp.valuation, fp.growth, fp.analyst
-    if q.debt_to_equity and q.debt_to_equity > 2.0:
-        flags.append(f"High leverage — debt/equity {q.debt_to_equity:.1f}×")
-    if q.net_margin is not None and q.net_margin < 0:
-        flags.append("Unprofitable — negative net margin")
-    if q.current_ratio is not None and q.current_ratio < 1.0:
-        flags.append(f"Weak liquidity — current ratio {q.current_ratio:.2f}")
-    if g.revenue_cagr is not None and g.revenue_cagr < 0:
-        flags.append("Shrinking revenue over the trailing window")
-    if v.band == "rich" and v.pe and v.pe > 40:
-        flags.append(f"Rich valuation — P/E {v.pe:.0f} vs peer median {v.peer_median_pe:.0f}")
-    if a.num_analysts is not None and a.num_analysts < 3:
-        flags.append("Thin analyst coverage")
-    if fp.beta and fp.beta > 1.5:
-        flags.append(f"High market sensitivity (beta {fp.beta:.1f})")
-    m = fp.momentum
-    if m.rsi_14 is not None and m.rsi_14 >= 70:
-        flags.append(f"Technically stretched — RSI {m.rsi_14:.0f} (overbought zone)")
-    if m.pct_from_52w_high is not None and m.pct_from_52w_high <= -0.30:
-        flags.append(f"Deep below its 52-week high ({m.pct_from_52w_high:.0%})")
-    if fp.insider.signal == "net selling":
-        flags.append("Insiders were net sellers over the last 90 days")
-    return flags
+    return [warning for _, warning in _risk_checks(fp) if warning]
 
 
-def _data_quality(*results, used_yf: bool) -> R.DataQuality:
-    labels = ["profile", "fundamentals", "growth", "analyst", "peers", "news", "insider"]
-    sources: list[R.SourceRef] = []
-    warnings: list[str] = []
-    covs: list[float] = []
-    for label, res in zip(labels, results):
-        covs.append(res.coverage)
-        sources.append(
-            R.SourceRef(
-                field=label,
-                source=res.source if res.ok else ("yfinance" if used_yf else "unavailable"),
-                as_of=res.as_of,
-                coverage=res.coverage,
-            )
+def _present(value) -> bool:
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return value is not None and value != ""
+
+
+def _data_quality(
+    fp: R.FactPack, profile, fund, growth, analyst, peers, news, insider
+) -> R.DataQuality:
+    """How complete each block is and who supplied it, read from the block the
+    page shows. ``_pref`` lets the provider's figure win, so whatever the
+    provider did not have came from the free enrichment."""
+    v, q, g, a = fp.valuation, fp.quality, fp.growth, fp.analyst
+
+    def merged(field: str, result, shown: dict, core: list, own: Optional[dict] = None):
+        if own is None:
+            own = result.data.model_dump() if result.data else {}
+        names = [name for name, value in shown.items() if _present(value)]
+        suppliers = set()
+        for name in names:
+            suppliers |= set(result.source.split("+")) if _present(own.get(name)) else {"yfinance"}
+        from_provider = any(_present(own.get(name)) for name in names)
+        return R.SourceRef(
+            field=field,
+            source="+".join(sorted(suppliers)) or "unavailable",
+            as_of=result.as_of if from_provider else None,
+            coverage=round(sum(map(_present, core)) / len(core), 3),
         )
-        for w in res.warnings:
-            if w not in warnings:
-                warnings.append(w)
-    overall = sum(covs) / len(covs) if covs else 0.0
+
+    def provider_only(field: str, result):
+        return R.SourceRef(
+            field=field,
+            source=result.source if result.ok else "unavailable",
+            as_of=result.as_of,
+            coverage=result.coverage,
+        )
+
+    rows = growth.data or []
+    sources = [
+        merged(
+            "profile",
+            profile,
+            fp.model_dump(include={"name", "sector", "industry", "market_cap", "price", "beta"}),
+            [fp.name, fp.sector, fp.market_cap, fp.price, fp.beta],
+        ),
+        merged(
+            "fundamentals",
+            fund,
+            {**v.model_dump(exclude={"peer_median_pe", "band"}), **q.model_dump()},
+            [v.pe, v.ps, q.net_margin, q.roe, q.debt_to_equity],
+        ),
+        merged(
+            "growth",
+            growth,
+            g.model_dump(exclude={"periods"}),
+            [
+                _pref(g.revenue_cagr, g.revenue_growth_yoy),
+                _pref(g.eps_cagr, g.earnings_growth_yoy),
+            ],
+            own={
+                "revenue_cagr": _cagr([r.revenue for r in rows]),
+                "eps_cagr": _cagr([r.eps for r in rows]),
+            },
+        ),
+        merged(
+            "analyst",
+            analyst,
+            a.model_dump(exclude={"implied_upside_pct"}),
+            [a.num_analysts, a.target_low, a.target_consensus, a.target_high],
+        ),
+        provider_only("peers", peers),
+        provider_only("news", news),
+        provider_only("insider", insider),
+    ]
+    warnings: list[str] = []
+    for result in (profile, fund, growth, analyst, peers, news, insider):
+        warnings += [w for w in result.warnings if w not in warnings]
+    overall = sum(s.coverage for s in sources) / len(sources)
     return R.DataQuality(coverage=round(overall, 3), sources=sources, warnings=warnings)

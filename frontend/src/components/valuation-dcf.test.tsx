@@ -6,10 +6,15 @@ import { render, screen } from "@testing-library/react";
 // worker"). Stub the chart primitives, exactly as research-charts.test does.
 vi.mock("recharts", () => {
   const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
+  const Chart = ({ data, children }: { data: unknown; children?: React.ReactNode }) => (
+    <div data-testid="chart" data-rows={JSON.stringify(data)}>
+      {children}
+    </div>
+  );
   const Noop = () => null;
   return {
     ResponsiveContainer: Pass,
-    ComposedChart: Pass,
+    ComposedChart: Chart,
     Bar: Noop,
     Line: Noop,
     XAxis: Noop,
@@ -123,6 +128,18 @@ describe("ValuationDcf — workbook sections", () => {
     expect(screen.getByText("Historical basis")).toBeInTheDocument();
     expect(screen.getByText("Implied share price")).toBeInTheDocument();
     expect(screen.getByText("Cost of equity")).toBeInTheDocument(); // a WACC component label
+  });
+
+  it("draws the projected figures, not whole billions", () => {
+    const projections = [
+      { ...DCF.projections[0], revenue: 3.54e9, fcf: 0.42e9 },
+      { ...DCF.projections[0], year: 2, revenue: 3.91e9, fcf: 0.47e9 },
+    ];
+    render(<ValuationDcf ticker="AAPL" data={{ ...DCF, projections } as never} />);
+    expect(JSON.parse(screen.getByTestId("chart").dataset.rows!)).toEqual([
+      { year: "Year 1", revenue: 3.54e9, fcf: 0.42e9 },
+      { year: "Year 2", revenue: 3.91e9, fcf: 0.47e9 },
+    ]);
   });
 
   it("renders nothing for a null ticker", () => {

@@ -1,14 +1,8 @@
-"""``/api/v1/research/*`` — Ticker Research 2.0 (FactPack + Verdict).
+"""``/api/v1/research/*`` — Ticker Research.
 
-Two stages, mirroring the equity endpoints but built on the compact, source-
-attributed FactPack instead of the raw dossier:
-
-* ``GET /research/fact_pack/{ticker}`` — authed, NO credit. Deterministic
-  provider+free composition (valuation band, CAGR, drivers, risk flags,
-  provenance). Paints the research cockpit instantly.
-* ``POST /research/verdict`` — authed + **credit-gated**. The LLM ranks/explains
-  over the FactPack the client passes back (no second fetch). Degrades to the
-  deterministic verdict with no LLM key. Full AI telemetry recorded post-call.
+Every figure and every sentence is computed here from provider data, and opening
+the page never calls a model. The one exception is ``POST /{ticker}/thesis``: on
+the user's request a model may pick which of our sentences to show first.
 """
 
 from __future__ import annotations
@@ -39,6 +33,11 @@ from ...services._common import iso_now, safe
 router = APIRouter(prefix="/api/v1/research", tags=["research"])
 
 _log = logging.getLogger(__name__)
+
+# What one ordering call can cost, for the usage record: the fixed instructions
+# and the answer's limit (see risk_explain.ask_for_choice).
+_ORDER_PROMPT_TOKENS = 200
+_ORDER_MAX_TOKENS = 200
 
 
 @router.get(
@@ -198,14 +197,14 @@ def research_bundle(
     """Everything the consolidated research page needs, assembled in ONE request
     so a ticker search fans out to the providers ONCE (the engines share the
     in-process FMP cache within the call) instead of one fan-out per tab: compact
-    FactPack + institutional financials + DCF + peers + earnings + a deterministic
-    thesis + news. Each block is fail-soft (a failing engine becomes ``null``,
-    never a 500). All numbers are deterministic — no credit, no LLM here; the AI
-    summary is a separate on-demand upgrade (``POST /research/{ticker}/thesis``)."""
+    FactPack + how it screens + institutional financials + DCF + peers + earnings
+    + the bull and bear points + news. Each block is fail-soft (a failing engine
+    becomes ``null``, never a 500). No credit and no model."""
     started = time.perf_counter()
     tk = ticker.strip().upper()
 
     fp = safe("research.bundle.factpack", lambda: rf.build_fact_pack_cached(tk))
+    verdict = safe("research.bundle.verdict", lambda: rf.build_verdict(fp)) if fp else None
     fin = safe("research.bundle.financials", lambda: rfin.build_research_fact_pack(tk))
     dcf = safe("research.bundle.dcf", lambda: rdcf.build_dcf(tk))
     peers = safe("research.bundle.peers", lambda: rpeers.build_peer_comparison(tk))
@@ -213,7 +212,7 @@ def research_bundle(
     # Reuses the fp/dcf/earn already built above (no duplicate engine pass).
     thesis = safe(
         "research.bundle.thesis",
-        lambda: rthesis.build_thesis(tk, llm_callable=None, fp=fp, dcf=dcf, earn=earn),
+        lambda: rthesis.build_thesis(tk, fp=fp, dcf=dcf, earn=earn),
     )
     news = safe(
         "research.bundle.news",
@@ -234,6 +233,7 @@ def research_bundle(
         "data_confidence": getattr(fin, "data_confidence", None),
         "confidence_label": getattr(fin, "confidence_label", None),
         "fact_pack": _dump(fp),
+        "verdict": _dump(verdict),
         "financials": _dump(fin),
         "dcf": _dump(dcf),
         "peers": _dump(peers),
@@ -411,7 +411,7 @@ def analyst_report(
 
 @router.post(
     "/{ticker}/thesis",
-    summary="AI-grounded bull/bear/monitor thesis over deterministic evidence (credit-gated)",
+    summary="Bull and bear points, with the order picked by a model (credit-gated)",
     response_model=Envelope[dict],
 )
 def research_thesis(
@@ -419,68 +419,62 @@ def research_thesis(
     ticker: str = Path(min_length=1, max_length=20),
     user: AuthedUser = Depends(require_user),
 ):
-    """Bull/bear debate + what-to-monitor + management questions, written by the
-    LLM over the deterministic FactPack/DCF/earnings evidence ONLY (no invented
-    numbers — validated + flagged; no buy/sell/hold). No LLM key / failure →
-    deterministic fallback. Credit-gated; cache hit is free."""
+    """The bull and bear points built from the figures on the page. A model may
+    only pick which of those sentences come first. Credits are checked only when
+    it is about to be asked, and the same sentences are never paid for twice."""
     started = time.perf_counter()
     tk = ticker.strip().upper()
+    try:
+        thesis = rthesis.build_thesis(tk, **rthesis._gather(tk))
+    except Exception as exc:  # noqa: BLE001 - the engines are fail-soft; backstop
+        _log.warning("research.thesis.failed ticker=%s err=%s", tk, type(exc).__name__)
+        raise unprocessable(f"Could not build the bull and bear points for {tk!r}.") from exc
+
+    def reply(out: dict):
+        return ok({"thesis": out}, request=request, started_at=started)
+
+    found = rthesis.sentences(thesis)
+    if not found:
+        return reply(thesis.model_dump())
 
     from ...services.ai_cache import verdict_cache
-    from ...services.ai_telemetry import input_hash
+    from ...services.ai_telemetry import input_hash, record_ai_call
+    from ...services.llm_client import get_llm_callable, served_by
 
-    cache_key = input_hash(f"thesis:{tk}")
+    # Everything shown is in the key, not only the sentences a model may move.
+    shown = thesis.model_dump(exclude={"generated_at"})
+    cache_key = input_hash(json.dumps([rthesis.THESIS_VERSION, shown]))
     cached = verdict_cache.get(cache_key)
     if cached is not None:
-        return ok({"thesis": cached}, request=request, started_at=started)
-
-    from ...services.llm_client import get_llm_callable
-
+        return reply(cached)
     llm = get_llm_callable(with_tools=False)
-    if llm is not None:
-        from libs.billing.usage import ESTIMATED_COST_USD, QuotaExceeded, check_credits
+    if llm is None:
+        return reply(thesis.model_dump())
 
-        try:
-            check_credits(
-                user.id, email=user.email, estimated_cost_usd=ESTIMATED_COST_USD["analysis"]
-            )
-        except QuotaExceeded as exc:
-            raise too_many_requests(str(exc)) from exc
-        except Exception as exc:  # noqa: BLE001 - fail-open on a metering blip
-            _log.warning("research.thesis.credit_check_failed reason=%s", type(exc).__name__)
+    from libs.billing.costs import estimate_tokens
+    from libs.billing.usage import ESTIMATED_COST_USD, QuotaExceeded, check_credits
 
     try:
-        out = rthesis.build_thesis(tk, llm_callable=llm)
-    except Exception as exc:  # noqa: BLE001 - builder is fail-soft; backstop
-        _log.warning("research.thesis.failed ticker=%s err=%s", tk, type(exc).__name__)
-        raise unprocessable(f"Could not build a thesis for {tk!r}.") from exc
+        check_credits(user.id, email=user.email, estimated_cost_usd=ESTIMATED_COST_USD["analysis"])
+    except QuotaExceeded as exc:
+        raise too_many_requests(str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - fail-open on a metering blip
+        _log.warning("research.thesis.credit_check_failed reason=%s", type(exc).__name__)
 
-    from ...services.llm_client import served_by
-
-    if served_by(llm) is not None:  # paid for, even if the output was discarded
-        _record_thesis_cost(user.id, out, started, llm, input_hash_value=cache_key)
-    if llm is not None and out.ai_generated:
+    out = rthesis.order_thesis(thesis, llm)
+    if served_by(llm) is not None:  # paid for, even when the answer was refused
+        record_ai_call(
+            user.id,
+            "analysis",
+            llm=llm,
+            tokens_in=estimate_tokens(json.dumps(found)) + _ORDER_PROMPT_TOKENS,
+            tokens_out=_ORDER_MAX_TOKENS,
+            latency_ms=(time.perf_counter() - started) * 1000,
+            input_hash=cache_key,
+        )
+    if out.ai_generated:
         verdict_cache.put(cache_key, out.model_dump())
-    return ok({"thesis": out.model_dump()}, request=request, started_at=started)
-
-
-def _record_thesis_cost(
-    user_id: str, thesis, started: float, llm: object, *, input_hash_value: str
-) -> None:
-    from libs.billing.costs import estimate_tokens
-
-    from ...services.ai_telemetry import record_ai_call
-
-    body = json.dumps(thesis.model_dump(), default=str)
-    record_ai_call(
-        user_id,
-        "analysis",
-        llm=llm,
-        tokens_in=1500,  # evidence + system prompt (rough)
-        tokens_out=estimate_tokens(body),
-        latency_ms=(time.perf_counter() - started) * 1000,
-        input_hash=input_hash_value,
-    )
+    return reply(out.model_dump())
 
 
 @router.get(
@@ -504,7 +498,7 @@ def ticker_news(
 
 @router.post(
     "/verdict",
-    summary="LLM verdict over a FactPack (credit-gated)",
+    summary="How a company screens on its FactPack, by fixed rules (no credit)",
     response_model=Envelope[dict],
 )
 def verdict(
@@ -514,82 +508,21 @@ def verdict(
 ):
     started = time.perf_counter()
 
-    if not body.ticker and not body.fact_pack:
-        raise unprocessable("Provide either `ticker` or a `fact_pack`.")
-
-    # Prefer the FactPack the client already fetched (no second network hit).
     if body.fact_pack is not None:
         fp: FactPack = body.fact_pack
-    else:
+    elif body.ticker:
         try:
-            fp = rf.build_fact_pack(str(body.ticker))
+            fp = rf.build_fact_pack_cached(body.ticker)
         except ValueError as exc:
             raise unprocessable(str(exc)) from exc
         except Exception as exc:  # noqa: BLE001
             _log.warning("research.verdict.factpack_failed err=%s", type(exc).__name__)
             raise unprocessable(f"Could not build a FactPack for {body.ticker!r}.") from exc
-
-    # ── Response cache (input-hash, 45 min). A repeat verdict over the same
-    # FactPack costs nothing — return it before the credit gate so a cache
-    # hit never burns credits. The FactPack carries no user data, so the
-    # cache is safely shared across users researching the same ticker.
-    from ...services.ai_cache import verdict_cache
-    from ...services.ai_telemetry import input_hash
-
-    fp_json = json.dumps(fp.model_dump(), default=str, sort_keys=True)
-    cache_key = input_hash(fp_json)
-    cached = verdict_cache.get(cache_key)
-    if cached is not None:
-        return ok(
-            {"verdict": cached, "fact_pack": fp.model_dump()},
-            request=request,
-            started_at=started,
-        )
-
-    # ── Credit gate (LLM). Out of credits → 429; metering blip → fail-open. ──
-    from libs.billing.usage import ESTIMATED_COST_USD, QuotaExceeded, check_credits
-
-    try:
-        check_credits(user.id, email=user.email, estimated_cost_usd=ESTIMATED_COST_USD["analysis"])
-    except QuotaExceeded as exc:
-        raise too_many_requests(str(exc)) from exc
-    except Exception as exc:  # noqa: BLE001
-        _log.warning("research.verdict.credit_check_failed reason=%s", type(exc).__name__)
-
-    from ...services.llm_client import get_llm_callable
-
-    llm = get_llm_callable(with_tools=False)
-    result = rf.build_verdict(fp, llm_callable=llm)
-
-    from ...services.llm_client import served_by
-
-    # Record cost + telemetry whenever a model ran, kept or discarded.
-    if served_by(llm) is not None:
-        _record_verdict_cost(user.id, fp, result, started, llm)
-    if llm is not None and not result.data_only:
-        verdict_cache.put(cache_key, result.model_dump())
+    else:
+        raise unprocessable("Provide either `ticker` or a `fact_pack`.")
 
     return ok(
-        {"verdict": result.model_dump(), "fact_pack": fp.model_dump()},
+        {"verdict": rf.build_verdict(fp).model_dump(), "fact_pack": fp.model_dump()},
         request=request,
         started_at=started,
-    )
-
-
-def _record_verdict_cost(user_id: str, fp: FactPack, verdict, started: float, llm: object) -> None:
-    from libs.billing.costs import estimate_tokens
-
-    from ...services.ai_telemetry import input_hash, record_ai_call
-
-    fp_json = json.dumps(fp.model_dump(), default=str, sort_keys=True)
-    tokens_in = estimate_tokens(fp_json) + 700  # + system prompt
-    tokens_out = estimate_tokens(json.dumps(verdict.model_dump(), default=str))
-    record_ai_call(
-        user_id,
-        "analysis",
-        llm=llm,
-        tokens_in=tokens_in,
-        tokens_out=tokens_out,
-        latency_ms=(time.perf_counter() - started) * 1000,
-        input_hash=input_hash(fp_json),
     )

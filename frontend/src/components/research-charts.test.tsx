@@ -1,13 +1,19 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-// recharts needs a sized parent jsdom lacks — stub the chart primitives.
+// recharts needs a sized parent jsdom lacks, so the primitives are stubs. The
+// chart stub writes out the rows it was given.
 vi.mock("recharts", () => {
   const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
+  const Chart = ({ data, children }: { data: unknown; children?: React.ReactNode }) => (
+    <div data-testid="chart" data-rows={JSON.stringify(data)}>
+      {children}
+    </div>
+  );
   const Noop = () => null;
   return {
     ResponsiveContainer: Pass,
-    ComposedChart: Pass,
+    ComposedChart: Chart,
     Bar: Noop,
     Line: Noop,
     XAxis: Noop,
@@ -43,6 +49,19 @@ describe("ResearchCharts", () => {
       />,
     );
     expect(screen.getByText("Revenue & margin trend")).toBeInTheDocument();
+  });
+
+  it("draws the reported revenue, not whole billions", () => {
+    render(
+      <ResearchCharts
+        financials={fin([
+          { period: "2026-Q2", revenue: 3.2e9 },
+          { period: "2026-Q1", revenue: 3.11e9 },
+        ])}
+      />,
+    );
+    const rows = JSON.parse(screen.getByTestId("chart").dataset.rows!);
+    expect(rows.map((r: { revenue: number }) => r.revenue)).toEqual([3.11e9, 3.2e9]);
   });
 
   it("renders nothing with fewer than two quarters", () => {

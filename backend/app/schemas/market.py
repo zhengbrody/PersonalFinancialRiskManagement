@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 from pydantic import BaseModel, Field
 
 
@@ -43,12 +45,16 @@ class PricesResponse(BaseModel):
 
 
 class SentimentRow(BaseModel):
-    """One holding's AI sentiment over its recent headlines."""
+    """How positive one holding's recent headlines are. ``score`` is null when
+    nothing could be scored, and ``narrative`` then says why."""
 
     ticker: str
-    score: int = Field(..., ge=0, le=100, description="0 bearish · 50 neutral · 100 bullish")
+    score: Optional[int] = Field(
+        None, ge=0, le=100, description="0 bearish · 50 neutral · 100 bullish"
+    )
     label: str
     narrative: str = ""
+    headlines: list[str] = Field(default_factory=list)
     headline_count: int = 0
 
 
