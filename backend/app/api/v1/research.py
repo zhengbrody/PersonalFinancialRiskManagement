@@ -447,7 +447,7 @@ def research_thesis(
     cached = verdict_cache.get(cache_key)
     if cached is not None:
         return reply(cached)
-    llm = get_llm_callable(with_tools=False)
+    llm = get_llm_callable()
     if llm is None:
         return reply(thesis.model_dump())
 

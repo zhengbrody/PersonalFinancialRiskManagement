@@ -98,7 +98,7 @@ def option_explain_endpoint(
     if cached is not None:
         return ok(cached, request=request, started_at=started)
 
-    llm = get_llm_callable(with_tools=False) if within_spend_limit(user.id, user.email) else None
+    llm = get_llm_callable() if within_spend_limit(user.id, user.email) else None
     out = options_explain.explain(body, llm_callable=llm)
     if served_by(llm) is not None:
         record_explanation(user.id, "options_explain", llm=llm, request=body, response=out)

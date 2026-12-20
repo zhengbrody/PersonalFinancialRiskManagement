@@ -11,7 +11,7 @@ this one function.
 from __future__ import annotations
 
 import logging
-from typing import Callable, Literal, Optional
+from typing import Callable, Optional
 
 from ..core.config import get_settings
 
@@ -152,12 +152,9 @@ def _make_deepseek_plain_callable(client) -> Callable[[str, str, int, float], st
     return _metered("deepseek", _call, used)
 
 
-def get_llm_callable(
-    *, with_tools: Literal[False] = False
-) -> Optional[Callable[[str, str, int, float], str]]:
+def get_llm_callable() -> Optional[Callable[[str, str, int, float], str]]:
     """Return the configured provider's callable, or ``None`` to signal "use the
-    server-written text" (no API key, or the SDK import failed). There is no
-    tool-using variant, so ``with_tools`` can only be ``False``."""
+    server-written text" (no API key, or the SDK import failed)."""
     if get_settings().llm_provider == "deepseek":
         client = _get_deepseek_client()
         return None if client is None else _make_deepseek_plain_callable(client)

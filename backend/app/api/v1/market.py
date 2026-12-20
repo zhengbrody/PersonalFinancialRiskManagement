@@ -143,7 +143,7 @@ def portfolio_sentiment(request: Request, user: AuthedUser = Depends(require_use
     from ...services.ai_telemetry import record_ai_call
     from ...services.llm_client import get_llm_callable, served_by
 
-    llm = get_llm_callable(with_tools=False)
+    llm = get_llm_callable()
     rows = market_sentiment.score_portfolio_sentiment(tickers, llm_callable=llm)
     if served_by(llm):
         calls = len(llm.models_used)

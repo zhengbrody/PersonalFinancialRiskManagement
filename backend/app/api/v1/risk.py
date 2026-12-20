@@ -2599,7 +2599,7 @@ def explain_endpoint(
     if cached is not None:
         return ok(cached, request=request, started_at=started)
 
-    llm = get_llm_callable(with_tools=False) if within_spend_limit(user.id, user.email) else None
+    llm = get_llm_callable() if within_spend_limit(user.id, user.email) else None
     out = risk_explain.explain(body, llm_callable=llm)
 
     # A call the provider answered was paid for, whether or not its answer was
