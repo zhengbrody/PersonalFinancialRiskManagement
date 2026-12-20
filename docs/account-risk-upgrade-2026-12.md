@@ -173,8 +173,6 @@ lists them as ordinary records.
   **not confirmed**. Nothing here widens that use. File import and the demo work without them.
 * The dividend rule for newer yfinance versions is covered by tests with stored
   samples, not by a live download.
-* The backtest tool still reads 0% for days before a holding was listed (older code,
-  not changed here).
 * Not tested: Safari, a real phone, a screen reader used by a person, real market
   data, production load.
 
