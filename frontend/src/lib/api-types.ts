@@ -10642,6 +10642,8 @@ export interface components {
         SmartMoneyOut: {
             /** As Of */
             as_of?: string | null;
+            /** Filings Read */
+            filings_read?: boolean | null;
             /** Signals */
             signals?: components["schemas"]["SmartMoneySignal"][];
             /**
@@ -10652,19 +10654,15 @@ export interface components {
         };
         /** SmartMoneySignal */
         SmartMoneySignal: {
-            /**
-             * Crowding Score
-             * @default 0
-             */
-            crowding_score?: number;
-            /**
-             * Num Institutions
-             * @default 0
-             */
-            num_institutions?: number;
+            /** Crowding Score */
+            crowding_score?: number | null;
+            /** Funds Checked */
+            funds_checked?: number | null;
+            /** Num Institutions */
+            num_institutions?: number | null;
             /**
              * Signal
-             * @default LOW
+             * @default UNKNOWN
              */
             signal?: string;
             /** Ticker */

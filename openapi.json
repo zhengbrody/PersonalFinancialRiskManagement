@@ -24021,6 +24021,17 @@
             ],
             "title": "As Of"
           },
+          "filings_read": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filings Read"
+          },
           "signals": {
             "items": {
               "$ref": "#/components/schemas/SmartMoneySignal"
@@ -24040,17 +24051,40 @@
       "SmartMoneySignal": {
         "properties": {
           "crowding_score": {
-            "default": 0.0,
-            "title": "Crowding Score",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crowding Score"
+          },
+          "funds_checked": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funds Checked"
           },
           "num_institutions": {
-            "default": 0,
-            "title": "Num Institutions",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Num Institutions"
           },
           "signal": {
-            "default": "LOW",
+            "default": "UNKNOWN",
             "title": "Signal",
             "type": "string"
           },
