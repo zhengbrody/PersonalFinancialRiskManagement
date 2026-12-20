@@ -23,7 +23,7 @@ def _clean_cache():
 
 def _fake_settings(monkeypatch, **over):
     """Settings is a frozen dataclass, so unit tests swap the module's
-    ``get_settings`` (the convention in test_copilot_tools.py)."""
+    ``get_settings`` (the convention in test_llm_client.py)."""
     base = dict(
         llm_provider="deepseek",
         deepseek_model="deepseek-chat",

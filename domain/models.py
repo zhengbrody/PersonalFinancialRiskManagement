@@ -13,15 +13,10 @@ Design (per ADR 01 + the "Strict Type Safety & Schemas" requirement):
   ``PortfolioScore``) re-exported from ``libs.mindmarket_core``. These
   are already tested + immutable; rewriting them as Pydantic models
   buys nothing for the math layer (no validation needed once the
-  boundary is clean) and would force a lot of churn through
-  ``portfolio_agents`` which reads them via ``asdict``.
-
-* **Agent output** also uses a Pydantic model (``AgentResponse``)
-  because that's what the Streamlit/JSON layer renders and we want
-  schema-tight responses going to the UI.
+  boundary is clean).
 
 The split keeps the math hot path zero-overhead while still giving us
-validation everywhere user data enters or analyst output exits.
+validation everywhere user data enters.
 """
 
 from __future__ import annotations
@@ -204,49 +199,3 @@ class PortfolioInput(BaseModel):
 
     def to_positions(self) -> list[AssetPosition]:
         return [p.to_position() for p in self.positions]
-
-
-class AgentResponse(BaseModel):
-    """Schema-tight agent output for the UI / JSON consumers.
-
-    Mirrors ``AgentResult`` from ``libs.ai_agents.portfolio_agents`` but
-    with Pydantic so downstream serializers (Streamlit JSON, REST, log
-    pipelines) get a stable shape with validation.
-    """
-
-    model_config = ConfigDict(frozen=False)
-
-    agent_name: str
-    response_markdown: str = Field(..., min_length=1)
-    # Non-transactional risk-management levers — never buy/sell instructions.
-    risk_levers: list[dict[str, Any]] = Field(default_factory=list)
-    tool_trace: list[str] = Field(default_factory=list)
-    grounded_in: dict[str, Any] = Field(
-        default_factory=dict,
-        description=(
-            "Exact numeric facts the agent was given. Surfaces the "
-            "math layer's outputs so users + auditors can verify the "
-            "agent didn't hallucinate."
-        ),
-    )
-    ai_generated: bool = Field(
-        default=False,
-        description=(
-            "True when the markdown was synthesized by the LLM; False for "
-            "the deterministic fallback template. Lets the UI label AI "
-            "output honestly."
-        ),
-    )
-
-    @classmethod
-    def from_agent_result(cls, result: Any) -> AgentResponse:
-        """Adapt a legacy ``AgentResult`` (frozen dataclass) to the
-        Pydantic shape without churning every caller."""
-        return cls(
-            agent_name=getattr(result, "agent_name", "agent"),
-            response_markdown=getattr(result, "response_markdown", ""),
-            risk_levers=list(getattr(result, "risk_levers", []) or []),
-            tool_trace=list(getattr(result, "tool_trace", []) or []),
-            grounded_in=getattr(result, "grounded_in", {}) or {},
-            ai_generated=bool(getattr(result, "llm_used", False)),
-        )

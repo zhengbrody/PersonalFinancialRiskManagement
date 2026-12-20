@@ -1326,16 +1326,10 @@ export function useOptionExplain(exposure: OptionExposure | undefined) {
   });
 }
 
-// Copilot chat now streams over SSE (see CopilotConversation, which reads
-// /api/v1/copilot/chat/stream directly); the old non-streaming useCopilotChat
-// hook + copilotResponseSchema were removed when the streaming path landed.
-
 // ── Copilot 2.0 — structured single-shot answer ─────────────────────
 // A one-shot /ask endpoint that returns a pre-formatted markdown answer
 // PLUS structured evidence (each numeric fact tagged with its source) and
-// the classified intent. Distinct from the streaming chat: this is a
-// mutation (explicit "Ask" click, credit-gated) whose result renders as a
-// structured card, not a running conversation.
+// the classified intent. It is a mutation: an explicit "Ask" click, credit-gated.
 
 const copilotEvidenceSchema = z.looseObject({
   label: z.string(),

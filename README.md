@@ -48,7 +48,7 @@ MindMarket sits between those worlds:
 | Diagnose risk | VaR, CVaR, drawdown, factor beta, component VaR, stress losses, and liquidity outliers. |
 | Model scenarios | Shock the portfolio and see which holdings drive the loss. |
 | Research names | Combine fundamentals, valuation, peers, market data, and AI verdicts. |
-| Ask Copilot | Streamed assistant answers using the same API services and source data as the UI. |
+| Ask Copilot | Answers built from the same API services and source data as the UI. A model only picks which of our sentences to show. |
 
 ---
 
@@ -84,7 +84,7 @@ A short tour of the live product:
 | --- | --- | --- |
 | Health Score | 0-1000 gauge, each dimension vs your risk target, concentration, and a deterministic "how to improve" list. | [/analyze](https://mindmarket.app/analyze) |
 | Risk Report | VaR/CVaR, factor betas, a scenario explorer, stress losses, liquidity outliers, and options Greeks. | [/analyze?view=drivers](https://mindmarket.app/analyze?view=drivers) |
-| AI Copilot | Streamed answers with source-badged evidence, grounded in the same metrics the UI shows. | [/copilot](https://mindmarket.app/copilot) |
+| AI Copilot | Six-section answers with source-badged evidence, grounded in the same metrics the UI shows. | [/copilot](https://mindmarket.app/copilot) |
 | Risk Today | A trained ML model's read of the current market risk-state (calm→stressed) with live VIX, Fear & Greed, and the yield curve — context, not advice. | [/risk-today](https://mindmarket.app/risk-today) |
 | Learn & Resources | 10 plain-English risk guides + a hub linking every guide and tool. | [/learn](https://mindmarket.app/learn) |
 
