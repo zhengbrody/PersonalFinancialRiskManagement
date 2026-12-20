@@ -81,7 +81,7 @@ class MetricsMiddleware:
     Records ``method · matched-route · status · latency`` into the in-process
     ``services.metrics`` registry for the owner live-activity dashboard. Written
     as raw ASGI (not Starlette's ``BaseHTTPMiddleware``) on purpose: that base
-    class buffers the response body, which would break the Copilot SSE stream.
+    class buffers the response body.
     This wrapper only intercepts ``http.response.start`` to read the status and
     times the call — the body bytes stream straight through untouched."""
 
@@ -146,7 +146,7 @@ def _maybe_init_sentry(settings) -> None:
             traces_sample_rate=0.0,  # error tracking only for now
             send_default_pii=False,  # don't ship user PII to Sentry
             # Privacy Policy: error reports carry stack traces + request
-            # metadata, NEVER request bodies (a failing POST /copilot/chat
+            # metadata, NEVER request bodies (a failing POST /copilot/ask
             # would otherwise attach the user's prompt text).
             max_request_body_size="never",
             # A documented degradation state (e.g. a feature whose migration

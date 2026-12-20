@@ -48,9 +48,8 @@ PLAN_PRICING: dict[str, dict[str, Any]] = {
 
 # ── Credit model (HeyGen-style) ──────────────────────────────────
 # AI usage is metered by ACTUAL token cost, not request count: every LLM
-# action debits credits proportional to what it really cost, so a heavy
-# tool-use chat simply costs more credits than a light one and per-user
-# COGS is bounded by the plan budget — full answer depth is preserved.
+# action debits credits proportional to what it really cost, so per-user
+# COGS is bounded by the plan budget.
 #
 #   1 credit = $0.01 of real LLM cost.
 #
