@@ -7,7 +7,7 @@
  * All values are backend-computed; the state chip is the backend's
  * deterministic calm/normal/elevated classification.
  *
- * NOTE the headline "Annual vol" KPI is EWMA-based (reacts faster to recent
+ * NOTE the headline "Recent volatility" KPI is EWMA-based (reacts faster to recent
  * shocks); this chart is the equal-weight 21-day window — both are standard
  * estimators and the caption says which is which.
  */
@@ -139,7 +139,7 @@ export function RollingVol({ data }: { data: RollingVolatility }) {
         <p className="text-[11px] text-muted-foreground">
           21-day rolling annualized volatility, leverage-adjusted
           {hasBench ? `; ${data.benchmark_ticker} shown unadjusted` : ""}. The headline
-          &quot;Annual vol&quot; KPI uses a faster-reacting EWMA estimator — both are standard.
+          &quot;Recent volatility&quot; figure gives the last few weeks more weight.
         </p>
       </CardContent>
     </Card>

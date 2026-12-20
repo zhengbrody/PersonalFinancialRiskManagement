@@ -87,6 +87,7 @@ export function ScoreDrivers({ score }: { score: ScoreResponse }) {
             data={bars}
             valueFormatter={(v) => v.toFixed(1)}
             ariaLabel="Health dimensions out of 10"
+            max={10}
           />
         </CardContent>
       </Card>

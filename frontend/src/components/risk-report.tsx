@@ -72,6 +72,7 @@ export function ReportSections({ report, overallScore }: { report: RiskReport; o
   const rolling = report.rolling_volatility;
   const beta = portfolioBeta(report);
   const days = report.liquidity.flatMap((row) => row.days_to_liquidate ?? []);
+  const longest = days.length > 0 ? Math.max(...days) : null;
 
   return (
     <div className="space-y-6">
@@ -104,7 +105,7 @@ export function ReportSections({ report, overallScore }: { report: RiskReport; o
       <div className="border-b border-border">
         <DetailSection
           title="All risk figures"
-          fact={`volatility ${fmtPct(report.annual_volatility)}, Sharpe ${fmtNum(report.sharpe_ratio, 2)}`}
+          fact={`recent volatility ${fmtPct(report.annual_volatility)}`}
         >
           <ReportDeskStrip report={report} />
           <KpiGrid report={report} />
@@ -164,7 +165,7 @@ export function ReportSections({ report, overallScore }: { report: RiskReport; o
         {report.liquidity.length > 0 && (
           <DetailSection
             title="How long it would take to sell"
-            fact={days.length > 0 ? `${fmtNum(Math.max(...days), 1)} days at most` : "not known"}
+            fact={longest == null ? "not known" : longest < 1 ? "less than a day" : `up to ${fmtNum(longest, 1)} days`}
           >
             <LiquidityTable report={report} />
           </DetailSection>
@@ -195,7 +196,7 @@ function KpiGrid({ report }: { report: RiskReport }) {
     <section className="space-y-2">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi label="Today's mix, average past return (yearly)" value={fmtPct(report.annual_return)} />
-        <Kpi label="Annual vol" value={fmtPct(report.annual_volatility)} />
+        <Kpi label="Recent volatility (yearly)" value={fmtPct(report.annual_volatility)} />
         <Kpi label="Sharpe" value={fmtNum(report.sharpe_ratio, 2)} />
         <Kpi label="Max DD" value={fmtPct(report.max_drawdown)} />
         {/* Monte-Carlo horizon is 21 trading days (RiskEngine mc_horizon) —
@@ -206,6 +207,10 @@ function KpiGrid({ report }: { report: RiskReport }) {
         <Kpi label="CVaR 95 (21d)" value={fmtPct(report.cvar_95)} tone="bad" />
         <Kpi label="Risk-free" value={fmtPct(report.risk_free_rate)} />
       </div>
+      <p className="text-xs text-muted-foreground">
+        Volatility, Sharpe and VaR here give the last few weeks the most weight. The Health Score
+        weighs the past year evenly, so its figures differ.
+      </p>
       <DataProvenance
         source="Monte-Carlo VaR + factor regression on yfinance history"
         priceProvenance={report.price_provenance}
