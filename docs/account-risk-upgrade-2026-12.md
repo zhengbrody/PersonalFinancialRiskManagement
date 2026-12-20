@@ -1,8 +1,9 @@
 # Account risk upgrade, December 2026
 
-Status: **finished and checked on a local machine. Not pushed, not deployed, no
-production setting or database touched.** Branch `codex/portfolio-review-1215`,
-based on `62de581`.
+Status: the checks below were run on a local machine before release, on branch
+`codex/portfolio-review-1215`, based on `62de581`. The pull request records the
+release and what was checked on the live site. No database migration and no
+production setting is part of this change.
 
 ## 1. What changed for the user
 
