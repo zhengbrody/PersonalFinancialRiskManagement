@@ -121,8 +121,8 @@ def download(tickers, start=None, end=None, period=None, interval="1d", **_kwarg
 
 # name, sector, industry, shares, yearly revenue, yearly growth, net margin, beta
 COMPANIES = {
-    "AAA": ("Arbor Analytics", "Technology", "Software", 1.0e9, 14e9, 0.12, 0.24, 1.5),
-    "BBB": ("Bayline Foods", "Consumer Defensive", "Packaged Foods", 8e8, 22e9, 0.03, 0.11, 0.9),
+    "AAA": ("Arbor Analytics", "Technology", "Software", 1.0e9, 26e9, 0.12, 0.24, 1.5),
+    "BBB": ("Bayline Foods", "Consumer Defensive", "Packaged Foods", 8e8, 34e9, 0.03, 0.11, 0.9),
     "CCC": ("Cedar Grid", "Utilities", "Regulated Electric", 6e8, 9e9, 0.02, 0.14, 0.6),
 }
 

@@ -65,7 +65,8 @@ export default function AboutPage() {
             useful tests can be saved as plans and reviewed through alerts. Every figure — VaR,
             CVaR, drawdown, betas, scenario losses, and the Health Score — is calculated by our own
             code, and missing or old data is marked as such. A language model may only choose which
-            of our prepared explanations to show. You can read the exact rules on the{" "}
+            of our prepared explanations to show, or rate how positive recent headlines are. You can
+            read the exact rules on the{" "}
             <Link href="/methodology/health-score" style={{ color: C.teal, textDecoration: "none" }}>
               Health Score methodology
             </Link>{" "}
