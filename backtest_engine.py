@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from libs.mindmarket_core.market_calendar import daily_returns, missed_sessions, sessions_after
 from logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -54,8 +55,8 @@ def _download_prices(
     Returns
     -------
     pd.DataFrame
-        Columns = tickers, Index = DatetimeIndex (trading days).
-        Tickers that fail to download are silently omitted.
+        Columns = tickers, Index = DatetimeIndex (trading days). A day without
+        a price stays empty. Tickers that fail to download are omitted.
     """
     t0 = time.time()
     needed: List[str] = []
@@ -170,9 +171,94 @@ def _download_prices(
             "Check network connection and ticker symbols."
         )
 
-    prices = pd.DataFrame(frames)
-    prices = prices.ffill().dropna(how="all")
-    return prices
+    return pd.DataFrame(frames).sort_index()
+
+
+# ══════════════════════════════════════════════════════════════
+#  The days a replay can use
+# ══════════════════════════════════════════════════════════════
+# About three months. Yearly figures built on less say more about luck.
+MIN_RETURNS = 60
+# A price series that ends a day or two early is a late feed, not a delisting.
+_LATE_FEED_SESSIONS = 5
+
+
+@dataclass(frozen=True)
+class SharedWindow:
+    """The days on which every holding has a price, and what limited them."""
+
+    start: Optional[pd.Timestamp]
+    end: Optional[pd.Timestamp]
+    returns: int  # one-session returns between start and end
+    days_left_out: int  # sessions between them on which a price was missing
+    start_limited_by: List[str]  # their prices begin last, and that moved the start
+    prices_begin: Optional[pd.Timestamp]  # when they do
+    end_limited_by: List[str]  # their prices stop first
+    prices_stop: Optional[pd.Timestamp]
+    ranking_days: int = 0  # earlier days a strategy needs before it can start
+
+
+class NotEnoughHistory(ValueError):
+    """Too few shared days to say anything."""
+
+    def __init__(self, window: SharedWindow) -> None:
+        super().__init__(f"{window.returns} shared one-day returns, {MIN_RETURNS} needed")
+        self.window = window
+
+
+class NotEnoughHoldings(ValueError):
+    """Momentum cannot choose among fewer holdings than it has to hold."""
+
+    def __init__(self, available: int, top_n: int) -> None:
+        super().__init__(f"{available} tickers available, top_n={top_n} requested")
+        self.available = available
+        self.top_n = top_n
+
+
+def _sessions_from(start: pd.Timestamp, end: pd.Timestamp) -> int:
+    """Sessions from *start* up to, but not including, *end*."""
+    return int(missed_sessions(pd.DatetimeIndex([start - pd.Timedelta(days=1), end]))[0])
+
+
+def shared_history(
+    prices: pd.DataFrame, start: pd.Timestamp, ranking_days: int = 0
+) -> Tuple[pd.DataFrame, int, SharedWindow]:
+    """
+    Keep only the days on which every column of *prices* has a price.
+
+    A holding that was not listed yet, or had no price that day, has no value:
+    it is not worth its last price and it did not return 0%. Put the benchmark
+    in *prices* too, so it covers the same days.
+
+    Returns the rows, the position of the first one the replay may use (on or
+    after *start*, with *ranking_days* rows before it), and the window.
+    Raises NotEnoughHistory when too little is left.
+    """
+    prices = prices.where(prices > 0)
+    shared = prices.dropna(how="any")
+    first = max(int(shared.index.searchsorted(start)), ranking_days)
+    used = shared.index[first:]
+    missed = missed_sessions(used) if len(used) > 1 else np.array([], dtype=int)
+
+    begins = prices.apply(pd.Series.first_valid_index)
+    stops = prices.apply(pd.Series.last_valid_index)
+    moved = not len(used) or _sessions_from(max(start, begins.min()), used[0]) > 0
+    late = moved and _sessions_from(begins.min(), begins.max()) > 0
+    early = _sessions_from(stops.min(), stops.max()) > _LATE_FEED_SESSIONS
+    window = SharedWindow(
+        start=used[0] if len(used) else None,
+        end=used[-1] if len(used) else None,
+        returns=int((missed == 0).sum()),
+        days_left_out=int(missed.sum()),
+        start_limited_by=sorted(begins.index[begins == begins.max()]) if late else [],
+        prices_begin=begins.max() if late else None,
+        end_limited_by=sorted(stops.index[stops == stops.min()]) if early else [],
+        prices_stop=stops.min() if early else None,
+        ranking_days=ranking_days,
+    )
+    if window.returns < MIN_RETURNS:
+        raise NotEnoughHistory(window)
+    return shared, first, window
 
 
 # ══════════════════════════════════════════════════════════════
@@ -329,6 +415,10 @@ class BacktestResult:
     strategy_name: str = ""
     weights: Optional[Dict[str, float]] = field(default=None, repr=False)
 
+    # What the replay covers
+    tickers: List[str] = field(default_factory=list)
+    window: Optional[SharedWindow] = None
+
 
 # ══════════════════════════════════════════════════════════════
 #  Rebalance-date generation
@@ -382,7 +472,8 @@ def _simulate_portfolio(
     Parameters
     ----------
     prices : pd.DataFrame
-        Adjusted close prices (date x ticker).
+        Adjusted close prices (date x ticker), with no empty cell. Two rows
+        can be several sessions apart.
     weight_schedule : dict
         {rebalance_date: {ticker: weight, ...}, ...}
         Dates must be a subset of prices.index.
@@ -398,9 +489,8 @@ def _simulate_portfolio(
     dates = prices.index.sort_values()
     tickers = prices.columns.tolist()
 
-    # Daily return matrix (date x ticker), first row 0. A held position is worth
-    # its last price while it does not trade.
-    daily_returns = prices.ffill().pct_change(fill_method=None).fillna(0.0).values
+    # Change since the row before, for the value held over it. The first is unused.
+    changes_by_day = prices.pct_change(fill_method=None).values
     ticker_idx = {tk: i for i, tk in enumerate(tickers)}
 
     n_days = len(dates)
@@ -417,7 +507,20 @@ def _simulate_portfolio(
     for i in range(n_days):
         dt = dates[i]
 
-        # Apply rebalance if this date is a rebalance date
+        if i == 0:
+            equity[i] = initial_capital
+        else:
+            # Portfolio return since the row before = sum(weight_j * return_j)
+            day_ret = changes_by_day[i]
+            port_ret = current_weights @ day_ret
+            equity[i] = equity[i - 1] * (1.0 + port_ret)
+
+            # Drift weights according to price moves (before next rebalance)
+            # w_new_j = w_old_j * (1 + r_j) / (1 + r_port)
+            if 1.0 + port_ret != 0:
+                current_weights = current_weights * (1.0 + day_ret) / (1.0 + port_ret)
+
+        # Rebalance at this day's close: the new weights earn from the next row on
         if dt in weight_schedule:
             new_w = weight_schedule[dt]
             new_vec = np.zeros(len(tickers), dtype=np.float64)
@@ -431,19 +534,6 @@ def _simulate_portfolio(
                 num_trades += int((changes > 1e-8).sum())
                 current_weights = new_vec.copy()
 
-        if i == 0:
-            equity[i] = initial_capital
-        else:
-            # Portfolio return for this day = sum(weight_j * return_j)
-            day_ret = daily_returns[i]
-            port_ret = current_weights @ day_ret
-            equity[i] = equity[i - 1] * (1.0 + port_ret)
-
-            # Drift weights according to price moves (before next rebalance)
-            # w_new_j = w_old_j * (1 + r_j) / (1 + r_port)
-            if 1.0 + port_ret != 0:
-                current_weights = current_weights * (1.0 + day_ret) / (1.0 + port_ret)
-
     equity_series = pd.Series(equity, index=dates, name="portfolio_value")
     return equity_series, num_trades
 
@@ -453,24 +543,23 @@ def _build_result(
     num_trades: int,
     benchmark_equity: Optional[pd.Series],
     strategy_name: str,
+    tickers: List[str],
+    window: SharedWindow,
     weights: Optional[Dict[str, float]] = None,
 ) -> BacktestResult:
     """Populate a BacktestResult from an equity curve."""
-    daily_returns = equity_curve.pct_change(fill_method=None).dropna()
+    returns = daily_returns(equity_curve).dropna()
 
-    n_years = len(equity_curve) / TRADING_DAYS_PER_YEAR
+    first_day, last_day = equity_curve.index[0].date(), equity_curve.index[-1].date()
+    n_years = sessions_after(first_day, last_day) / TRADING_DAYS_PER_YEAR
     total_ret = (equity_curve.iloc[-1] / equity_curve.iloc[0]) - 1.0
     annual_ret = (1.0 + total_ret) ** (1.0 / max(n_years, 1e-6)) - 1.0 if n_years > 0 else 0.0
-    annual_vol = (
-        float(daily_returns.std() * np.sqrt(TRADING_DAYS_PER_YEAR))
-        if len(daily_returns) > 1
-        else 0.0
-    )
+    annual_vol = float(returns.std() * np.sqrt(TRADING_DAYS_PER_YEAR)) if len(returns) > 1 else 0.0
     mdd = _max_drawdown(equity_curve)
     dd_series = _drawdown_series(equity_curve)
 
     # Monthly returns
-    monthly_eq = equity_curve.resample("ME").last().dropna()
+    monthly_eq = equity_curve.resample("ME").last()
     monthly_rets = monthly_eq.pct_change(fill_method=None).dropna()
     monthly_rets.name = "monthly_return"
 
@@ -478,23 +567,22 @@ def _build_result(
     bench_total = None
     alpha = 0.0
     beta = 0.0
-    if benchmark_equity is not None and len(benchmark_equity) > 10:
+    if benchmark_equity is not None:
         bench_total = float(benchmark_equity.iloc[-1] / benchmark_equity.iloc[0] - 1.0)
-        bench_returns = benchmark_equity.pct_change(fill_method=None).dropna()
-        alpha, beta = _alpha_beta(daily_returns, bench_returns)
+        alpha, beta = _alpha_beta(returns, daily_returns(benchmark_equity).dropna())
 
     return BacktestResult(
         total_return=float(total_ret),
         annual_return=float(annual_ret),
         annual_volatility=annual_vol,
-        sharpe_ratio=_sharpe_ratio(daily_returns),
+        sharpe_ratio=_sharpe_ratio(returns),
         max_drawdown=mdd,
         calmar_ratio=_calmar_ratio(annual_ret, mdd),
-        sortino_ratio=_sortino_ratio(daily_returns),
-        win_rate=_win_rate(daily_returns),
+        sortino_ratio=_sortino_ratio(returns),
+        win_rate=_win_rate(returns),
         num_trades=num_trades,
-        start_date=str(equity_curve.index[0].date()),
-        end_date=str(equity_curve.index[-1].date()),
+        start_date=str(first_day),
+        end_date=str(last_day),
         equity_curve=equity_curve,
         drawdown_series=dd_series,
         monthly_returns=monthly_rets,
@@ -503,6 +591,8 @@ def _build_result(
         beta=beta,
         strategy_name=strategy_name,
         weights=weights,
+        tickers=tickers,
+        window=window,
     )
 
 
@@ -553,20 +643,18 @@ def run_backtest(
 
     prices = _download_prices(all_tickers, start_date, end_date)
 
-    # Separate benchmark prices
-    bench_equity = None
-    if benchmark and benchmark in prices.columns:
-        bench_prices = prices[benchmark]
-        bench_equity = bench_prices / bench_prices.iloc[0] * initial_capital
-        bench_equity.name = "benchmark"
-
     # Keep only portfolio tickers that were successfully downloaded
     port_tickers = [t for t in weights if t in prices.columns]
     if not port_tickers:
         raise ValueError(
             f"None of the portfolio tickers could be downloaded: {list(weights.keys())}"
         )
+    compare = benchmark if benchmark in prices.columns else None
+    columns = dict.fromkeys([*port_tickers, *([compare] if compare else [])])
+    prices, first, window = shared_history(prices[list(columns)], pd.Timestamp(start_date))
+    prices = prices.iloc[first:]
     port_prices = prices[port_tickers]
+    bench_equity = prices[compare] / prices[compare].iloc[0] * initial_capital if compare else None
 
     # Re-normalize weights to downloaded tickers
     raw_sum = sum(weights[t] for t in port_tickers)
@@ -582,7 +670,15 @@ def run_backtest(
 
     equity_curve, num_trades = _simulate_portfolio(port_prices, schedule, initial_capital)
 
-    result = _build_result(equity_curve, num_trades, bench_equity, "static_weight", norm_weights)
+    result = _build_result(
+        equity_curve,
+        num_trades,
+        bench_equity,
+        "static_weight",
+        port_tickers,
+        window,
+        norm_weights,
+    )
 
     elapsed = (time.time() - t0) * 1000
     logger.info(
@@ -618,7 +714,8 @@ def run_momentum_backtest(
     universe : list[str]
         Ticker universe to select from.
     lookback : int
-        Number of trading days to measure trailing return.
+        Number of trading days to measure trailing return. The replay starts
+        once every ticker has that much history, so all can be ranked.
     top_n : int
         How many tickers to hold.
     """
@@ -631,9 +728,8 @@ def run_momentum_backtest(
     )
     t0 = time.time()
 
-    # We need extra history for the lookback window
-    # Add ~1.5x lookback calendar days before start_date
-    extra_days = int(lookback * 1.5)
+    # Calendar days that hold *lookback* sessions, holidays included
+    extra_days = int(lookback * 1.5) + 10
     padded_start = (pd.Timestamp(start_date) - timedelta(days=extra_days)).strftime("%Y-%m-%d")
 
     all_tickers = list(set(universe + ([benchmark] if benchmark else [])))
@@ -642,63 +738,31 @@ def run_momentum_backtest(
     # Filter to available universe tickers
     avail_universe = [t for t in universe if t in prices.columns]
     if len(avail_universe) < top_n:
-        raise ValueError(
-            f"Only {len(avail_universe)} tickers available from universe, "
-            f"but top_n={top_n} requested."
-        )
+        raise NotEnoughHoldings(len(avail_universe), top_n)
 
-    # Trim to actual backtest period for scheduling
-    bt_start = pd.Timestamp(start_date)
-    bt_mask = prices.index >= bt_start
-    bt_prices_full = prices  # keep full history for lookback
-    bt_index = prices.index[bt_mask]
+    compare = benchmark if benchmark in prices.columns else None
+    columns = dict.fromkeys([*avail_universe, *([compare] if compare else [])])
+    prices, first, window = shared_history(
+        prices[list(columns)], pd.Timestamp(start_date), ranking_days=lookback
+    )
 
-    if len(bt_index) < 2:
-        raise ValueError("Not enough trading days in the specified date range.")
-
-    # Determine rebalance dates within the backtest window
-    reb_dates = _rebalance_dates(bt_index, rebalance_freq)
-
-    # Build dynamic weight schedule
+    # Build dynamic weight schedule: the top_n by trailing return, equally weighted
     schedule: Dict[pd.Timestamp, Dict[str, float]] = {}
-    for dt in reb_dates:
-        loc = bt_prices_full.index.get_loc(dt)
-        if loc < lookback:
-            # Not enough history yet -- equal weight all available
-            w = 1.0 / len(avail_universe)
-            schedule[dt] = {tk: w for tk in avail_universe}
-            continue
+    for dt in _rebalance_dates(prices.index[first:], rebalance_freq):
+        loc = prices.index.get_loc(dt)
+        now, past = prices[avail_universe].iloc[loc], prices[avail_universe].iloc[loc - lookback]
+        ranked = (now / past - 1.0).sort_values(ascending=False, kind="stable")
+        schedule[dt] = {tk: 1.0 / top_n for tk in ranked.index[:top_n]}
 
-        # Compute trailing return for each ticker
-        trailing_returns = {}
-        for tk in avail_universe:
-            p_now = bt_prices_full[tk].iloc[loc]
-            p_past = bt_prices_full[tk].iloc[loc - lookback]
-            if pd.notna(p_now) and pd.notna(p_past) and p_past > 0:
-                trailing_returns[tk] = p_now / p_past - 1.0
+    prices = prices.iloc[first:]
+    equity_curve, num_trades = _simulate_portfolio(
+        prices[avail_universe], schedule, initial_capital
+    )
+    bench_equity = prices[compare] / prices[compare].iloc[0] * initial_capital if compare else None
 
-        # Rank and pick top_n
-        if len(trailing_returns) < top_n:
-            selected = list(trailing_returns.keys())
-        else:
-            ranked = sorted(trailing_returns.items(), key=lambda x: x[1], reverse=True)
-            selected = [tk for tk, _ in ranked[:top_n]]
-
-        w = 1.0 / len(selected) if selected else 0.0
-        schedule[dt] = {tk: w for tk in selected}
-
-    # Simulate on the backtest-period prices only
-    # We need all universe tickers in the price frame
-    sim_prices = prices.loc[bt_mask, avail_universe]
-    equity_curve, num_trades = _simulate_portfolio(sim_prices, schedule, initial_capital)
-
-    # Benchmark
-    bench_equity = None
-    if benchmark and benchmark in prices.columns:
-        bp = prices.loc[bt_mask, benchmark]
-        bench_equity = bp / bp.iloc[0] * initial_capital
-
-    result = _build_result(equity_curve, num_trades, bench_equity, "momentum", None)
+    result = _build_result(
+        equity_curve, num_trades, bench_equity, "momentum", avail_universe, window
+    )
 
     elapsed = (time.time() - t0) * 1000
     logger.info(
@@ -769,15 +833,15 @@ def compute_rolling_metrics(
     pd.DataFrame
         Columns: rolling_sharpe, rolling_volatility, rolling_max_drawdown.
     """
-    daily_returns = equity_curve.pct_change(fill_method=None).dropna()
+    returns = daily_returns(equity_curve).dropna()
     daily_rf = rf / TRADING_DAYS_PER_YEAR
 
     # Rolling volatility (annualized)
-    rolling_vol = daily_returns.rolling(window).std() * np.sqrt(TRADING_DAYS_PER_YEAR)
+    rolling_vol = returns.rolling(window).std() * np.sqrt(TRADING_DAYS_PER_YEAR)
 
     # Rolling Sharpe
-    rolling_mean_excess = (daily_returns - daily_rf).rolling(window).mean()
-    rolling_std = daily_returns.rolling(window).std()
+    rolling_mean_excess = (returns - daily_rf).rolling(window).mean()
+    rolling_std = returns.rolling(window).std()
     rolling_sharpe = np.sqrt(TRADING_DAYS_PER_YEAR) * rolling_mean_excess / rolling_std
     # Avoid inf where std == 0
     rolling_sharpe = rolling_sharpe.replace([np.inf, -np.inf], np.nan)
@@ -791,7 +855,7 @@ def compute_rolling_metrics(
         dd = (cumulative - peak) / peak
         return dd.min()
 
-    rolling_mdd = daily_returns.rolling(window).apply(_roll_mdd, raw=False)
+    rolling_mdd = returns.rolling(window).apply(_roll_mdd, raw=False)
 
     metrics = pd.DataFrame(
         {
@@ -799,7 +863,7 @@ def compute_rolling_metrics(
             "rolling_volatility": rolling_vol,
             "rolling_max_drawdown": rolling_mdd,
         },
-        index=daily_returns.index,
+        index=returns.index,
     )
     return metrics
 

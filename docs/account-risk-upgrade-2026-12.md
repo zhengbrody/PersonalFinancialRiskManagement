@@ -150,9 +150,10 @@ compared. The form names both holdings instead.
   `supabase` version is now 2.29, because the shared certificates need it. Saving uses the
   existing replay and save switches and signing key. With them off, comparing
   works and saving is not offered.
-* Removed endpoint: `POST /risk/simulate_actions`, with the "expected change" cards,
-  its only caller. They proposed sizes the user had not chosen. Every other endpoint
-  kept its fields; some gained new ones.
+* Removed endpoints: `POST /risk/simulate_actions`, with the "expected change" cards,
+  its only caller, because they proposed sizes the user had not chosen. And
+  `POST /copilot/chat` and `POST /copilot/chat/stream`, which no page called and which
+  could return free model text. Every other endpoint kept its fields; some gained new ones.
 * Old signed evidence is untouched and opens as before.
 * Cached diagnoses and Copilot answers carry a version, so text stored by the old
   check is not reused.
@@ -165,8 +166,6 @@ lists them as ordinary records.
 
 ## 5. Remaining risks
 
-* `/copilot/chat` and `/copilot/chat/stream` can still return free model text. No
-  page calls them. Remove them, or give them the same id-only rule, before any page does.
 * Id selection was tested with scripted replies only. No paid model was called, so how
   well a real model picks is unknown. A bad pick shows a less relevant true sentence.
 * Copilot answers are plainer than before: they are made of fixed sentences.
@@ -174,8 +173,6 @@ lists them as ordinary records.
   **not confirmed**. Nothing here widens that use. File import and the demo work without them.
 * The dividend rule for newer yfinance versions is covered by tests with stored
   samples, not by a live download.
-* The backtest tool still reads 0% for days before a holding was listed (older code,
-  not changed here).
 * Not tested: Safari, a real phone, a screen reader used by a person, real market
   data, production load.
 

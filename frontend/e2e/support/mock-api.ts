@@ -175,21 +175,6 @@ const INSIGHTS = {
   missing_data: [],
 };
 
-/** Server-Sent-Events frames for the streaming /copilot/chat/stream path. The
- * deltas concatenate into the assistant bubble; `done` carries the metadata. */
-const SSE_STREAM = [
-  "event: delta",
-  'data: {"text":"Your portfolio looks reasonably "}',
-  "",
-  "event: delta",
-  'data: {"text":"balanced for your current risk level."}',
-  "",
-  "event: done",
-  'data: {"agent_name":"Portfolio Copilot","grounded_in":{"overall_score":782},"ai_generated":true}',
-  "",
-  "",
-].join("\n");
-
 export async function mockBackend(page: Page): Promise<void> {
   // ── external hosts: never reach the network ──────────────────────
   await page.route(
@@ -305,8 +290,5 @@ export async function mockBackend(page: Page): Promise<void> {
   });
   await page.route("**/api/v1/copilot/insights", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: envelope(INSIGHTS) }),
-  );
-  await page.route("**/api/v1/copilot/chat/stream", (route) =>
-    route.fulfill({ status: 200, contentType: "text/event-stream", body: SSE_STREAM }),
   );
 }

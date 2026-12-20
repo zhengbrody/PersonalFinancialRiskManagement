@@ -3,8 +3,7 @@ performance_attribution.py
 Performance Attribution Module v1.0
 ──────────────────────────────────────────────────────────
 Brinson-Hood-Beebower sector attribution · Multi-factor regression
-attribution · Daily/period PnL decomposition · Tracking error ·
-Information ratio · Hit ratio
+attribution · Tracking error · Information ratio · Hit ratio
 """
 
 from typing import Dict, List, Optional, Union
@@ -12,6 +11,7 @@ from typing import Dict, List, Optional, Union
 import numpy as np
 import pandas as pd
 
+from libs.mindmarket_core.market_calendar import daily_returns
 from logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -211,9 +211,10 @@ def brinson_attribution(
 
     sector_df = pd.DataFrame(sector_rows).set_index("sector")
 
-    allocation_total = float(sector_df["allocation_effect"].sum())
-    selection_total = float(sector_df["selection_effect"].sum())
-    interaction_total = float(sector_df["interaction_effect"].sum())
+    # A sector with an unknown return makes the total unknown, not smaller
+    allocation_total = float(sector_df["allocation_effect"].sum(skipna=False))
+    selection_total = float(sector_df["selection_effect"].sum(skipna=False))
+    interaction_total = float(sector_df["interaction_effect"].sum(skipna=False))
     total_active = allocation_total + selection_total + interaction_total
 
     logger.info(
@@ -391,144 +392,13 @@ def factor_attribution(
 
 
 # ══════════════════════════════════════════════════════════════
-#  3. Daily PnL Attribution
-# ══════════════════════════════════════════════════════════════
-
-
-def compute_daily_pnl_attribution(
-    weights: pd.Series,
-    daily_returns: pd.DataFrame,
-) -> pd.DataFrame:
-    """
-    Compute daily PnL contribution per ticker.
-
-    PnL_contribution_i(t) = weight_i * return_i(t)
-
-    Parameters
-    ----------
-    weights : Series
-        Ticker -> weight (static weights applied across all days).
-    daily_returns : DataFrame
-        DatetimeIndex x tickers DataFrame of daily returns.
-
-    Returns
-    -------
-    DataFrame
-        DatetimeIndex x (tickers + 'total_return' + 'cumulative_return')
-        with daily PnL contributions per ticker and portfolio totals.
-    """
-    logger.info(
-        "attribution.daily_pnl.start",
-        n_tickers=len(weights),
-        n_days=len(daily_returns),
-    )
-
-    # Align weights with available columns
-    common_tickers = [t for t in weights.index if t in daily_returns.columns]
-    if len(common_tickers) == 0:
-        logger.warning("attribution.daily_pnl.no_common_tickers")
-        return pd.DataFrame()
-
-    w = weights[common_tickers]
-    ret = daily_returns[common_tickers]
-
-    # PnL contribution: weight * daily return
-    pnl = ret.multiply(w, axis=1)
-
-    # Total portfolio return per day
-    pnl["total_return"] = pnl[common_tickers].sum(axis=1)
-
-    # Cumulative contributions
-    # Use log-space computation for numerical stability over long time series
-    pnl["cumulative_return"] = np.expm1(np.log1p(pnl["total_return"]).cumsum())
-
-    # Also add cumulative contributions per ticker
-    for t in common_tickers:
-        pnl[f"{t}_cumulative"] = pnl[t].cumsum()
-
-    logger.info(
-        "attribution.daily_pnl.complete",
-        n_days=len(pnl),
-        total_cumulative=(
-            round(float(pnl["cumulative_return"].iloc[-1]), 6) if len(pnl) > 0 else 0.0
-        ),
-    )
-
-    return pnl
-
-
-# ══════════════════════════════════════════════════════════════
-#  4. Period Attribution (Monthly / Quarterly / Yearly)
-# ══════════════════════════════════════════════════════════════
-
-
-def compute_period_attribution(
-    weights: pd.Series,
-    returns: pd.DataFrame,
-    period: str = "M",
-) -> pd.DataFrame:
-    """
-    Aggregate PnL attribution by calendar period.
-
-    Parameters
-    ----------
-    weights : Series
-        Ticker -> weight.
-    returns : DataFrame
-        DatetimeIndex x tickers daily returns.
-    period : str
-        Pandas period alias: 'M' (monthly), 'Q' (quarterly), 'Y' or 'A' (yearly).
-
-    Returns
-    -------
-    DataFrame
-        Period index x tickers with aggregated PnL contribution per period.
-        Includes a 'total_return' column.
-    """
-    logger.info(
-        "attribution.period.start",
-        n_tickers=len(weights),
-        n_days=len(returns),
-        period=period,
-    )
-
-    # Compute daily PnL contributions
-    common_tickers = [t for t in weights.index if t in returns.columns]
-    if len(common_tickers) == 0:
-        logger.warning("attribution.period.no_common_tickers")
-        return pd.DataFrame()
-
-    w = weights[common_tickers]
-    daily_pnl = returns[common_tickers].multiply(w, axis=1)
-    daily_pnl["total_return"] = daily_pnl[common_tickers].sum(axis=1)
-
-    # Normalize period alias
-    period_alias = period.upper()
-    if period_alias == "A":
-        period_alias = "Y"
-
-    # Group by period and sum daily contributions
-    # For compounded returns use: (1+r).prod() - 1, but for linear attribution
-    # we sum the daily weighted contributions (first-order approximation).
-    period_pnl = daily_pnl.groupby(daily_pnl.index.to_period(period_alias)).sum()
-
-    logger.info(
-        "attribution.period.complete",
-        n_periods=len(period_pnl),
-        period_type=period_alias,
-    )
-
-    return period_pnl
-
-
-# ══════════════════════════════════════════════════════════════
-#  5. High-Level Attribution Summary
+#  3. High-Level Attribution Summary
 # ══════════════════════════════════════════════════════════════
 
 
 def get_attribution_summary(
     weights: pd.Series,
-    returns: pd.DataFrame,
+    prices: pd.DataFrame,
     benchmark_ticker: str = "SPY",
     sector_map: Optional[Dict[str, str]] = None,
 ) -> Dict:
@@ -540,11 +410,11 @@ def get_attribution_summary(
     ----------
     weights : Series
         Ticker -> portfolio weight.
-    returns : DataFrame
-        DatetimeIndex x tickers daily returns. Must include the benchmark ticker
-        as a column (or it will be skipped for Brinson).
+    prices : DataFrame
+        DatetimeIndex x tickers closing prices, on the days every holding and the
+        benchmark have one. The benchmark must be a column (or Brinson is skipped).
     benchmark_ticker : str
-        Column name for the benchmark in `returns`.
+        Column name for the benchmark in `prices`.
     sector_map : dict, optional
         Ticker -> sector. Defaults to DEFAULT_SECTOR_MAP.
 
@@ -557,9 +427,8 @@ def get_attribution_summary(
         information_ratio : float
         hit_ratio : float
         active_return_annual : float
-        daily_pnl : DataFrame
-        monthly_pnl : DataFrame
     """
+    returns = daily_returns(prices).dropna(how="all")
     logger.info(
         "attribution.summary.start",
         n_tickers=len(weights),
@@ -600,21 +469,10 @@ def get_attribution_summary(
     brinson_result = None
     if has_benchmark:
         try:
-            # Use cumulative returns over the full period for Brinson
-            period_returns = {}
-            for t in portfolio_tickers:
-                col = returns[t].dropna()
-                if len(col) > 0:
-                    period_returns[t] = float((1 + col).prod() - 1)
-
-            bench_tickers = [benchmark_ticker]
-            # Build equal-weight benchmark weights and returns
-            # If benchmark is a single ETF, it gets weight 1.0
+            # First price to last: a skipped day still counts in the period
+            period = (prices.iloc[-1] / prices.iloc[0] - 1.0).astype(float)
+            # A single ETF is the whole benchmark
             bm_weights = {benchmark_ticker: 1.0}
-            bm_returns = {}
-            bm_col = returns[benchmark_ticker].dropna()
-            if len(bm_col) > 0:
-                bm_returns[benchmark_ticker] = float((1 + bm_col).prod() - 1)
 
             # Build portfolio weights dict
             pw_dict = {t: float(w_aligned[t]) for t in portfolio_tickers}
@@ -622,8 +480,8 @@ def get_attribution_summary(
             brinson_result = brinson_attribution(
                 portfolio_weights=pw_dict,
                 benchmark_weights=bm_weights,
-                portfolio_returns=period_returns,
-                benchmark_returns=bm_returns,
+                portfolio_returns=period[portfolio_tickers].to_dict(),
+                benchmark_returns={benchmark_ticker: period[benchmark_ticker]},
                 sector_map=sector_map,
             )
         except Exception as e:
@@ -651,19 +509,6 @@ def get_attribution_summary(
             factor_result = None
 
     result["factor"] = factor_result
-
-    # ── Daily and monthly PnL ──────────────────────────────────
-    try:
-        result["daily_pnl"] = compute_daily_pnl_attribution(w_aligned, returns)
-    except Exception as e:
-        logger.error("attribution.summary.daily_pnl_failed", error=str(e))
-        result["daily_pnl"] = pd.DataFrame()
-
-    try:
-        result["monthly_pnl"] = compute_period_attribution(w_aligned, returns, period="M")
-    except Exception as e:
-        logger.error("attribution.summary.monthly_pnl_failed", error=str(e))
-        result["monthly_pnl"] = pd.DataFrame()
 
     logger.info(
         "attribution.summary.complete",

@@ -14,7 +14,6 @@ import pytest
 from pydantic import ValidationError
 
 from domain.models import (
-    AgentResponse,
     AssetPosition,
     AssetPositionInput,
     PortfolioInput,
@@ -202,37 +201,6 @@ def test_to_positions_returns_list_of_frozen_dataclasses():
     assert len(positions) == 2
     assert all(isinstance(x, AssetPosition) for x in positions)
     assert {x.ticker for x in positions} == {"AAPL", "MSFT"}
-
-
-# ── AgentResponse adapter ────────────────────────────────────────────
-
-
-def test_agent_response_from_legacy_result():
-    """The adapter must accept the legacy AgentResult dataclass from
-    libs/ai_agents and produce a validated Pydantic AgentResponse."""
-    from libs.ai_agents.portfolio_agents import AgentResult
-
-    legacy = AgentResult(
-        agent_name="Portfolio Analyzer Agent",
-        response_markdown="**Assessment:** all good",
-        risk_levers=[{"lever": "review_leverage", "headline": "Review margin leverage"}],
-        tool_trace=["read_quant_score"],
-    )
-    resp = AgentResponse.from_agent_result(legacy)
-    assert resp.agent_name == "Portfolio Analyzer Agent"
-    assert "Assessment" in resp.response_markdown
-    assert resp.risk_levers[0]["lever"] == "review_leverage"
-    assert resp.tool_trace == ["read_quant_score"]
-
-
-def test_agent_response_grounded_in_round_trips():
-    resp = AgentResponse(
-        agent_name="x",
-        response_markdown="ok",
-        grounded_in={"overall_score": 750, "sharpe_ratio": 1.2},
-    )
-    dumped = resp.model_dump()
-    assert dumped["grounded_in"]["overall_score"] == 750
 
 
 # ── option positions (PR1 — data model) ───────────────────────────────

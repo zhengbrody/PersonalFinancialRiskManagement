@@ -98,23 +98,6 @@ def test_anthropic_callable_reports_the_model_its_size_rule_chose(monkeypatch, m
     assert client.models == [model]  # reported == sent
 
 
-def test_anthropic_tool_callable_reports_sonnet(monkeypatch):
-    _settings(monkeypatch, "anthropic")
-    monkeypatch.setattr(llm_client, "_get_anthropic_client", lambda: _AnthropicClient())
-    llm = llm_client.get_llm_callable(with_tools=True)
-    llm(prompt="p", system="s", max_tokens=200, temperature=0.2)
-    assert llm_client.served_by(llm) == ("anthropic", llm_client._SONNET_MODEL)
-
-
-def test_deepseek_streamer_reports_what_its_callable_called(monkeypatch):
-    _settings(monkeypatch, "deepseek", "deepseek-v4-pro")
-    monkeypatch.setattr(llm_client, "_get_deepseek_client", lambda: _DeepseekClient())
-    streamer = llm_client.get_answer_streamer()
-    assert llm_client.served_by(streamer) is None
-    assert list(streamer("p", "s", 3500, 0.3)) == ["ok"]
-    assert llm_client.served_by(streamer) == ("deepseek", "deepseek-v4-pro")
-
-
 # ── the record uses it ─────────────────────────────────────────────────────
 
 
@@ -240,7 +223,7 @@ def _written_kinds() -> set[str]:
     exception is the ledger module forwarding its own ``kind`` parameter."""
     recorders = {"record_event", "record_ai_call", "record_explanation"}
     found: set[str] = set()
-    for root in (REPO / "backend" / "app", REPO / "libs", REPO / "agents"):
+    for root in (REPO / "backend" / "app", REPO / "libs"):
         for path in root.rglob("*.py"):
             for node in ast.walk(ast.parse(path.read_text())):
                 if not isinstance(node, ast.Call):

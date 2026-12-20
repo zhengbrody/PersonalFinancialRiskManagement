@@ -75,8 +75,8 @@ Protects the single t3.micro and speeds static assets. DNS change is yours
 3. DNS: `A  @  52.71.140.252  (Proxied / orange cloud)`; same for `www` if used.
 4. SSL/TLS mode: **Full (strict)** — Caddy already serves a valid Let's Encrypt
    cert, so strict works and is the secure choice.
-5. **Caching — exclude the dynamic + streaming paths** (critical, or you'll
-   cache API responses / break Copilot SSE). Add Cache Rules:
+5. **Caching — exclude the dynamic paths** (critical, or you'll cache API
+   responses). Add Cache Rules:
    - Bypass cache for `mindmarket.app/api/*`.
    - Bypass cache for `mindmarket.app/_stcore/*` (legacy Streamlit WS).
    - **Correction (this claim was wrong):** Caddy does NOT exclude
@@ -84,15 +84,11 @@ Protects the single t3.micro and speeds static assets. DNS change is yours
      to add that exclusion used an invalid response-matcher syntax
      (`encode { match { not header … } }`, unrecognized even by Caddy 2.11),
      which crash-looped Caddy on boot and caused an outage; it was replaced by
-     the plain directive and the `Caddyfile` documents why. The Copilot stream
-     is fine regardless: Cloudflare fronts the origin and does edge
-     compression, the `/api/*` cache bypass covers `/api/v1/copilot`, and
-     browsers decode gzip transparently while the stream still flushes.
+     the plain directive and the `Caddyfile` documents why. No endpoint streams.
 6. Leave HTML caching default (Cloudflare won't cache HTML without a rule).
 
-**Verify:** `curl -sI https://mindmarket.app/` shows a `cf-ray` header; a Copilot
-chat still streams token-by-token; `/api/v1/macro/regime` still returns fresh
-JSON (not cached/stale).
+**Verify:** `curl -sI https://mindmarket.app/` shows a `cf-ray` header;
+`/api/v1/macro/regime` still returns fresh JSON (not cached/stale).
 
 ---
 

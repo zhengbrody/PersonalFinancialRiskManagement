@@ -1,32 +1,13 @@
-"""Lightweight ReAct-style portfolio agents.
-
-The agents run deterministic Python tools first, then optionally ask an LLM to
-format the already-computed facts. This keeps financial calculations local and
-auditable while still giving users a natural-language assistant.
+"""Deterministic portfolio scans: fund fees, unrealized losses, risk levers and
+reference bands. Every figure is computed here, and nothing in this module
+calls a model.
 """
 
 from __future__ import annotations
 
-import json
-from dataclasses import asdict, dataclass
-from typing import Callable, Iterable
+from typing import Iterable
 
 from libs.mindmarket_core.portfolio_scoring import AssetPosition, PortfolioScore
-
-LLMCallable = Callable[..., str]
-
-
-@dataclass(frozen=True)
-class AgentResult:
-    agent_name: str
-    response_markdown: str
-    # NON-TRANSACTIONAL risk-management levers (see generate_risk_levers).
-    # This platform never emits buy/sell instructions for specific securities.
-    risk_levers: list[dict]
-    tool_trace: list[str]
-    # True when the markdown came from the LLM; False = deterministic
-    # fallback template. Lets the UI label AI output honestly.
-    llm_used: bool = False
 
 
 def _money(value: float) -> str:
@@ -35,41 +16,6 @@ def _money(value: float) -> str:
 
 def _pct(value: float) -> str:
     return f"{value:.1%}"
-
-
-def _position_weights(positions: Iterable[AssetPosition]) -> dict[str, float]:
-    active = [p for p in positions if p.enabled and p.market_value > 0]
-    total = sum(p.market_value for p in active)
-    if total <= 0:
-        return {}
-    return {p.ticker: p.market_value / total for p in active}
-
-
-def build_agent_context(score: PortfolioScore, positions: Iterable[AssetPosition]) -> dict:
-    active = [p for p in positions if p.enabled and p.market_value > 0]
-    return {
-        "portfolio_score": score.as_dict(),
-        "positions": [
-            {
-                "ticker": p.ticker,
-                "name": p.name,
-                "asset_type": p.asset_type,
-                "market_value": round(float(p.market_value), 2),
-                "weight": round(_position_weights(active).get(p.ticker, 0.0), 6),
-                # Unknown cost basis surfaces as null, not a fabricated 0 —
-                # the agent must not claim a P&L it can't ground.
-                "cost_basis": (None if p.cost_basis is None else round(float(p.cost_basis), 2)),
-                "unrealized_pnl": (
-                    None if p.unrealized_pnl is None else round(float(p.unrealized_pnl), 2)
-                ),
-                "unrealized_pnl_pct": (
-                    None if p.unrealized_pnl_pct is None else round(float(p.unrealized_pnl_pct), 6)
-                ),
-                "expense_ratio": round(float(p.expense_ratio), 6),
-            }
-            for p in active
-        ],
-    }
 
 
 def scan_hidden_fees(positions: Iterable[AssetPosition]) -> list[dict]:
@@ -234,12 +180,12 @@ def generate_risk_levers(score: PortfolioScore, positions: Iterable[AssetPositio
 
 
 def detect_reply_language(text: str) -> str | None:
-    """Deterministically detect a clearly non-English message so the reply
-    language is FORCED rather than left to the model's judgment.
+    """Detect a clearly non-English message, so the answer can be written in
+    the language of the question.
 
     Currently detects Chinese: ≥2 CJK ideographs that make up ≥20% of the
     non-space characters (so "buy NVDA?" with one stray character doesn't
-    flip the answer). Returns the language name for the prompt, or None."""
+    flip the answer). Returns the language name, or None."""
     if not text:
         return None
     cjk = sum(1 for ch in text if "一" <= ch <= "鿿")
@@ -249,24 +195,12 @@ def detect_reply_language(text: str) -> str | None:
     return None
 
 
-# Closed-set display labels for the Chinese deterministic fallbacks. The
-# scoring engine emits English; these two sets are finite so they are safe to
-# map at the display layer. Free-text fields (dimension `detail`, lever
-# text) are engine DATA and stay verbatim.
-_DIMENSION_ZH = {
-    "Risk Match": "风险匹配",
-    "Risk-adjusted Return": "风险调整后收益",
-    "Downside Protection": "下行保护",
-}
-_STATUS_ZH = {"Excellent": "优秀", "Good": "良好", "Needs Work": "待改进", "Poor": "较差"}
-
-
 # ── risk reference comparison ─────────────────────────────────────────
 # Static, neutral risk-management reference bands (long-run rules of thumb,
-# not any firm's practice). These are CONSTANTS in code — the LLM may cite
-# them verbatim but never alter them, and every "yours" value comes from the
-# deterministic score engine. They quantify risk dimensions; they are not
-# targets to trade toward and carry no buy/sell implication.
+# not any firm's practice). These are CONSTANTS in code, and every "yours"
+# value comes from the deterministic score engine. They quantify risk
+# dimensions; they are not targets to trade toward and carry no buy/sell
+# implication.
 
 
 def _assess(value: float, good_below: float | None = None, good_above: float | None = None) -> str:
@@ -348,459 +282,15 @@ def build_risk_reference_comparison(
     return rows
 
 
-def build_formatter_messages(
-    *,
-    user_message: str,
-    context: dict,
-    tool_results: dict,
-    agent_name: str,
-) -> tuple[str, str]:
-    """Build the ``(system, prompt)`` pair for the LLM formatter.
-
-    Pulled out of ``_call_llm_formatter`` so BOTH the non-streaming path
-    (below) and the streaming Copilot endpoint reuse the exact same
-    grounding rules + structure — no second, drifting prompt.
-    """
-    lang = detect_reply_language(user_message)
-    lang_rule = (
-        f"LANGUAGE: the user wrote in {lang} — write the ENTIRE answer in {lang}, "
-        "including section headers and table headers. Keep tickers and standard "
-        "abbreviations (VaR, Sharpe, ETF, P/E) as-is."
-        if lang
-        else "Answer in the user's language."
-    )
-    system = (
-        "You are MindMarket's portfolio risk copilot for a NOVICE retail investor "
-        "(many use margin and lack risk discipline). Ground EVERY number ONLY in "
-        "the supplied JSON context, tool_results, and any live data tools you "
-        "call — never invent prices, returns, Sharpe, drawdown, beta, implied "
-        "volatility, taxes, or fees. If tax-lot detail is missing, say "
-        "tax-lot verification is required.\n\n"
-        "BOUNDARY — risk analytics, NOT investment advice: never tell the user to "
-        "buy or sell a specific security, never name a security to add or a "
-        "replacement/swap, and never give a dollar amount to trade. Frame every "
-        "recommendation as a risk-management LEVER tied to the supplied numbers — "
-        "e.g. reduce single-name concentration, review leverage, increase the "
-        "liquidity buffer, compare downside under a lower-beta allocation — and "
-        "point to the platform's What-if lab, Scenarios, or Risk Report to "
-        "evaluate it. Tax questions get facts plus 'review with a tax "
-        "professional', never a harvest/swap instruction.\n\n"
-        "Voice: open with a one-line plain-English takeaway a beginner "
-        "understands, then back it with the exact figures. Be thorough and "
-        "quantitatively rigorous, but skimmable. Use GitHub-Flavored "
-        "**Markdown**: bold section headers, short bullet lists, and **Markdown "
-        "tables** whenever you compare holdings / metrics / scenarios or list "
-        "several numbers (tables RENDER in the UI — prefer them over comma lists). "
-        "Lean defensive ('don't lose money'): surface tail risk, concentration, "
-        "and margin/liquidation danger.\n\n"
-        "When tool_results.risk_reference_comparison is present and relevant, add "
-        "a short 'risk reference' Markdown table comparing the investor's numbers "
-        "to the supplied neutral reference bands. Cite ONLY the supplied "
-        "reference values — do not add benchmarks of your own.\n\n"
-        "CRITICAL: write a COMPLETE answer — finish every section, never stop "
-        f"mid-sentence or mid-conclusion. {lang_rule}"
-    )
-    prompt = (
-        f"Agent: {agent_name}\n"
-        f"User message: {user_message}\n\n"
-        "Exact JSON context:\n"
-        f"{json.dumps(context, ensure_ascii=False, indent=2)}\n\n"
-        "Deterministic Python tool results:\n"
-        f"{json.dumps(tool_results, ensure_ascii=False, indent=2)}\n\n"
-        "Write a COMPLETE, well-structured Markdown answer:\n"
-        "1. **Takeaway** — one plain-English sentence.\n"
-        "2. **Assessment** — what the numbers mean for this portfolio.\n"
-        "3. **Evidence** — a Markdown table of the key metrics / holdings you cite.\n"
-        "4. **Levers** — prioritized risk-management levers with a one-line "
-        "rationale each (no buy/sell instructions, no specific securities to trade).\n"
-        "Use tables wherever you present multiple numbers. Finish all four sections."
-    )
-    return system, prompt
-
-
-def _call_llm_formatter(
-    *,
-    llm_callable: LLMCallable | None,
-    user_message: str,
-    context: dict,
-    tool_results: dict,
-    agent_name: str,
-) -> str | None:
-    if llm_callable is None:
-        return None
-    system, prompt = build_formatter_messages(
-        user_message=user_message,
-        context=context,
-        tool_results=tool_results,
-        agent_name=agent_name,
-    )
-    try:
-        text = llm_callable(prompt=prompt, system=system, max_tokens=3500, temperature=0.3)
-    except Exception:
-        return None
-    return text.strip() if isinstance(text, str) and text.strip() else None
-
-
-class PortfolioAnalyzerAgent:
-    name = "Portfolio Analyzer Agent"
-
-    def prepare(
-        self,
-        score: PortfolioScore,
-        positions: Iterable[AssetPosition],
-        *,
-        user_message: str | None = None,
-    ) -> dict:
-        """Build the turn's context / tool_results / fallback WITHOUT the LLM
-        call, so both ``run()`` and the streaming endpoint share one path.
-
-        ``user_message`` (optional) only picks the FALLBACK template's
-        language: a Chinese question gets a Chinese deterministic fallback
-        (same structure, same numbers). Default (None/English) is unchanged."""
-        metric = score.metrics
-        weakest = min(score.dimensions.values(), key=lambda item: item.score)
-        if detect_reply_language(user_message or ""):
-            zh_name = _DIMENSION_ZH.get(weakest.name, weakest.name)
-            zh_status = _STATUS_ZH.get(weakest.status, weakest.status)
-            fallback_md = (
-                f"**评估：** 组合评分为 **{score.overall_score}/1000**。"
-                f"最薄弱的维度是 **{zh_name}**，为 **{weakest.score:.1f}/10**"
-                f"（{zh_status}）。\n\n"
-                f"**证据：** Sharpe 为 **{metric.sharpe_ratio:.2f}**，年化波动率为 "
-                f"**{_pct(metric.annual_volatility)}**，最大回撤为 "
-                f"**{_pct(metric.max_drawdown)}**，日 VaR(95%) 为 "
-                f"**{_pct(metric.var_95_daily)}**。\n\n"
-                f"**行动：** 请优先关注{zh_name}：{weakest.detail}"
-            )
-        else:
-            fallback_md = (
-                f"**Assessment:** Portfolio score is **{score.overall_score}/1000**. "
-                f"The weakest dimension is **{weakest.name}** at **{weakest.score:.1f}/10** "
-                f"({weakest.status}).\n\n"
-                f"**Evidence:** Sharpe is **{metric.sharpe_ratio:.2f}**, annual volatility is "
-                f"**{_pct(metric.annual_volatility)}**, max drawdown is "
-                f"**{_pct(metric.max_drawdown)}**, and daily VaR(95%) is "
-                f"**{_pct(metric.var_95_daily)}**.\n\n"
-                f"**Action:** Focus first on {weakest.name.lower()}: {weakest.detail}"
-            )
-        positions_list = list(positions)
-        return {
-            "agent_name": self.name,
-            "context": build_agent_context(score, positions_list),
-            "tool_results": {
-                "overall_score": score.overall_score,
-                "current_mix_past_return_per_year": metric.annual_return,
-                "annual_volatility": metric.annual_volatility,
-                "sharpe_ratio": metric.sharpe_ratio,
-                "max_drawdown": metric.max_drawdown,
-                "var_95_daily": metric.var_95_daily,
-                "beta_to_benchmark": metric.beta_to_benchmark,
-                "dimensions": {k: asdict(v) for k, v in score.dimensions.items()},
-                "risk_reference_comparison": build_risk_reference_comparison(score, positions_list),
-            },
-            "tool_trace": [
-                "read_exact_quant_score",
-                "read_exact_sharpe_vol_drawdown_var_beta",
-                "compare_vs_risk_reference_bands",
-                "format_post_investment_diagnosis",
-            ],
-            "risk_levers": [],
-            "fallback_md": fallback_md,
-        }
-
-    def run(
-        self,
-        user_message: str,
-        score: PortfolioScore,
-        positions: Iterable[AssetPosition],
-        *,
-        llm_callable: LLMCallable | None = None,
-    ) -> AgentResult:
-        plan = self.prepare(score, positions, user_message=user_message)
-        llm_text = _call_llm_formatter(
-            llm_callable=llm_callable,
-            user_message=user_message,
-            context=plan["context"],
-            tool_results=plan["tool_results"],
-            agent_name=plan["agent_name"],
-        )
-        return AgentResult(
-            plan["agent_name"],
-            llm_text or plan["fallback_md"],
-            plan["risk_levers"],
-            plan["tool_trace"],
-            llm_used=bool(llm_text),
-        )
-
-
 class StrategyOptimizerAgent:
-    name = "Strategy Optimizer Agent"
+    """The fee, loss and lever scans for one portfolio."""
 
-    def prepare(
-        self,
-        score: PortfolioScore,
-        positions: Iterable[AssetPosition],
-        *,
-        user_message: str | None = None,
-    ) -> dict:
-        """Build the turn's scans / context / tool_results / fallback WITHOUT
-        the LLM call (shared by ``run()`` and the streaming endpoint).
-
-        ``user_message`` (optional) only picks the FALLBACK template's
-        language — a Chinese question gets a Chinese deterministic fallback."""
-        positions_list = list(positions)
-        fees = scan_hidden_fees(positions_list)
-        losses = scan_unrealized_losses(positions_list)
-        risk_levers = generate_risk_levers(score, positions_list)
-
-        if detect_reply_language(user_message or ""):
-            fee_text = (
-                "; ".join(
-                    f"{row['ticker']} 预计年费 {_money(row['annual_fee_usd'])}" for row in fees
-                )
-                if fees
-                else "未从可用的费率数据中发现明显的基金费用问题。"
-            )
-            loss_text = (
-                f"{len(losses)} 个持仓存在超过阈值的未实现亏损（最大约为该仓位的 "
-                f"{_pct(losses[0]['loss_pct'])}）。是否实现亏损属于税务决策"
-                "（涉及洗售与计税批次规则），请与税务专业人士讨论。"
-                if losses
-                else "没有持仓的未实现亏损超过本地阈值。"
-            )
-            lever_text = (
-                "\n".join(
-                    f"- **{lv['headline']}** — 现状：{lv['current']}；"
-                    f"参照：{lv['reference']}。评估方式：{lv['evaluate']}。"
-                    for lv in risk_levers
-                )
-                if risk_levers
-                else "- 当前规则集未触发任何风险管理杠杆。"
-            )
-            fallback_md = (
-                f"**费用扫描：** {fee_text}\n\n"
-                f"**未实现亏损：** {loss_text}\n\n"
-                f"**风险管理杠杆：**\n{lever_text}\n\n"
-                "以上为风险管理杠杆，不是交易指令 —— MindMarket 不建议买卖任何"
-                "具体证券。教育性内容，不构成投资建议；税务问题请咨询专业人士。"
-            )
-        else:
-            fee_text = (
-                "; ".join(
-                    f"{row['ticker']} estimated fee {_money(row['annual_fee_usd'])}" for row in fees
-                )
-                if fees
-                else "No material fund-fee issue detected from the available expense ratios."
-            )
-            loss_text = (
-                f"{len(losses)} position(s) carry unrealized losses beyond the local "
-                f"threshold (the largest is {_pct(losses[0]['loss_pct'])} of that "
-                "position). Whether to realize a loss is a tax decision — wash-sale "
-                "and lot-selection rules apply; review with a tax professional."
-                if losses
-                else "No position carries an unrealized loss beyond the local threshold."
-            )
-            lever_text = (
-                "\n".join(
-                    f"- **{lv['headline']}** — now: {lv['current']}; "
-                    f"reference: {lv['reference']}. Evaluate: {lv['evaluate']}."
-                    for lv in risk_levers
-                )
-                if risk_levers
-                else "- No risk-management lever is triggered by the current rule set."
-            )
-            fallback_md = (
-                f"**Fee scan:** {fee_text}\n\n"
-                f"**Unrealized losses:** {loss_text}\n\n"
-                f"**Risk levers:**\n{lever_text}\n\n"
-                "These are risk-management levers, not trade instructions — "
-                "MindMarket does not recommend buying or selling any specific "
-                "security. Educational only, not investment advice."
-            )
-        return {
-            "agent_name": self.name,
-            "context": build_agent_context(score, positions_list),
-            "tool_results": {
-                "hidden_fees": fees,
-                "unrealized_losses": losses,
-                "risk_levers": risk_levers,
-                "risk_reference_comparison": build_risk_reference_comparison(score, positions_list),
-            },
-            "tool_trace": [
-                "scan_hidden_fund_fees",
-                "scan_unrealized_losses",
-                "compare_vs_risk_reference_bands",
-                "generate_risk_levers",
-            ],
-            "risk_levers": risk_levers,
-            "fallback_md": fallback_md,
-        }
-
-    def run(
-        self,
-        user_message: str,
-        score: PortfolioScore,
-        positions: Iterable[AssetPosition],
-        *,
-        llm_callable: LLMCallable | None = None,
-    ) -> AgentResult:
-        plan = self.prepare(score, positions, user_message=user_message)
-        llm_text = _call_llm_formatter(
-            llm_callable=llm_callable,
-            user_message=user_message,
-            context=plan["context"],
-            tool_results=plan["tool_results"],
-            agent_name=plan["agent_name"],
-        )
-        return AgentResult(
-            plan["agent_name"],
-            llm_text or plan["fallback_md"],
-            plan["risk_levers"],
-            plan["tool_trace"],
-            llm_used=bool(llm_text),
-        )
-
-
-class PortfolioAgentRouter:
-    """Minimal router that dispatches to the two resident agents."""
-
-    optimizer_keywords = (
-        "optimize",
-        "rebalance",
-        "trade",
-        "tax",
-        "loss",
-        "fee",
-        "cost",
-        "harvest",
-        "调仓",
-        "交易",
-        "税",
-        "费用",
-        "优化",
-        "亏损",
-    )
-    analyzer_keywords = (
-        "analyze",
-        "diagnose",
-        "score",
-        "risk",
-        "sharpe",
-        "drawdown",
-        "var",
-        "分析",
-        "诊断",
-        "评分",
-        "风险",
-        "回撤",
-    )
-
-    def __init__(self) -> None:
-        self.analyzer = PortfolioAnalyzerAgent()
-        self.optimizer = StrategyOptimizerAgent()
-
-    def route(
-        self,
-        user_message: str,
-        score: PortfolioScore,
-        positions: Iterable[AssetPosition],
-        *,
-        llm_callable: LLMCallable | None = None,
-    ) -> AgentResult:
-        text = (user_message or "").lower()
-        wants_optimizer = any(keyword in text for keyword in self.optimizer_keywords)
-        wants_analyzer = any(keyword in text for keyword in self.analyzer_keywords)
-        wants_both = any(keyword in text for keyword in ("both", "full", "全面", "全部", "完整"))
-
-        if wants_both or (wants_optimizer and wants_analyzer):
-            analyzer = self.analyzer.run(
-                user_message,
-                score,
-                positions,
-                llm_callable=llm_callable,
-            )
-            optimizer = self.optimizer.run(
-                user_message,
-                score,
-                positions,
-                llm_callable=llm_callable,
-            )
-            return AgentResult(
-                agent_name="Portfolio Analyzer + Strategy Optimizer",
-                response_markdown=(
-                    f"### {analyzer.agent_name}\n{analyzer.response_markdown}\n\n"
-                    f"### {optimizer.agent_name}\n{optimizer.response_markdown}"
-                ),
-                risk_levers=optimizer.risk_levers,
-                tool_trace=analyzer.tool_trace + optimizer.tool_trace,
-            )
-        if wants_optimizer:
-            return self.optimizer.run(
-                user_message,
-                score,
-                positions,
-                llm_callable=llm_callable,
-            )
-        return self.analyzer.run(
-            user_message,
-            score,
-            positions,
-            llm_callable=llm_callable,
-        )
-
-    def prepare(
-        self,
-        user_message: str,
-        score: PortfolioScore,
-        positions: Iterable[AssetPosition],
-    ) -> dict:
-        """Route + assemble ``(agent_name, system, prompt, tool_results,
-        risk_levers)`` WITHOUT calling the LLM. The streaming endpoint streams
-        this, so the live (streaming) path gets the SAME agent routing as the
-        non-streaming ``route()`` — fee/tax/rebalance questions reach the
-        optimizer's scans instead of analyzer-only metrics. For a combined
-        ('both') ask we merge both agents' tool_results into one streamed turn.
-        """
-        text = (user_message or "").lower()
-        wants_optimizer = any(keyword in text for keyword in self.optimizer_keywords)
-        wants_analyzer = any(keyword in text for keyword in self.analyzer_keywords)
-        wants_both = any(keyword in text for keyword in ("both", "full", "全面", "全部", "完整"))
-
+    def prepare(self, score: PortfolioScore, positions: Iterable[AssetPosition]) -> dict:
         positions = list(positions)
-        if wants_both or (wants_optimizer and wants_analyzer):
-            a = self.analyzer.prepare(score, positions, user_message=user_message)
-            o = self.optimizer.prepare(score, positions, user_message=user_message)
-            agent_name = "Portfolio Analyzer + Strategy Optimizer"
-            context = a["context"]
-            tool_results = {**a["tool_results"], **o["tool_results"]}
-            risk_levers = o["risk_levers"]
-        elif wants_optimizer:
-            p = self.optimizer.prepare(score, positions, user_message=user_message)
-            agent_name, context, tool_results, risk_levers = (
-                p["agent_name"],
-                p["context"],
-                p["tool_results"],
-                p["risk_levers"],
-            )
-        else:
-            p = self.analyzer.prepare(score, positions, user_message=user_message)
-            agent_name, context, tool_results, risk_levers = (
-                p["agent_name"],
-                p["context"],
-                p["tool_results"],
-                p["risk_levers"],
-            )
-
-        system, prompt = build_formatter_messages(
-            user_message=user_message,
-            context=context,
-            tool_results=tool_results,
-            agent_name=agent_name,
-        )
         return {
-            "agent_name": agent_name,
-            "system": system,
-            "prompt": prompt,
-            "tool_results": tool_results,
-            "risk_levers": risk_levers,
+            "tool_results": {
+                "hidden_fees": scan_hidden_fees(positions),
+                "unrealized_losses": scan_unrealized_losses(positions),
+            },
+            "risk_levers": generate_risk_levers(score, positions),
         }
