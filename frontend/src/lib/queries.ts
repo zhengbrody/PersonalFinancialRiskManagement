@@ -2947,20 +2947,13 @@ export function usePortfolioSentiment() {
 }
 
 // ── quant: performance attribution ──────────────────────────────────
-const sectorEffectSchema = z.looseObject({
-  sector: z.string(),
-  weight_diff: z.number().nullish(),
-  allocation_effect: z.number().nullish(),
-  selection_effect: z.number().nullish(),
-  total_effect: z.number().nullish(),
+const holdingAgainstBenchmarkSchema = z.looseObject({
+  ticker: z.string(),
+  weight: z.number(),
+  period_return: z.number().nullish(),
+  ahead: z.number().nullish(),
 });
-const brinsonSchema = z.looseObject({
-  total_active_return: z.number().nullish(),
-  allocation_effect: z.number().nullish(),
-  selection_effect: z.number().nullish(),
-  interaction_effect: z.number().nullish(),
-  sector_detail: z.array(sectorEffectSchema),
-});
+export type HoldingAgainstBenchmark = z.infer<typeof holdingAgainstBenchmarkSchema>;
 const factorSchema = z.looseObject({
   alpha: z.number().nullish(),
   r_squared: z.number().nullish(),
@@ -2973,15 +2966,18 @@ export const attributionSchema = z.looseObject({
   information_ratio: z.number().nullish(),
   hit_ratio: z.number().nullish(),
   active_return_annual: z.number().nullish(),
-  brinson: brinsonSchema.nullable(),
+  portfolio_return: z.number().nullish(),
+  benchmark_return: z.number().nullish(),
+  holdings: z.array(holdingAgainstBenchmarkSchema).default([]),
   factor: factorSchema.nullable(),
+  start_date: z.string().nullable().optional(),
   as_of: z.string().nullable().optional(),
   observations: z.number().nullable().optional(),
   notes: z.array(z.string()).optional().default([]),
 });
 export type Attribution = z.infer<typeof attributionSchema>;
 
-/** Brinson + factor attribution for the active portfolio. Mutation (heavy,
+/** Each holding against the S&P 500, and factor attribution. Mutation (heavy,
  * explicit run). Deterministic — no credits. */
 export function useAttribution() {
   const { accessToken } = useAuth();

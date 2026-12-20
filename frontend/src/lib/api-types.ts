@@ -2739,16 +2739,21 @@ export interface components {
             active_return_annual?: number | null;
             /** As Of */
             as_of?: string | null;
-            brinson?: components["schemas"]["BrinsonOut"] | null;
+            /** Benchmark Return */
+            benchmark_return?: number | null;
             factor?: components["schemas"]["backend__app__schemas__quant__FactorOut"] | null;
             /** Hit Ratio */
             hit_ratio?: number | null;
+            /** Holdings */
+            holdings?: components["schemas"]["HoldingAgainstBenchmark"][];
             /** Information Ratio */
             information_ratio?: number | null;
             /** Notes */
             notes?: string[];
             /** Observations */
             observations?: number | null;
+            /** Portfolio Return */
+            portfolio_return?: number | null;
             /** Start Date */
             start_date?: string | null;
             /** Start Limited By */
@@ -2900,19 +2905,6 @@ export interface components {
             subscription?: components["schemas"]["SubscriptionOut"] | null;
             /** User Id */
             user_id: string;
-        };
-        /** BrinsonOut */
-        BrinsonOut: {
-            /** Allocation Effect */
-            allocation_effect?: number | null;
-            /** Interaction Effect */
-            interaction_effect?: number | null;
-            /** Sector Detail */
-            sector_detail?: components["schemas"]["SectorEffectRow"][];
-            /** Selection Effect */
-            selection_effect?: number | null;
-            /** Total Active Return */
-            total_active_return?: number | null;
         };
         /** BrokerRequirementOut */
         BrokerRequirementOut: {
@@ -6091,6 +6083,17 @@ export interface components {
             scenarios?: components["schemas"]["HistoricalScenarioRow"][];
             /** Unpriced */
             unpriced?: string[];
+        };
+        /** HoldingAgainstBenchmark */
+        HoldingAgainstBenchmark: {
+            /** Ahead */
+            ahead?: number | null;
+            /** Period Return */
+            period_return?: number | null;
+            /** Ticker */
+            ticker: string;
+            /** Weight */
+            weight: number;
         };
         /**
          * HoldingChange
@@ -10330,19 +10333,6 @@ export interface components {
             };
             /** Score Version */
             score_version?: string | null;
-        };
-        /** SectorEffectRow */
-        SectorEffectRow: {
-            /** Allocation Effect */
-            allocation_effect?: number | null;
-            /** Sector */
-            sector: string;
-            /** Selection Effect */
-            selection_effect?: number | null;
-            /** Total Effect */
-            total_effect?: number | null;
-            /** Weight Diff */
-            weight_diff?: number | null;
         };
         /** SectorRowOut */
         SectorRowOut: {

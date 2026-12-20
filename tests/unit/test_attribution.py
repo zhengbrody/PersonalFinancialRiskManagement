@@ -1,7 +1,7 @@
 """
 tests/unit/test_attribution.py
 Unit tests for performance_attribution.py
-Covers: brinson_attribution, factor_attribution,
+Covers: factor_attribution, get_attribution_summary,
         _tracking_error, _information_ratio
 """
 
@@ -14,7 +14,6 @@ from performance_attribution import (
     _hit_ratio,
     _information_ratio,
     _tracking_error,
-    brinson_attribution,
     factor_attribution,
     get_attribution_summary,
 )
@@ -22,28 +21,6 @@ from performance_attribution import (
 # ══════════════════════════════════════════════════════════════
 #  Fixtures
 # ══════════════════════════════════════════════════════════════
-
-
-@pytest.fixture
-def two_sector_data():
-    """Simple 2-sector portfolio vs benchmark for Brinson attribution.
-
-    Sector map: A -> "Tech", B -> "Energy"
-    Portfolio: A=60%, B=40%  returns: A=+10%, B=-5%
-    Benchmark: A=50%, B=50%  returns: A=+8%,  B=-2%
-    """
-    sector_map = {"A": "Tech", "B": "Energy"}
-    portfolio_weights = {"A": 0.60, "B": 0.40}
-    benchmark_weights = {"A": 0.50, "B": 0.50}
-    portfolio_returns = {"A": 0.10, "B": -0.05}
-    benchmark_returns = {"A": 0.08, "B": -0.02}
-    return {
-        "sector_map": sector_map,
-        "portfolio_weights": portfolio_weights,
-        "benchmark_weights": benchmark_weights,
-        "portfolio_returns": portfolio_returns,
-        "benchmark_returns": benchmark_returns,
-    }
 
 
 @pytest.fixture
@@ -83,89 +60,6 @@ def active_returns_known():
     n = 252
     active = np.random.normal(0.0002, 0.005, n)
     return pd.Series(active, index=pd.date_range("2023-01-03", periods=n, freq="B"))
-
-
-# ══════════════════════════════════════════════════════════════
-#  Brinson attribution tests
-# ══════════════════════════════════════════════════════════════
-
-
-class TestBrinsonAttribution:
-    """Brinson-Hood-Beebower sector attribution."""
-
-    def test_returns_expected_keys(self, two_sector_data):
-        """Result dict has the required keys."""
-        result = brinson_attribution(
-            portfolio_weights=two_sector_data["portfolio_weights"],
-            benchmark_weights=two_sector_data["benchmark_weights"],
-            portfolio_returns=two_sector_data["portfolio_returns"],
-            benchmark_returns=two_sector_data["benchmark_returns"],
-            sector_map=two_sector_data["sector_map"],
-        )
-        assert "total_active_return" in result
-        assert "allocation_effect" in result
-        assert "selection_effect" in result
-        assert "interaction_effect" in result
-        assert "sector_detail" in result
-
-    def test_total_active_return_decomposition(self, two_sector_data):
-        """allocation + selection + interaction = total active return."""
-        result = brinson_attribution(
-            portfolio_weights=two_sector_data["portfolio_weights"],
-            benchmark_weights=two_sector_data["benchmark_weights"],
-            portfolio_returns=two_sector_data["portfolio_returns"],
-            benchmark_returns=two_sector_data["benchmark_returns"],
-            sector_map=two_sector_data["sector_map"],
-        )
-        total = (
-            result["allocation_effect"] + result["selection_effect"] + result["interaction_effect"]
-        )
-        assert total == pytest.approx(result["total_active_return"], abs=1e-10)
-
-    def test_active_return_matches_direct_calculation(self, two_sector_data):
-        """Total active return = port_return - bench_return."""
-        pw = two_sector_data["portfolio_weights"]
-        bw = two_sector_data["benchmark_weights"]
-        pr = two_sector_data["portfolio_returns"]
-        br = two_sector_data["benchmark_returns"]
-
-        port_total = sum(pw[t] * pr[t] for t in pw)
-        bench_total = sum(bw[t] * br[t] for t in bw)
-        expected_active = port_total - bench_total
-
-        result = brinson_attribution(
-            portfolio_weights=pw,
-            benchmark_weights=bw,
-            portfolio_returns=pr,
-            benchmark_returns=br,
-            sector_map=two_sector_data["sector_map"],
-        )
-        assert result["total_active_return"] == pytest.approx(expected_active, abs=1e-10)
-
-    def test_sector_detail_has_correct_sectors(self, two_sector_data):
-        """sector_detail DataFrame should have both sectors."""
-        result = brinson_attribution(
-            portfolio_weights=two_sector_data["portfolio_weights"],
-            benchmark_weights=two_sector_data["benchmark_weights"],
-            portfolio_returns=two_sector_data["portfolio_returns"],
-            benchmark_returns=two_sector_data["benchmark_returns"],
-            sector_map=two_sector_data["sector_map"],
-        )
-        df = result["sector_detail"]
-        assert set(df.index) == {"Tech", "Energy"}
-
-    def test_identical_portfolios_zero_active(self):
-        """When portfolio == benchmark, total active return is 0."""
-        weights = {"X": 0.5, "Y": 0.5}
-        returns = {"X": 0.10, "Y": -0.05}
-        result = brinson_attribution(
-            portfolio_weights=weights,
-            benchmark_weights=weights,
-            portfolio_returns=returns,
-            benchmark_returns=returns,
-            sector_map={"X": "A", "Y": "B"},
-        )
-        assert result["total_active_return"] == pytest.approx(0.0, abs=1e-10)
 
 
 # ══════════════════════════════════════════════════════════════
@@ -300,7 +194,10 @@ def test_summary_matches_hand_worked_figures_across_a_skipped_day():
     out = get_attribution_summary(pd.Series({"AAA": 1.0}), prices)
 
     # AAA 100 to 121 is +21%. SPY 400 to 418 is +4.5%.
-    assert out["brinson"]["total_active_return"] == pytest.approx(0.21 - 0.045)
+    assert out["benchmark_return"] == pytest.approx(0.045)
+    (row,) = out["holdings"]
+    assert row["period_return"] == pytest.approx(0.21)
+    assert row["ahead"] == pytest.approx(0.21 - 0.045)
     # One-day active returns: +10% - 0% and 0% - (-5%). The 12th has none.
     active = [0.10, 0.05]
     assert out["active_return_annual"] == pytest.approx(np.mean(active) * TRADING_DAYS)
@@ -314,5 +211,20 @@ def test_a_holding_without_a_first_price_has_no_period_return():
         index=pd.to_datetime(["2024-03-07", "2024-03-08", "2024-03-11"]),
     )
     out = get_attribution_summary(pd.Series({"AAA": 1.0}), prices)
-    for effect in ("selection_effect", "interaction_effect", "total_active_return"):
-        assert np.isnan(out["brinson"][effect]), effect
+    assert out["holdings"] == [
+        {"ticker": "AAA", "weight": 1.0, "period_return": None, "ahead": None}
+    ]
+
+
+def test_holdings_add_up_to_the_whole_gap_from_the_benchmark():
+    """One fund is the whole benchmark, so there is no sector split to measure
+    against. Each holding's own gap can be worked out exactly."""
+    prices = pd.DataFrame(
+        {"AAA": [100.0, 105.0, 120.0], "BBB": [50.0, 50.0, 45.0], "SPY": [400.0, 410.0, 440.0]},
+        index=pd.to_datetime(["2024-03-07", "2024-03-08", "2024-03-11"]),
+    )
+    out = get_attribution_summary(pd.Series({"BBB": 0.25, "AAA": 0.75}), prices)
+    ahead = {row["ticker"]: row["ahead"] for row in out["holdings"]}
+    assert ahead == pytest.approx({"AAA": 0.75 * (0.20 - 0.10), "BBB": 0.25 * (-0.10 - 0.10)})
+    assert sum(ahead.values()) == pytest.approx(0.75 * 0.20 + 0.25 * -0.10 - 0.10)
+    assert [row["ticker"] for row in out["holdings"]] == ["AAA", "BBB"]  # most ahead first

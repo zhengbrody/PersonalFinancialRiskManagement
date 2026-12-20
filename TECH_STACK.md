@@ -61,7 +61,7 @@ internet → Cloudflare → Caddy :80/443 ─┬─► /          → Next.js   
 | **Stress Testing** | Scenario analysis with asset-level loss attribution, conditional multivariate normal propagation; real-crisis historical replay (COVID-19, 2022, 2018Q4, GFC) |
 | **Drawdown Analysis** | Maximum drawdown, duration statistics, rolling drawdown series |
 | **Component VaR** | Euler decomposition and risk attribution by asset |
-| **Performance Attribution** | Brinson + factor (PCA) attribution with benchmark-labeled factors |
+| **Performance Attribution** | Each holding against the S&P 500, plus a regression on six market funds |
 | **VaR Backtesting** | Gaussian 1-day VaR vs realised breach count (Kupiec-style) + empirical return histogram |
 | **Margin / Leverage** | Cash-drag + margin-leverage folded into score & report; equity ratio, distance-to-call |
 | **Concentration** | Top-name / top-5 / HHI / effective holdings + sector roll-up |

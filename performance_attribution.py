@@ -2,8 +2,8 @@
 performance_attribution.py
 Performance Attribution Module v1.0
 ──────────────────────────────────────────────────────────
-Brinson-Hood-Beebower sector attribution · Multi-factor regression
-attribution · Tracking error · Information ratio · Hit ratio
+Each holding against the benchmark · Multi-factor regression attribution
+Tracking error · Information ratio · Hit ratio
 """
 
 from typing import Dict, List, Optional, Union
@@ -20,11 +20,6 @@ logger = get_logger(__name__)
 #  Constants
 # ══════════════════════════════════════════════════════════════
 TRADING_DAYS = 252
-
-# Canonical sector map lives in portfolio_config.py; re-exported here as
-# DEFAULT_SECTOR_MAP for the public sector-attribution functions below
-# (and for pages/9_Quant_Lab.py which imports the name directly).
-from portfolio_config import SECTOR_MAP as DEFAULT_SECTOR_MAP
 
 # ══════════════════════════════════════════════════════════════
 #  Helper Functions
@@ -100,143 +95,7 @@ def _hit_ratio(active_returns: Union[pd.Series, np.ndarray]) -> float:
 
 
 # ══════════════════════════════════════════════════════════════
-#  1. Brinson-Hood-Beebower Attribution
-# ══════════════════════════════════════════════════════════════
-
-
-def brinson_attribution(
-    portfolio_weights: Dict[str, float],
-    benchmark_weights: Dict[str, float],
-    portfolio_returns: Dict[str, float],
-    benchmark_returns: Dict[str, float],
-    sector_map: Optional[Dict[str, str]] = None,
-) -> Dict:
-    """
-    Brinson-Hood-Beebower (BHB) performance attribution.
-
-    Decomposes active return into allocation, selection, and interaction
-    effects at the sector level.
-
-    Parameters
-    ----------
-    portfolio_weights : dict
-        Ticker -> portfolio weight (should sum to ~1).
-    benchmark_weights : dict
-        Ticker -> benchmark weight (should sum to ~1).
-    portfolio_returns : dict
-        Ticker -> return over the period for portfolio holdings.
-    benchmark_returns : dict
-        Ticker -> return over the period for benchmark holdings.
-    sector_map : dict, optional
-        Ticker -> sector name. Defaults to DEFAULT_SECTOR_MAP.
-
-    Returns
-    -------
-    dict
-        total_active_return : float
-        allocation_effect : float
-        selection_effect : float
-        interaction_effect : float
-        sector_detail : DataFrame with per-sector breakdown
-    """
-    logger.info(
-        "attribution.brinson.start",
-        n_portfolio=len(portfolio_weights),
-        n_benchmark=len(benchmark_weights),
-    )
-
-    if sector_map is None:
-        sector_map = DEFAULT_SECTOR_MAP
-
-    # Collect all tickers
-    all_tickers = set(portfolio_weights.keys()) | set(benchmark_weights.keys())
-
-    # Assign sectors — tickers without a mapping go to "Other"
-    ticker_sectors = {t: sector_map.get(t, "Other") for t in all_tickers}
-    sectors = sorted(set(ticker_sectors.values()))
-
-    # Aggregate weights and returns by sector
-    # Portfolio: sector weight = sum of ticker weights in that sector
-    #            sector return = weighted-average return within sector
-    # Benchmark: analogous
-
-    # Total benchmark return (computed once, used in allocation effect for all sectors)
-    total_bm_return = sum(
-        benchmark_weights.get(t, 0.0) * benchmark_returns.get(t, 0.0) for t in all_tickers
-    )
-
-    sector_rows = []
-
-    for sector in sectors:
-        # Tickers in this sector
-        tickers_in_sector = [t for t in all_tickers if ticker_sectors[t] == sector]
-
-        # Portfolio aggregation
-        pw_sector = sum(portfolio_weights.get(t, 0.0) for t in tickers_in_sector)
-        pw_return_num = sum(
-            portfolio_weights.get(t, 0.0) * portfolio_returns.get(t, 0.0) for t in tickers_in_sector
-        )
-        # Guard against division by near-zero sector weight to avoid inf/NaN;
-        # sectors with negligible total weight get a zero return attribution.
-        pr_sector = pw_return_num / pw_sector if abs(pw_sector) > 1e-12 else 0.0
-
-        # Benchmark aggregation
-        bw_sector = sum(benchmark_weights.get(t, 0.0) for t in tickers_in_sector)
-        bw_return_num = sum(
-            benchmark_weights.get(t, 0.0) * benchmark_returns.get(t, 0.0) for t in tickers_in_sector
-        )
-        # Guard against division by near-zero sector weight to avoid inf/NaN;
-        # sectors with negligible total weight get a zero return attribution.
-        br_sector = bw_return_num / bw_sector if abs(bw_sector) > 1e-12 else 0.0
-
-        # BHB decomposition per sector
-        allocation = (pw_sector - bw_sector) * (br_sector - total_bm_return)
-        selection = bw_sector * (pr_sector - br_sector)
-        interaction = (pw_sector - bw_sector) * (pr_sector - br_sector)
-
-        sector_rows.append(
-            {
-                "sector": sector,
-                "portfolio_weight": pw_sector,
-                "benchmark_weight": bw_sector,
-                "weight_diff": pw_sector - bw_sector,
-                "portfolio_return": pr_sector,
-                "benchmark_return": br_sector,
-                "allocation_effect": allocation,
-                "selection_effect": selection,
-                "interaction_effect": interaction,
-                "total_effect": allocation + selection + interaction,
-            }
-        )
-
-    sector_df = pd.DataFrame(sector_rows).set_index("sector")
-
-    # A sector with an unknown return makes the total unknown, not smaller
-    allocation_total = float(sector_df["allocation_effect"].sum(skipna=False))
-    selection_total = float(sector_df["selection_effect"].sum(skipna=False))
-    interaction_total = float(sector_df["interaction_effect"].sum(skipna=False))
-    total_active = allocation_total + selection_total + interaction_total
-
-    logger.info(
-        "attribution.brinson.complete",
-        total_active_return=round(total_active, 6),
-        allocation=round(allocation_total, 6),
-        selection=round(selection_total, 6),
-        interaction=round(interaction_total, 6),
-        n_sectors=len(sectors),
-    )
-
-    return {
-        "total_active_return": total_active,
-        "allocation_effect": allocation_total,
-        "selection_effect": selection_total,
-        "interaction_effect": interaction_total,
-        "sector_detail": sector_df,
-    }
-
-
-# ══════════════════════════════════════════════════════════════
-#  2. Factor-Based Attribution (Multi-Factor Regression)
+#  1. Factor-Based Attribution (Multi-Factor Regression)
 # ══════════════════════════════════════════════════════════════
 
 
@@ -392,19 +251,52 @@ def factor_attribution(
 
 
 # ══════════════════════════════════════════════════════════════
-#  3. High-Level Attribution Summary
+#  2. High-Level Attribution Summary
 # ══════════════════════════════════════════════════════════════
+
+
+def _against_benchmark(weights: pd.Series, prices: pd.DataFrame, benchmark: str) -> Dict:
+    """Each holding's share of the gap from the benchmark: its weight times how
+    far its own return was from the benchmark's. With weights that sum to 1 they
+    add up to the whole gap.
+
+    There is no split into sector choice and stock choice. That needs the
+    benchmark's own sector weights, and one fund's price does not have them.
+    """
+    if benchmark not in prices.columns:
+        return {"portfolio_return": None, "benchmark_return": None, "holdings": []}
+    # First price to last: a skipped day still counts in the period
+    period = (prices.iloc[-1] / prices.iloc[0] - 1.0).astype(float)
+    market = float(period[benchmark])
+    rows = []
+    for ticker, weight in weights.items():
+        own = float(period[ticker])
+        known = np.isfinite(own) and np.isfinite(market)
+        rows.append(
+            {
+                "ticker": ticker,
+                "weight": float(weight),
+                "period_return": own if np.isfinite(own) else None,
+                "ahead": float(weight) * (own - market) if known else None,
+            }
+        )
+    rows.sort(key=lambda row: (row["ahead"] is None, -(row["ahead"] or 0.0)))
+    total = float((weights * period[weights.index]).sum(skipna=False))
+    return {
+        "portfolio_return": total if np.isfinite(total) else None,
+        "benchmark_return": market if np.isfinite(market) else None,
+        "holdings": rows,
+    }
 
 
 def get_attribution_summary(
     weights: pd.Series,
     prices: pd.DataFrame,
     benchmark_ticker: str = "SPY",
-    sector_map: Optional[Dict[str, str]] = None,
 ) -> Dict:
     """
-    High-level convenience function that runs Brinson and factor attribution,
-    computes tracking error, information ratio, and hit ratio.
+    How far each holding put the portfolio ahead of the benchmark, plus factor
+    attribution, tracking error, information ratio, and hit ratio.
 
     Parameters
     ----------
@@ -412,16 +304,16 @@ def get_attribution_summary(
         Ticker -> portfolio weight.
     prices : DataFrame
         DatetimeIndex x tickers closing prices, on the days every holding and the
-        benchmark have one. The benchmark must be a column (or Brinson is skipped).
+        benchmark have one. Without the benchmark there is no comparison.
     benchmark_ticker : str
         Column name for the benchmark in `prices`.
-    sector_map : dict, optional
-        Ticker -> sector. Defaults to DEFAULT_SECTOR_MAP.
 
     Returns
     -------
     dict
-        brinson : dict (Brinson attribution results, or None)
+        portfolio_return : float over the whole period, or None
+        benchmark_return : float over the whole period, or None
+        holdings : list of {ticker, weight, period_return, ahead}, most ahead first
         factor : dict (factor attribution results, or None)
         tracking_error : float
         information_ratio : float
@@ -435,9 +327,6 @@ def get_attribution_summary(
         n_days=len(returns),
         benchmark=benchmark_ticker,
     )
-
-    if sector_map is None:
-        sector_map = DEFAULT_SECTOR_MAP
 
     result: Dict = {}
     portfolio_tickers = [t for t in weights.index if t in returns.columns]
@@ -465,30 +354,7 @@ def get_attribution_summary(
     result["hit_ratio"] = _hit_ratio(active_daily)
     result["active_return_annual"] = float(np.mean(active_daily) * TRADING_DAYS)
 
-    # ── Brinson attribution (period-level) ─────────────────────
-    brinson_result = None
-    if has_benchmark:
-        try:
-            # First price to last: a skipped day still counts in the period
-            period = (prices.iloc[-1] / prices.iloc[0] - 1.0).astype(float)
-            # A single ETF is the whole benchmark
-            bm_weights = {benchmark_ticker: 1.0}
-
-            # Build portfolio weights dict
-            pw_dict = {t: float(w_aligned[t]) for t in portfolio_tickers}
-
-            brinson_result = brinson_attribution(
-                portfolio_weights=pw_dict,
-                benchmark_weights=bm_weights,
-                portfolio_returns=period[portfolio_tickers].to_dict(),
-                benchmark_returns={benchmark_ticker: period[benchmark_ticker]},
-                sector_map=sector_map,
-            )
-        except Exception as e:
-            logger.error("attribution.summary.brinson_failed", error=str(e))
-            brinson_result = None
-
-    result["brinson"] = brinson_result
+    result.update(_against_benchmark(w_aligned, prices, benchmark_ticker))
 
     # ── Factor attribution ─────────────────────────────────────
     factor_result = None
@@ -516,7 +382,7 @@ def get_attribution_summary(
         information_ratio=round(result["information_ratio"], 4),
         hit_ratio=round(result["hit_ratio"], 4),
         active_return_annual=round(result["active_return_annual"], 6),
-        has_brinson=brinson_result is not None,
+        n_holdings=len(result["holdings"]),
         has_factor=factor_result is not None,
     )
 

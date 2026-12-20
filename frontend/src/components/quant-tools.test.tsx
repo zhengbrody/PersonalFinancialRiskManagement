@@ -234,15 +234,14 @@ describe("backtest and attribution", () => {
             information_ratio: 0.6,
             hit_ratio: 0.55,
             active_return_annual: 0.03,
-            brinson: {
-              total_active_return: 0.03,
-              allocation_effect: 0.01,
-              selection_effect: 0.02,
-              interaction_effect: 0,
-              sector_detail: [
-                { sector: "Technology", weight_diff: 0.2, allocation_effect: 0.01, selection_effect: 0.02, total_effect: 0.03 },
-              ],
-            },
+            portfolio_return: 0.125,
+            benchmark_return: 0.1,
+            holdings: [
+              { ticker: "BBB", weight: 0.25, period_return: -0.1, ahead: -0.05 },
+              { ticker: "AAA", weight: 0.75, period_return: 0.2, ahead: 0.075 },
+            ],
+            start_date: "2024-03-07",
+            as_of: "2024-12-18",
             factor: { alpha: 0.02, r_squared: 0.88, residual_return: 0.005, factor_betas: { SPY: 1.05 }, factor_contributions: { SPY: 0.04 } },
           },
           error: null,
@@ -258,7 +257,10 @@ describe("backtest and attribution", () => {
 
     expect(await screen.findByText("Information ratio")).toBeInTheDocument();
     expect(screen.getByText("0.60")).toBeInTheDocument(); // IR
-    expect(screen.getByText(/brinson decomposition/i)).toBeInTheDocument();
+    expect(screen.getByText("2.5 points ahead of the S&P 500")).toBeInTheDocument();
+    expect(screen.getByText(/Today's holdings \+12\.5%, the S&P 500 \+10\.0%/)).toBeInTheDocument();
+    const rows = screen.getAllByRole("row").slice(1).map((r) => r.textContent);
+    expect(rows).toEqual(["AAA75%+20.0%+7.5", "BBB25%−10.0%−5.0"]);
   });
 
   it("attribution says which period it covers and what it leaves out", async () => {
@@ -266,7 +268,8 @@ describe("backtest and attribution", () => {
       envelope({
         data: {
           active_return_annual: 0.18,
-          brinson: null,
+          portfolio_return: null,
+          holdings: [],
           factor: null,
           notes: ["Starts on Mar 12, 2024, when BBB's prices begin.", "Your options are left out."],
         },

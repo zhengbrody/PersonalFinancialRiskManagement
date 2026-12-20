@@ -89,20 +89,12 @@ class BacktestResponse(BaseModel):
 # ── /api/v1/quant/attribution ──────────────────────────────────────
 
 
-class SectorEffectRow(BaseModel):
-    sector: str
-    weight_diff: Optional[float] = None
-    allocation_effect: Optional[float] = None
-    selection_effect: Optional[float] = None
-    total_effect: Optional[float] = None
-
-
-class BrinsonOut(BaseModel):
-    total_active_return: Optional[float] = None
-    allocation_effect: Optional[float] = None
-    selection_effect: Optional[float] = None
-    interaction_effect: Optional[float] = None
-    sector_detail: List[SectorEffectRow] = Field(default_factory=list)
+class HoldingAgainstBenchmark(BaseModel):
+    ticker: str
+    weight: float
+    period_return: Optional[float] = None
+    # weight x (its return - the benchmark's). The rows add up to the whole gap.
+    ahead: Optional[float] = None
 
 
 class FactorOut(BaseModel):
@@ -120,7 +112,10 @@ class AttributionResponse(BaseModel):
     information_ratio: Optional[float] = None
     hit_ratio: Optional[float] = None
     active_return_annual: Optional[float] = None
-    brinson: Optional[BrinsonOut] = None
+    # Whole period, not a yearly rate.
+    portfolio_return: Optional[float] = None
+    benchmark_return: Optional[float] = None
+    holdings: List[HoldingAgainstBenchmark] = Field(default_factory=list)
     factor: Optional[FactorOut] = None
     # The days measured: those on which every holding and the benchmark have a
     # price, and how many one-day returns they give.

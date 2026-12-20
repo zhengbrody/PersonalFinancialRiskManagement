@@ -1122,15 +1122,16 @@
             ],
             "title": "As Of"
           },
-          "brinson": {
+          "benchmark_return": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/BrinsonOut"
+                "type": "number"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Benchmark Return"
           },
           "factor": {
             "anyOf": [
@@ -1152,6 +1153,13 @@
               }
             ],
             "title": "Hit Ratio"
+          },
+          "holdings": {
+            "items": {
+              "$ref": "#/components/schemas/HoldingAgainstBenchmark"
+            },
+            "title": "Holdings",
+            "type": "array"
           },
           "information_ratio": {
             "anyOf": [
@@ -1181,6 +1189,17 @@
               }
             ],
             "title": "Observations"
+          },
+          "portfolio_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portfolio Return"
           },
           "start_date": {
             "anyOf": [
@@ -1621,63 +1640,6 @@
           "plan"
         ],
         "title": "BillingMeResponse",
-        "type": "object"
-      },
-      "BrinsonOut": {
-        "properties": {
-          "allocation_effect": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Allocation Effect"
-          },
-          "interaction_effect": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Interaction Effect"
-          },
-          "sector_detail": {
-            "items": {
-              "$ref": "#/components/schemas/SectorEffectRow"
-            },
-            "title": "Sector Detail",
-            "type": "array"
-          },
-          "selection_effect": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Selection Effect"
-          },
-          "total_active_return": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Total Active Return"
-          }
-        },
-        "title": "BrinsonOut",
         "type": "object"
       },
       "BrokerRequirementOut": {
@@ -11195,6 +11157,46 @@
           }
         },
         "title": "HistoricalScenariosOut",
+        "type": "object"
+      },
+      "HoldingAgainstBenchmark": {
+        "properties": {
+          "ahead": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ahead"
+          },
+          "period_return": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Return"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ticker",
+          "weight"
+        ],
+        "title": "HoldingAgainstBenchmark",
         "type": "object"
       },
       "HoldingChange": {
@@ -23457,63 +23459,6 @@
           "dimensions"
         ],
         "title": "ScoreResponse",
-        "type": "object"
-      },
-      "SectorEffectRow": {
-        "properties": {
-          "allocation_effect": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Allocation Effect"
-          },
-          "sector": {
-            "title": "Sector",
-            "type": "string"
-          },
-          "selection_effect": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Selection Effect"
-          },
-          "total_effect": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Total Effect"
-          },
-          "weight_diff": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Weight Diff"
-          }
-        },
-        "required": [
-          "sector"
-        ],
-        "title": "SectorEffectRow",
         "type": "object"
       },
       "SectorRowOut": {

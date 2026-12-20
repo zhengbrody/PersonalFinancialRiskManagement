@@ -46,23 +46,11 @@ def fake_attr(monkeypatch):
             "information_ratio": 0.6,
             "hit_ratio": 0.55,
             "active_return_annual": 0.03,
-            "brinson": {
-                "total_active_return": 0.03,
-                "allocation_effect": 0.01,
-                "selection_effect": 0.02,
-                "interaction_effect": 0.0,
-                "sector_detail": pd.DataFrame(
-                    [
-                        {
-                            "sector": "Technology",
-                            "weight_diff": 0.2,
-                            "allocation_effect": 0.01,
-                            "selection_effect": 0.02,
-                            "total_effect": 0.03,
-                        }
-                    ]
-                ),
-            },
+            "benchmark_return": 0.10,
+            "holdings": [
+                {"ticker": "AAPL", "weight": 0.6, "period_return": 0.2, "ahead": 0.06},
+                {"ticker": "MSFT", "weight": 0.4, "period_return": None, "ahead": None},
+            ],
             "factor": {
                 "alpha": 0.02,
                 "r_squared": 0.88,
@@ -84,8 +72,14 @@ def test_attribution_happy(test_client, mint_token, fake_attr):
     assert resp.status_code == 200, resp.json()
     data = resp.json()["data"]
     assert data["information_ratio"] == 0.6
-    assert data["brinson"]["allocation_effect"] == 0.01
-    assert data["brinson"]["sector_detail"][0]["sector"] == "Technology"
+    assert data["benchmark_return"] == 0.10
+    assert data["holdings"][0] == {
+        "ticker": "AAPL",
+        "weight": 0.6,
+        "period_return": 0.2,
+        "ahead": 0.06,
+    }
+    assert data["holdings"][1]["ahead"] is None
     assert data["factor"]["factor_betas"]["SPY"] == 1.05
 
 
@@ -136,8 +130,9 @@ def test_the_benchmark_covers_the_same_days_as_the_portfolio(
     data = resp.json()["data"]
 
     # From BBB's first price: AAA 100 to 121, BBB 40 to 54, SPY 400 to 440.
-    by_hand = 0.5 * 0.21 + 0.5 * 0.35 - 0.10
-    assert data["brinson"]["total_active_return"] == pytest.approx(by_hand)
+    assert data["benchmark_return"] == pytest.approx(0.10)
+    ahead = {row["ticker"]: row["ahead"] for row in data["holdings"]}
+    assert ahead == pytest.approx({"AAA": 0.5 * (0.21 - 0.10), "BBB": 0.5 * (0.35 - 0.10)})
     # One-day active returns: +12.5% on the 12th, +5% on the 97th, -5% on the
     # last, 84 flat days. None across the missing day.
     one_day = [0.5 * 0.25, *[0.0] * 84, 0.5 * 0.10, 0.5 * -0.10]
