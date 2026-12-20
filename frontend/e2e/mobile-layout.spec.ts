@@ -39,6 +39,9 @@ for (const width of [320, 390]) {
       route.fulfill({ json: { data: report, error: null, meta: { request_id: "e2e" } } }),
     );
     await page.goto("/analyze?view=drivers");
+    const sections = page.getByRole("tabpanel", { name: "Drivers" }).locator("details > summary");
+    await expect(sections.filter({ hasText: "What the account follows" })).toBeVisible();
+    for (const summary of await sections.all()) await summary.click();
     await expect(page.getByText("Factor betas").first()).toBeVisible();
     const charts = page.getByTestId("bar-chart");
     await expect(charts.first().locator("svg text").first()).toBeVisible();

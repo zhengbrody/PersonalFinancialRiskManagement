@@ -5,8 +5,9 @@
  * (POST /api/v1/risk/report_from_active). Used by both the Analyze
  * Drivers stage and `/portfolios/[id]/risk` so the report UI lives in one place.
  *
- * Sections: VaR/CVaR KPI tiles · factor betas · component VaR · stress test ·
- * macro betas · liquidity.
+ * The answer comes first: what stands out, what a bad day could cost, and which
+ * holdings carry the risk. Every professional table sits in a closed section
+ * that already says its main fact.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,6 +22,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { HorizontalBarChart, type BarDatum } from "@/components/ui/bar-chart";
 import { DataTable, type Column } from "@/components/ui/data-table";
+import { DetailSection } from "@/components/ui/detail-section";
 import { RegimeContextLine } from "@/components/regime-context";
 import { TickerBadge } from "@/components/ui/ticker-badge";
 import { Kpi } from "@/components/ui/kpi";
@@ -35,7 +37,6 @@ import { VarBacktest } from "@/components/var-backtest";
 import { LearnHint } from "@/components/learn-hint";
 import { RiskAlertsCard } from "@/components/risk-alerts-card";
 import { ReportExportButton } from "@/components/report-export-button";
-import { MetricTrend } from "@/components/metric-trend";
 import { ReportDeskStrip } from "@/components/desk-stat-strip";
 import { DiversificationCard } from "@/components/diversification-card";
 import { RollingVol } from "@/components/rolling-vol";
@@ -52,40 +53,25 @@ import {
   type HoldingFactorBetaRow,
   type LiquidityRow,
   type RiskReport,
-  type Scenarios,
   type StressAssetLoss,
 } from "@/lib/queries";
 import { alertsInputFromReport } from "@/lib/risk-alerts-input";
 import { explainInputFromReport } from "@/lib/risk-explain-input";
+import { portfolioBeta } from "@/lib/portfolio-beta";
 
-/**
- * The guided risk cockpit. Hierarchy: executive summary (AI, loads second) →
- * deterministic KPIs → ranked risk drivers → scenario explorer → detailed
- * sortable/filterable tables. The scenario sweep is fetched once alongside the
- * report so the shock selector switches with zero refetch.
- */
 export function ReportSections({ report, overallScore }: { report: RiskReport; overallScore?: number }) {
   const explainInput = useMemo(() => explainInputFromReport(report, overallScore), [report, overallScore]);
   const explain = useRiskExplain(explainInput);
-
-  // Proactive risk-alert input from the report we already have (report-level
-  // concentration + stress are the richest signals).
   const alertsInput = useMemo(() => alertsInputFromReport(report), [report]);
-
-  // Fire the −30%…+30% sweep once so the Scenario Explorer has data without a
-  // click. Holdings don't change within a mount, so a re-run of the report
-  // doesn't need a re-sweep.
-  const scenarios = useScenarios();
-  const varBacktest = useVarBacktest();
-  const fired = useRef(false);
   useEffect(() => {
-    if (!fired.current) {
-      fired.current = true;
-      scenarios.mutate();
-      varBacktest.mutate();
-      track("risk_report_opened"); // safe: no portfolio data
-    }
-  }, [scenarios, varBacktest]);
+    track("risk_report_opened"); // safe: no portfolio data
+  }, []);
+
+  const measured = report.dimensions.filter((d) => d.measurable);
+  const flagged = measured.filter((d) => d.status === "high" || d.status === "elevated").length;
+  const rolling = report.rolling_volatility;
+  const beta = portfolioBeta(report);
+  const days = report.liquidity.flatMap((row) => row.days_to_liquidate ?? []);
 
   return (
     <div className="space-y-6">
@@ -96,60 +82,112 @@ export function ReportSections({ report, overallScore }: { report: RiskReport; o
           label="Export risk report"
         />
       </div>
-      <ReportDeskStrip report={report} />
       <RiskDiagnosis
         explain={explain.data}
         loading={explain.isLoading}
         source="risk"
         title="Executive summary"
       />
-      <DataConfidence confidence={report.data_confidence} />
-      <RegimeContextLine />
       <RiskAlertsCard input={alertsInput} source="risk" />
-      <PortfolioValueSummary metrics={report} />
-      <KpiGrid report={report} />
       <LossesBreakdown losses={report.losses} financing={report.financing_resilience} />
-      <RiskDimensionsGrid dimensions={report.dimensions} />
-      <BenchmarkContext mine={report} />
-      <MetricTrend
-        metric="net_equity"
-        title="Total value over time"
-        description="Net equity snapshots saved from your Health Score runs."
-        kind="usd"
-      />
-      <MetricTrend
-        metric="annual_volatility"
-        title="Your volatility over time"
-        description="From the snapshots saved each time you score."
-        kind="pct"
-      />
-      {report.rolling_volatility && <RollingVol data={report.rolling_volatility} />}
       <RiskDrivers report={report} />
-      {report.concentration && (
-        <ConcentrationCard concentration={report.concentration} />
+      {report.concentration && <ConcentrationCard concentration={report.concentration} />}
+      <DataConfidence confidence={report.data_confidence} />
+      {report.data_quality_notes.length > 0 && (
+        <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
+          {report.data_quality_notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
       )}
-      {report.correlation && <DiversificationCard correlation={report.correlation} />}
-      <ScenarioExplorer
-        scenarios={scenarios.data}
-        loading={scenarios.isPending}
-        fallbackTotal={report.annual_volatility}
-      />
-      <VarBacktest data={varBacktest.data} loading={varBacktest.isPending} />
-      {fingerprintAxes(report).length >= 3 ? (
-        <div className="grid gap-6 lg:grid-cols-2">
+
+      <div className="border-b border-border">
+        <DetailSection
+          title="All risk figures"
+          fact={`volatility ${fmtPct(report.annual_volatility)}, Sharpe ${fmtNum(report.sharpe_ratio, 2)}`}
+        >
+          <ReportDeskStrip report={report} />
+          <KpiGrid report={report} />
+          <PortfolioValueSummary metrics={report} />
+          <RegimeContextLine />
+        </DetailSection>
+        {report.dimensions.length > 0 && (
+          <DetailSection
+            title="Each kind of risk"
+            fact={
+              measured.length > 0
+                ? `${flagged || "none"} of ${measured.length} above normal`
+                : "not enough data"
+            }
+          >
+            <RiskDimensionsGrid dimensions={report.dimensions} />
+          </DetailSection>
+        )}
+        <DetailSection title="Compared with the market" fact="S&P 500 and a 60/40 mix">
+          <BenchmarkContext mine={report} />
+        </DetailSection>
+        {rolling && (
+          <DetailSection
+            title="Calmer or choppier than usual"
+            fact={`${fmtPct(rolling.current)} now, ${fmtPct(rolling.median)} is usual`}
+          >
+            <RollingVol data={rolling} />
+          </DetailSection>
+        )}
+        {report.correlation && (
+          <DetailSection
+            title="How holdings move together"
+            fact={`average correlation ${fmtNum(report.correlation.avg_pairwise, 2)}`}
+          >
+            <DiversificationCard correlation={report.correlation} />
+          </DetailSection>
+        )}
+        <DetailSection title="If the whole market falls" fact="by 5% to 30%">
+          <ScenarioExplorer />
+          <StressSummary report={report} />
+        </DetailSection>
+        <DetailSection title="Has the loss estimate held up" fact="checked against past days">
+          <VarCheck />
+        </DetailSection>
+        <DetailSection
+          title="What the account follows"
+          fact={beta == null ? "market factors" : `market beta ${fmtNum(beta, 2)}`}
+        >
           <FactorBetasTable report={report} />
-          <RiskFingerprint report={report} />
-        </div>
-      ) : (
-        <FactorBetasTable report={report} />
-      )}
-      <HoldingFactorTable report={report} />
-      <ComponentVarTable report={report} />
-      <StressSummary report={report} />
-      {Object.keys(report.macro_betas).length > 0 && <MacroBetas report={report} />}
-      {report.liquidity.length > 0 && <LiquidityTable report={report} />}
+          {fingerprintAxes(report).length >= 3 && <RiskFingerprint report={report} />}
+          <HoldingFactorTable report={report} />
+          {Object.keys(report.macro_betas).length > 0 && <MacroBetas report={report} />}
+        </DetailSection>
+        <DetailSection title="Risk against return" fact="for each holding">
+          <ComponentVarTable report={report} />
+        </DetailSection>
+        {report.liquidity.length > 0 && (
+          <DetailSection
+            title="How long it would take to sell"
+            fact={days.length > 0 ? `${fmtNum(Math.max(...days), 1)} days at most` : "not known"}
+          >
+            <LiquidityTable report={report} />
+          </DetailSection>
+        )}
+      </div>
     </div>
   );
+}
+
+/** Run a request once, when the section that shows it is first opened. */
+function useOnMount(run: () => void) {
+  const ran = useRef(false);
+  useEffect(() => {
+    if (ran.current) return;
+    ran.current = true;
+    run();
+  }, [run]);
+}
+
+function VarCheck() {
+  const check = useVarBacktest();
+  useOnMount(check.mutate);
+  return <VarBacktest data={check.data} loading={check.isPending} />;
 }
 
 function KpiGrid({ report }: { report: RiskReport }) {
@@ -172,13 +210,6 @@ function KpiGrid({ report }: { report: RiskReport }) {
         source="Monte-Carlo VaR + factor regression on yfinance history"
         priceProvenance={report.price_provenance}
       />
-      {report.data_quality_notes.length > 0 && (
-        <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-muted-foreground">
-          {report.data_quality_notes.map((note, i) => (
-            <li key={i}>{note}</li>
-          ))}
-        </ul>
-      )}
     </section>
   );
 }
@@ -312,14 +343,11 @@ function driverNote(pct: number): string {
 
 const SCENARIO_SHOCKS = [-0.05, -0.1, -0.2, -0.3];
 
-function ScenarioExplorer({
-  scenarios,
-  loading,
-}: {
-  scenarios: Scenarios | undefined;
-  loading: boolean;
-  fallbackTotal: number | null;
-}) {
+/** The whole sweep arrives in one request, so choosing a move needs no other. */
+function ScenarioExplorer() {
+  const sweep = useScenarios();
+  useOnMount(sweep.mutate);
+  const scenarios = sweep.data;
   const [shock, setShock] = useState(-0.1);
 
   const point = useMemo(() => {
@@ -357,7 +385,7 @@ function ScenarioExplorer({
           ))}
         </div>
 
-        {loading && !scenarios ? (
+        {sweep.isPending && !scenarios ? (
           <Skeleton className="h-28" />
         ) : !point ? (
           <p className="text-sm text-muted-foreground">
@@ -566,7 +594,7 @@ function StressSummary({ report }: { report: RiskReport }) {
     { key: "ticker", header: "Ticker", render: (r) => <TickerBadge ticker={r.ticker} />, sortValue: (r) => r.ticker },
     {
       key: "loss",
-      header: "Loss",
+      header: "Change",
       align: "right",
       render: (r) => <span className="text-destructive">{fmtPct(r.loss_pct)}</span>,
       sortValue: (r) => r.loss_pct,
@@ -586,7 +614,7 @@ function StressSummary({ report }: { report: RiskReport }) {
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Market shock</p>
           <p className="font-mono">{fmtPct(report.stress_market_shock)}</p>
-          <p className="ml-6 text-[10px] uppercase tracking-wide text-muted-foreground">Portfolio loss</p>
+          <p className="ml-6 text-[10px] uppercase tracking-wide text-muted-foreground">Portfolio change</p>
           <p className="font-mono text-destructive">{fmtPct(report.stress_loss)}</p>
         </div>
         {report.stress_asset_losses.length > 0 && (
