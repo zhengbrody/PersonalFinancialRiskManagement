@@ -3022,6 +3022,7 @@ export const attributionSchema = z.looseObject({
   factor: factorSchema.nullable(),
   as_of: z.string().nullable().optional(),
   observations: z.number().nullable().optional(),
+  notes: z.array(z.string()).optional().default([]),
 });
 export type Attribution = z.infer<typeof attributionSchema>;
 

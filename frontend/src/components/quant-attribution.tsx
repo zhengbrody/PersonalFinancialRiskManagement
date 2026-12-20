@@ -71,6 +71,13 @@ export function QuantAttribution() {
 function AttributionResult({ data }: { data: Attribution }) {
   return (
     <div className="space-y-4">
+      {data.notes.length > 0 && (
+        <ul className="space-y-1 text-sm text-muted-foreground">
+          {data.notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi label="Active return (ann.)" value={pct(data.active_return_annual)} />
         <Kpi label="Tracking error" value={pct(data.tracking_error)} />
@@ -129,7 +136,7 @@ function AttributionResult({ data }: { data: Attribution }) {
       )}
       <DataProvenance
         asOf={data.as_of}
-        source="Brinson + factor regression on daily yfinance closes"
+        source="Daily closing prices"
         observations={data.observations}
       />
     </div>

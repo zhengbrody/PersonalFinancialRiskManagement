@@ -260,4 +260,23 @@ describe("backtest and attribution", () => {
     expect(screen.getByText("0.60")).toBeInTheDocument(); // IR
     expect(screen.getByText(/brinson decomposition/i)).toBeInTheDocument();
   });
+
+  it("attribution says which period it covers and what it leaves out", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      envelope({
+        data: {
+          active_return_annual: 0.18,
+          brinson: null,
+          factor: null,
+          notes: ["Starts on Mar 12, 2024, when BBB's prices begin.", "Your options are left out."],
+        },
+        error: null,
+        meta: { request_id: "r" },
+      }),
+    );
+    renderWithQuery(<QuantAttribution />);
+    await userEvent.click(screen.getByRole("button", { name: "Run attribution" }));
+    expect(await screen.findByText(/when BBB's prices begin/)).toBeInTheDocument();
+    expect(screen.getByText("Your options are left out.")).toBeInTheDocument();
+  });
 });

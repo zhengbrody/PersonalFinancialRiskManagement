@@ -332,10 +332,10 @@ export interface paths {
          *     fee/tax scans, metric glossary), then return ONE answer in the fixed
          *     six-section format. A model may only choose which of our sentences to show.
          *
-         *     Unlike ``/chat`` this does NOT require an active portfolio — ticker /
-         *     compare / macro / explain intents answer with no holdings. Evidence
-         *     gathering is fail-soft (a dead provider just thins the evidence).
-         *     Credit-gated (LLM); fail-open on a metering blip; data-only without a key.
+         *     No active portfolio is required: ticker / compare / macro / explain intents
+         *     answer with no holdings. Evidence gathering is fail-soft (a dead provider
+         *     just thins the evidence). Credit-gated (LLM); fail-open on a metering blip;
+         *     data-only without a key.
          */
         post: operations["copilot_ask_endpoint_api_v1_copilot_ask_post"];
         delete?: never;
@@ -355,61 +355,6 @@ export interface paths {
         put?: never;
         /** Scenario */
         post: operations["scenario_api_v1_copilot_cash_secured_put_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/copilot/chat": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Chat with the AI Portfolio Copilot about the active portfolio
-         * @description Answer a chat turn about the caller's active portfolio.
-         *
-         *     Flow:
-         *       1. Resolve positions + score (422 codes on empty/unpriceable data).
-         *       2. Gate on the user's monthly chat quota (429 when exhausted;
-         *          fail-OPEN on a Supabase blip — availability over strict metering).
-         *       3. Dispatch to the orchestrator with the LLM callable (or ``None``
-         *          → deterministic templates).
-         */
-        post: operations["copilot_chat_endpoint_api_v1_copilot_chat_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/copilot/chat/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Streaming (SSE) Copilot chat — answer tokens arrive as written
-         * @description Same as /chat but **streams** the answer over Server-Sent Events so
-         *     the UI renders text as it's generated instead of waiting for the whole
-         *     turn. Events: ``status`` (phase), ``delta`` ({text}), ``done``
-         *     ({agent_name, grounded_in, risk_levers}), ``error`` ({code, message}).
-         *
-         *     Auth is enforced up-front (a 401 here is a normal HTTP error, not an SSE
-         *     frame). Everything after the stream starts is reported via SSE events —
-         *     a 422 (no portfolio) / 429 (quota) becomes an ``error`` event so the
-         *     client maps it to the same friendly CTA as the non-streaming route.
-         */
-        post: operations["copilot_chat_stream_endpoint_api_v1_copilot_chat_stream_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2802,8 +2747,14 @@ export interface components {
             hit_ratio?: number | null;
             /** Information Ratio */
             information_ratio?: number | null;
+            /** Notes */
+            notes?: string[];
             /** Observations */
             observations?: number | null;
+            /** Start Date */
+            start_date?: string | null;
+            /** Start Limited By */
+            start_limited_by?: string[];
             /** Tracking Error */
             tracking_error?: number | null;
         };
@@ -2865,8 +2816,12 @@ export interface components {
             end_date: string;
             /** Equity Curve */
             equity_curve?: components["schemas"]["CurvePoint"][];
+            /** Notes */
+            notes?: string[];
             /** Start Date */
             start_date: string;
+            /** Start Limited By */
+            start_limited_by?: string[];
             stats: components["schemas"]["BacktestStats"];
             /**
              * Strategy
@@ -3386,44 +3341,6 @@ export interface components {
             ticker: string;
             /** Value */
             value?: number | null;
-        };
-        /**
-         * ChatRequest
-         * @description One chat turn from the user. The orchestrator routes the message
-         *     to the right agent (analyzer / optimizer); we don't parse intent
-         *     here.
-         */
-        ChatRequest: {
-            /** Message */
-            message: string;
-        };
-        /**
-         * ChatResponse
-         * @description JSON view of ``domain.models.AgentResponse``.
-         *
-         *     ``grounded_in`` carries the engine's exact metrics so a consumer can
-         *     verify the markdown reply matches the deterministic numbers.
-         */
-        ChatResponse: {
-            /** Agent Name */
-            agent_name: string;
-            /**
-             * Ai Generated
-             * @default false
-             */
-            ai_generated?: boolean;
-            /** Grounded In */
-            grounded_in?: {
-                [key: string]: unknown;
-            };
-            /** Response Markdown */
-            response_markdown: string;
-            /** Risk Levers */
-            risk_levers?: {
-                [key: string]: unknown;
-            }[];
-            /** Tool Trace */
-            tool_trace?: string[];
         };
         /** CheckFinding */
         CheckFinding: {
@@ -4682,14 +4599,6 @@ export interface components {
         /** Envelope[ChangeComparison] */
         Envelope_ChangeComparison_: {
             data?: components["schemas"]["ChangeComparison"] | null;
-            error?: components["schemas"]["ErrorOut"] | null;
-            meta: components["schemas"]["MetaOut"];
-        } & {
-            [key: string]: unknown;
-        };
-        /** Envelope[ChatResponse] */
-        Envelope_ChatResponse_: {
-            data?: components["schemas"]["ChatResponse"] | null;
             error?: components["schemas"]["ErrorOut"] | null;
             meta: components["schemas"]["MetaOut"];
         } & {
@@ -12049,72 +11958,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_CashSecuredPutResult_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    copilot_chat_endpoint_api_v1_copilot_chat_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Envelope_ChatResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    copilot_chat_stream_endpoint_api_v1_copilot_chat_stream_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChatRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

@@ -1164,6 +1164,13 @@
             ],
             "title": "Information Ratio"
           },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
           "observations": {
             "anyOf": [
               {
@@ -1174,6 +1181,24 @@
               }
             ],
             "title": "Observations"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "start_limited_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Start Limited By",
+            "type": "array"
           },
           "tracking_error": {
             "anyOf": [
@@ -1282,9 +1307,23 @@
             "title": "Equity Curve",
             "type": "array"
           },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
           "start_date": {
             "title": "Start Date",
             "type": "string"
+          },
+          "start_limited_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Start Limited By",
+            "type": "array"
           },
           "stats": {
             "$ref": "#/components/schemas/BacktestStats"
@@ -2616,66 +2655,6 @@
           "ticker"
         ],
         "title": "ChangeRow",
-        "type": "object"
-      },
-      "ChatRequest": {
-        "description": "One chat turn from the user. The orchestrator routes the message\nto the right agent (analyzer / optimizer); we don't parse intent\nhere.",
-        "properties": {
-          "message": {
-            "maxLength": 4000,
-            "minLength": 1,
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "message"
-        ],
-        "title": "ChatRequest",
-        "type": "object"
-      },
-      "ChatResponse": {
-        "description": "JSON view of ``domain.models.AgentResponse``.\n\n``grounded_in`` carries the engine's exact metrics so a consumer can\nverify the markdown reply matches the deterministic numbers.",
-        "properties": {
-          "agent_name": {
-            "title": "Agent Name",
-            "type": "string"
-          },
-          "ai_generated": {
-            "default": false,
-            "title": "Ai Generated",
-            "type": "boolean"
-          },
-          "grounded_in": {
-            "additionalProperties": true,
-            "title": "Grounded In",
-            "type": "object"
-          },
-          "response_markdown": {
-            "title": "Response Markdown",
-            "type": "string"
-          },
-          "risk_levers": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Risk Levers",
-            "type": "array"
-          },
-          "tool_trace": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Tool Trace",
-            "type": "array"
-          }
-        },
-        "required": [
-          "agent_name",
-          "response_markdown"
-        ],
-        "title": "ChatResponse",
         "type": "object"
       },
       "CheckFinding": {
@@ -6223,39 +6202,6 @@
           "meta"
         ],
         "title": "Envelope[ChangeComparison]",
-        "type": "object"
-      },
-      "Envelope_ChatResponse_": {
-        "additionalProperties": true,
-        "properties": {
-          "data": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ChatResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "error": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ErrorOut"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "meta": {
-            "$ref": "#/components/schemas/MetaOut"
-          }
-        },
-        "required": [
-          "meta"
-        ],
-        "title": "Envelope[ChatResponse]",
         "type": "object"
       },
       "Envelope_CheckoutSessionResponse_": {
@@ -27297,7 +27243,7 @@
     },
     "/api/v1/copilot/ask": {
       "post": {
-        "description": "Copilot 2.0: classify the message into one of 8 intents, gather\ndeterministic evidence (ticker FactPacks, portfolio score, macro regime,\nfee/tax scans, metric glossary), then return ONE answer in the fixed\nsix-section format. A model may only choose which of our sentences to show.\n\nUnlike ``/chat`` this does NOT require an active portfolio \u2014 ticker /\ncompare / macro / explain intents answer with no holdings. Evidence\ngathering is fail-soft (a dead provider just thins the evidence).\nCredit-gated (LLM); fail-open on a metering blip; data-only without a key.",
+        "description": "Copilot 2.0: classify the message into one of 8 intents, gather\ndeterministic evidence (ticker FactPacks, portfolio score, macro regime,\nfee/tax scans, metric glossary), then return ONE answer in the fixed\nsix-section format. A model may only choose which of our sentences to show.\n\nNo active portfolio is required: ticker / compare / macro / explain intents\nanswer with no holdings. Evidence gathering is fail-soft (a dead provider\njust thins the evidence). Credit-gated (LLM); fail-open on a metering blip;\ndata-only without a key.",
         "operationId": "copilot_ask_endpoint_api_v1_copilot_ask_post",
         "requestBody": {
           "content": {
@@ -27373,88 +27319,6 @@
           }
         },
         "summary": "Scenario",
-        "tags": [
-          "copilot"
-        ]
-      }
-    },
-    "/api/v1/copilot/chat": {
-      "post": {
-        "description": "Answer a chat turn about the caller's active portfolio.\n\nFlow:\n  1. Resolve positions + score (422 codes on empty/unpriceable data).\n  2. Gate on the user's monthly chat quota (429 when exhausted;\n     fail-OPEN on a Supabase blip \u2014 availability over strict metering).\n  3. Dispatch to the orchestrator with the LLM callable (or ``None``\n     \u2192 deterministic templates).",
-        "operationId": "copilot_chat_endpoint_api_v1_copilot_chat_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChatRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_ChatResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Chat with the AI Portfolio Copilot about the active portfolio",
-        "tags": [
-          "copilot"
-        ]
-      }
-    },
-    "/api/v1/copilot/chat/stream": {
-      "post": {
-        "description": "Same as /chat but **streams** the answer over Server-Sent Events so\nthe UI renders text as it's generated instead of waiting for the whole\nturn. Events: ``status`` (phase), ``delta`` ({text}), ``done``\n({agent_name, grounded_in, risk_levers}), ``error`` ({code, message}).\n\nAuth is enforced up-front (a 401 here is a normal HTTP error, not an SSE\nframe). Everything after the stream starts is reported via SSE events \u2014\na 422 (no portfolio) / 429 (quota) becomes an ``error`` event so the\nclient maps it to the same friendly CTA as the non-streaming route.",
-        "operationId": "copilot_chat_stream_endpoint_api_v1_copilot_chat_stream_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ChatRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Streaming (SSE) Copilot chat \u2014 answer tokens arrive as written",
         "tags": [
           "copilot"
         ]
