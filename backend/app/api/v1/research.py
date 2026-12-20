@@ -34,6 +34,11 @@ router = APIRouter(prefix="/api/v1/research", tags=["research"])
 
 _log = logging.getLogger(__name__)
 
+# What one ordering call can cost, for the usage record: the fixed instructions
+# and the answer's limit (see risk_explain.ask_for_choice).
+_ORDER_PROMPT_TOKENS = 200
+_ORDER_MAX_TOKENS = 200
+
 
 @router.get(
     "/fact_pack/{ticker}",
@@ -207,7 +212,7 @@ def research_bundle(
     # Reuses the fp/dcf/earn already built above (no duplicate engine pass).
     thesis = safe(
         "research.bundle.thesis",
-        lambda: rthesis.build_thesis(tk, llm_callable=None, fp=fp, dcf=dcf, earn=earn),
+        lambda: rthesis.build_thesis(tk, fp=fp, dcf=dcf, earn=earn),
     )
     news = safe(
         "research.bundle.news",
@@ -406,7 +411,7 @@ def analyst_report(
 
 @router.post(
     "/{ticker}/thesis",
-    summary="AI-grounded bull/bear/monitor thesis over deterministic evidence (credit-gated)",
+    summary="Bull and bear points, with the order picked by a model (credit-gated)",
     response_model=Envelope[dict],
 )
 def research_thesis(
@@ -414,68 +419,62 @@ def research_thesis(
     ticker: str = Path(min_length=1, max_length=20),
     user: AuthedUser = Depends(require_user),
 ):
-    """Bull/bear debate + what-to-monitor + management questions, written by the
-    LLM over the deterministic FactPack/DCF/earnings evidence ONLY (no invented
-    numbers — validated + flagged; no buy/sell/hold). No LLM key / failure →
-    deterministic fallback. Credit-gated; cache hit is free."""
+    """The bull and bear points built from the figures on the page. A model may
+    only pick which of those sentences come first. Credits are checked only when
+    it is about to be asked, and the same sentences are never paid for twice."""
     started = time.perf_counter()
     tk = ticker.strip().upper()
+    try:
+        thesis = rthesis.build_thesis(tk, **rthesis._gather(tk))
+    except Exception as exc:  # noqa: BLE001 - the engines are fail-soft; backstop
+        _log.warning("research.thesis.failed ticker=%s err=%s", tk, type(exc).__name__)
+        raise unprocessable(f"Could not build the bull and bear points for {tk!r}.") from exc
+
+    def reply(out: dict):
+        return ok({"thesis": out}, request=request, started_at=started)
+
+    found = rthesis.sentences(thesis)
+    if not found:
+        return reply(thesis.model_dump())
 
     from ...services.ai_cache import verdict_cache
-    from ...services.ai_telemetry import input_hash
+    from ...services.ai_telemetry import input_hash, record_ai_call
+    from ...services.llm_client import get_llm_callable, served_by
 
-    cache_key = input_hash(f"thesis:{tk}")
+    # Everything shown is in the key, not only the sentences a model may move.
+    shown = thesis.model_dump(exclude={"generated_at"})
+    cache_key = input_hash(json.dumps([rthesis.THESIS_VERSION, shown]))
     cached = verdict_cache.get(cache_key)
     if cached is not None:
-        return ok({"thesis": cached}, request=request, started_at=started)
-
-    from ...services.llm_client import get_llm_callable
-
+        return reply(cached)
     llm = get_llm_callable(with_tools=False)
-    if llm is not None:
-        from libs.billing.usage import ESTIMATED_COST_USD, QuotaExceeded, check_credits
+    if llm is None:
+        return reply(thesis.model_dump())
 
-        try:
-            check_credits(
-                user.id, email=user.email, estimated_cost_usd=ESTIMATED_COST_USD["analysis"]
-            )
-        except QuotaExceeded as exc:
-            raise too_many_requests(str(exc)) from exc
-        except Exception as exc:  # noqa: BLE001 - fail-open on a metering blip
-            _log.warning("research.thesis.credit_check_failed reason=%s", type(exc).__name__)
+    from libs.billing.costs import estimate_tokens
+    from libs.billing.usage import ESTIMATED_COST_USD, QuotaExceeded, check_credits
 
     try:
-        out = rthesis.build_thesis(tk, llm_callable=llm)
-    except Exception as exc:  # noqa: BLE001 - builder is fail-soft; backstop
-        _log.warning("research.thesis.failed ticker=%s err=%s", tk, type(exc).__name__)
-        raise unprocessable(f"Could not build a thesis for {tk!r}.") from exc
+        check_credits(user.id, email=user.email, estimated_cost_usd=ESTIMATED_COST_USD["analysis"])
+    except QuotaExceeded as exc:
+        raise too_many_requests(str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - fail-open on a metering blip
+        _log.warning("research.thesis.credit_check_failed reason=%s", type(exc).__name__)
 
-    from ...services.llm_client import served_by
-
-    if served_by(llm) is not None:  # paid for, even if the output was discarded
-        _record_thesis_cost(user.id, out, started, llm, input_hash_value=cache_key)
-    if llm is not None and out.ai_generated:
+    out = rthesis.order_thesis(thesis, llm)
+    if served_by(llm) is not None:  # paid for, even when the answer was refused
+        record_ai_call(
+            user.id,
+            "analysis",
+            llm=llm,
+            tokens_in=estimate_tokens(json.dumps(found)) + _ORDER_PROMPT_TOKENS,
+            tokens_out=_ORDER_MAX_TOKENS,
+            latency_ms=(time.perf_counter() - started) * 1000,
+            input_hash=cache_key,
+        )
+    if out.ai_generated:
         verdict_cache.put(cache_key, out.model_dump())
-    return ok({"thesis": out.model_dump()}, request=request, started_at=started)
-
-
-def _record_thesis_cost(
-    user_id: str, thesis, started: float, llm: object, *, input_hash_value: str
-) -> None:
-    from libs.billing.costs import estimate_tokens
-
-    from ...services.ai_telemetry import record_ai_call
-
-    body = json.dumps(thesis.model_dump(), default=str)
-    record_ai_call(
-        user_id,
-        "analysis",
-        llm=llm,
-        tokens_in=1500,  # evidence + system prompt (rough)
-        tokens_out=estimate_tokens(body),
-        latency_ms=(time.perf_counter() - started) * 1000,
-        input_hash=input_hash_value,
-    )
+    return reply(out.model_dump())
 
 
 @router.get(

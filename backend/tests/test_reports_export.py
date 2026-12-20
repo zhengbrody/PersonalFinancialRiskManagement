@@ -18,9 +18,11 @@ from backend.app.schemas.options import (
     PayoffPointOut,
 )
 from backend.app.schemas.research import (
+    DataQuality,
     DimensionScore,
     FactPack,
     ResearchVerdict,
+    SourceRef,
     ValuationBlock,
 )
 from backend.app.schemas.risk import (
@@ -138,6 +140,31 @@ def test_ticker_report_says_when_there_is_nothing_to_judge():
     assert html.count("<td>No data</td>") == 5 and "—/100" not in html
     assert "None of our checks raised a warning." not in html and "No risk flags" not in html
     assert html.count("There is not enough data to judge") == 2
+
+
+def test_ticker_report_names_its_sources_in_plain_words():
+    fp = FactPack(
+        ticker="TST",
+        data_quality=DataQuality(
+            coverage=0.3,
+            sources=[
+                SourceRef(field="fundamentals", source="fmp+yfinance", coverage=0.6),
+                SourceRef(field="peers", source="unavailable", coverage=0.0),
+            ],
+            warnings=["fmp_key_missing", "no_income_statement"],
+        ),
+    )
+    html = report_html.render_ticker_report(fp, None)
+    assert "<td>Profitability and valuation</td><td>FMP + Yahoo Finance</td><td>60%</td>" in html
+    assert "<td>Similar companies</td><td>Not available</td><td>—</td>" in html
+    for word in (
+        "fmp_key_missing",
+        "no_income_statement",
+        "unavailable",
+        "Provenance",
+        "provenance",
+    ):
+        assert word not in html
 
 
 def test_options_report_renders_strategy_payoff_svg():

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from .confidence import DataConfidence, FieldAgreement
 
@@ -221,6 +221,40 @@ class VerdictRequest(BaseModel):
 # ════════════════════════════════════════════════════════════════════
 
 
+# What the page and the report call each dataset, and why one can be absent.
+_DATASET_WORDS = {
+    "profile": "Company profile",
+    "income_quarterly": "Quarterly results",
+    "income_annual": "Annual results",
+    "financials": "Financial statements",
+    "earnings_estimates": "Analyst estimates",
+    "transcript": "Earnings call transcript",
+    "peers": "Similar companies",
+    "return_1y": "One-year returns",
+    "equity_market_value": "Market value",
+    "diluted_shares": "Share count",
+    "subject.pe": "P/E",
+    "subject.forward_pe": "Forward P/E",
+    "subject.ps": "P/S",
+    "subject.roe": "Return on equity",
+    "subject.roic": "Return on invested capital",
+    "subject.fcf_margin": "Free cash flow margin",
+    "subject.ev_sales": "EV/Sales",
+    "subject.ev_ebitda": "EV/EBITDA",
+}
+_REASON_WORDS = {
+    "insufficient_history": "shorter history than usual",
+    "provider_error": "could not be loaded, try again later",
+    "actuals_only": "past results only",
+    "default_used": "not reported, so a typical value is used",
+}
+
+
+def dataset_words(dataset: str) -> str:
+    name = dataset.removeprefix("subject.").replace("_", " ")
+    return _DATASET_WORDS.get(dataset, name[:1].upper() + name[1:])
+
+
 class DataProvenanceItem(BaseModel):
     """Where one dataset came from and when — provenance is per-dataset, always
     present so the UI can show source + freshness + coverage."""
@@ -239,6 +273,11 @@ class MissingDataItem(BaseModel):
 
     dataset: str
     reason: str  # "provider_error" | "no_key" | "empty" | "insufficient_history" | "unsupported"
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def text(self) -> str:
+        return f"{dataset_words(self.dataset)}: {_REASON_WORDS.get(self.reason, 'not available')}"
 
 
 class CompanySnapshot(BaseModel):

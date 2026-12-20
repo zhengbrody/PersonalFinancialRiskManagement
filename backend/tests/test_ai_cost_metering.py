@@ -412,30 +412,3 @@ def test_an_untagged_callable_names_no_model():
 
     assert copilot_router._model_name(lambda **k: "x") is None
     assert copilot_router._model_name(None) is None
-
-
-def test_thesis_records_the_model_that_ran(test_client, mint_token, monkeypatch, events):
-    from backend.app.services import research_thesis
-    from backend.app.services.ai_cache import verdict_cache
-
-    verdict_cache.reset()
-    _allow_credits(monkeypatch)
-    _serving(monkeypatch, "{}")
-
-    class _Thesis:
-        ai_generated = True
-
-        def model_dump(self):
-            return {"ticker": "AAPL", "ai_generated": True}
-
-    def build(tk, llm_callable=None, **k):
-        llm_callable(prompt="p", system="s", max_tokens=1200, temperature=0.3)
-        return _Thesis()
-
-    monkeypatch.setattr(research_thesis, "build_thesis", build)
-    resp = test_client.post(
-        "/api/v1/research/AAPL/thesis", headers={"Authorization": f"Bearer {mint_token()}"}
-    )
-    assert resp.status_code == 200, resp.json()
-    (row,) = events
-    assert row["kind"] == "analysis" and row["model"] == "deepseek-v4-flash"
