@@ -11,11 +11,12 @@
  */
 
 import type { Page } from "@playwright/test";
+import { compareOf, historyOf, overviewOf } from "./account-book";
 import { E2E_USER } from "./auth";
 
 // The frontend validates the wrapper on every response: `meta.request_id` is a
 // required string (see src/lib/api.ts envelopeSchema), so the stub must include it.
-const envelope = (data: unknown) =>
+export const envelope = (data: unknown) =>
   JSON.stringify({ data, error: null, meta: { request_id: "e2e-stub", elapsed_ms: 0 } });
 
 /** Drives the dashboard hero + the Analyze Overview. Matches scoreResponseSchema. */
@@ -174,21 +175,6 @@ const INSIGHTS = {
   missing_data: [],
 };
 
-/** Server-Sent-Events frames for the streaming /copilot/chat/stream path. The
- * deltas concatenate into the assistant bubble; `done` carries the metadata. */
-const SSE_STREAM = [
-  "event: delta",
-  'data: {"text":"Your portfolio looks reasonably "}',
-  "",
-  "event: delta",
-  'data: {"text":"balanced for your current risk level."}',
-  "",
-  "event: done",
-  'data: {"agent_name":"Portfolio Copilot","grounded_in":{"overall_score":782},"ai_generated":true}',
-  "",
-  "",
-].join("\n");
-
 export async function mockBackend(page: Page): Promise<void> {
   // ── external hosts: never reach the network ──────────────────────
   await page.route(
@@ -239,11 +225,30 @@ export async function mockBackend(page: Page): Promise<void> {
         user_id: E2E_USER.id,
         email: E2E_USER.email,
         portfolios: [
-          { id: "pf1", user_id: E2E_USER.id, name: "My Portfolio", holdings: { SPY: { shares: 10 } }, is_default: true,
-            margin_loan: 0, contributed_capital: 95000, cash_balance: 5000, created_at: null, updated_at: null },
+          { id: "pf1", user_id: E2E_USER.id, name: "My Portfolio", is_default: true,
+            holdings: { AAA: { shares: 100 }, BBB: { shares: 60 }, CCC: { shares: 40 } },
+            margin_loan: 0, contributed_capital: 23000, cash_balance: 5000, created_at: null, updated_at: null },
         ],
       }),
     }),
+  );
+  // The account endpoints answer for the book they were asked about (Book 1).
+  const json = (data: unknown) => ({
+    status: 200, contentType: "application/json", body: envelope(data),
+  });
+  await page.route("**/api/v1/account/overview?**", (route) => {
+    const asked = new URL(route.request().url()).searchParams;
+    return route.fulfill(
+      json(overviewOf(asked.get("expected_portfolio_id")!, Number(asked.get("shock_pct")))),
+    );
+  });
+  await page.route("**/api/v1/account/value_history?**", (route) =>
+    route.fulfill(
+      json(historyOf(new URL(route.request().url()).searchParams.get("expected_portfolio_id")!)),
+    ),
+  );
+  await page.route("**/api/v1/account/compare", (route) =>
+    route.fulfill(json(compareOf(route.request().postDataJSON()))),
   );
   // Empty saved plans → the Action Plan stage shows its empty state, not an error.
   await page.route("**/api/v1/risk/plans**", (route) =>
@@ -285,8 +290,5 @@ export async function mockBackend(page: Page): Promise<void> {
   });
   await page.route("**/api/v1/copilot/insights", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: envelope(INSIGHTS) }),
-  );
-  await page.route("**/api/v1/copilot/chat/stream", (route) =>
-    route.fulfill({ status: 200, contentType: "text/event-stream", body: SSE_STREAM }),
   );
 }

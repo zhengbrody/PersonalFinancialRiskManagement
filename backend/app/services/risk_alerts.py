@@ -12,20 +12,24 @@ Thresholds live here, documented in one place, so the rules are auditable.
 from __future__ import annotations
 
 from ..schemas.risk_alerts import RiskAlert, RiskAlertsInput
+from .risk_explain import (
+    CONCENTRATION_HIGH,
+    CONCENTRATION_NOTE,
+    LEVERAGE_HIGH,
+    LEVERAGE_NOTE,
+    SECTOR_HIGH,
+    SECTOR_NOTE,
+    drawdown_loss,
+    return_to_loss,
+)
 
-# ── tunable thresholds (aligned with risk_explain.py where shared) ──────────
-_CONC_HIGH = 0.40  # one name ≥40% of VaR
-_CONC_MOD = 0.30
-_SECTOR_HIGH = 0.50  # one sector ≥50% of the book
-_SECTOR_MOD = 0.35
-_LEV_HIGH = 2.0  # gross/equity leverage
-_LEV_MOD = 1.5
+# ── tunable thresholds (the diagnosis shares the ones imported above) ───────
 _STRESS_HIGH = 0.25  # ≥25% loss under the stress shock
 _STRESS_MOD = 0.15
 _VOL_HIGH = 0.30  # 30% annualized
 _VOL_MOD = 0.22
-_DD_HIGH = -0.45  # max drawdown at/under −45%
-_DD_MOD = -0.32
+_DD_HIGH = 0.45  # fall from a past high, as a positive fraction
+_DD_MOD = 0.32
 
 _SEVERITY_RANK = {"high": 3, "elevated": 2, "moderate": 1, "low": 0}
 
@@ -65,16 +69,24 @@ def build_risk_alerts(inp: RiskAlertsInput, *, limit: int = 5) -> list[RiskAlert
     name = top.ticker if top else (conc.top_holding_ticker if conc else None)
     weight = top.pct if top else (conc.top_holding_weight if conc else None)
     if name and weight is not None:
-        sev = "high" if weight >= _CONC_HIGH else "elevated" if weight >= _CONC_MOD else None
+        sev = (
+            "high"
+            if weight >= CONCENTRATION_HIGH
+            else "elevated" if weight >= CONCENTRATION_NOTE else None
+        )
         if sev:
             alerts.append(
                 RiskAlert(
                     type="concentration",
                     key=_key("concentration", sev, name),
                     severity=sev,
-                    headline=f"{name} drives {_pct(weight)} of your risk",
-                    detail=f"A single position concentrates much of your downside in {name}.",
-                    metric=f"{_pct(weight)} of portfolio VaR",
+                    headline=(
+                        f"{name} drives {_pct(weight)} of your risk"
+                        if top
+                        else f"{name} is {_pct(weight)} of your holdings"
+                    ),
+                    detail=f"A large part of any loss would come from {name}.",
+                    metric=f"{_pct(weight)} of {'portfolio VaR' if top else 'holdings'}",
                     ask_copilot=f"Why is {name} the biggest risk in my portfolio?",
                 )
             )
@@ -82,7 +94,7 @@ def build_risk_alerts(inp: RiskAlertsInput, *, limit: int = 5) -> list[RiskAlert
     # ── sector / theme concentration ────────────────────────────────────────
     if conc and conc.top_sector and conc.top_sector_weight is not None:
         w = conc.top_sector_weight
-        sev = "high" if w >= _SECTOR_HIGH else "elevated" if w >= _SECTOR_MOD else None
+        sev = "high" if w >= SECTOR_HIGH else "elevated" if w >= SECTOR_NOTE else None
         if sev:
             alerts.append(
                 RiskAlert(
@@ -99,7 +111,7 @@ def build_risk_alerts(inp: RiskAlertsInput, *, limit: int = 5) -> list[RiskAlert
     # ── margin fragility ────────────────────────────────────────────────────
     if inp.leverage and inp.leverage > 1.0001:
         lev = inp.leverage
-        sev = "high" if lev >= _LEV_HIGH else "elevated" if lev >= _LEV_MOD else "moderate"
+        sev = "high" if lev >= LEVERAGE_HIGH else "elevated" if lev >= LEVERAGE_NOTE else "moderate"
         cost = inp.margin_cost_annual
         cost_txt = f", costing ~{cost * 100:.1f}%/yr" if cost else ""
         alerts.append(
@@ -115,20 +127,27 @@ def build_risk_alerts(inp: RiskAlertsInput, *, limit: int = 5) -> list[RiskAlert
         )
 
     # ── stress loss ─────────────────────────────────────────────────────────
-    if inp.stress_loss is not None and inp.stress_loss >= _STRESS_MOD:
-        sev = "high" if inp.stress_loss >= _STRESS_HIGH else "elevated"
+    # ``stress_loss`` is the report's signed return: a book that gains in the
+    # scenario has nothing to warn about.
+    stress = return_to_loss(inp.stress_loss)
+    if stress is not None and stress >= _STRESS_MOD:
+        sev = "high" if stress >= _STRESS_HIGH else "elevated"
         shock = inp.stress_market_shock
-        shock_txt = f"A {_pct(abs(shock))} market drop" if shock else "A market shock"
-        worst = sorted(inp.stress_asset_losses, key=lambda r: r.loss_pct)[:1]
-        worst_txt = f" {worst[0].ticker} leads the loss." if worst else ""
+        shock_txt = (
+            f"A {_pct(abs(shock))} market {'drop' if shock < 0 else 'rise'}"
+            if shock
+            else "The modelled market move"
+        )
+        worst = min(inp.stress_asset_losses, key=lambda r: r.loss_pct, default=None)
+        worst_txt = f" {worst.ticker} falls the most." if worst and worst.loss_pct < 0 else ""
         alerts.append(
             RiskAlert(
                 type="stress",
                 key=_key("stress", sev),
                 severity=sev,
-                headline=f"{shock_txt} ≈ −{_pct(inp.stress_loss)} of your book",
-                detail=f"Your largest modelled stress loss is material.{worst_txt}",
-                metric=f"−{_pct(inp.stress_loss)} under stress",
+                headline=f"{shock_txt} would cost about {_pct(stress)}",
+                detail=f"That is a large loss for one market move.{worst_txt}",
+                metric=f"-{_pct(stress)} in this scenario",
                 ask_copilot="What would hurt my portfolio most in a crash?",
             )
         )
@@ -159,22 +178,23 @@ def build_risk_alerts(inp: RiskAlertsInput, *, limit: int = 5) -> list[RiskAlert
                 type="volatility",
                 key=_key("volatility", sev),
                 severity=sev,
-                headline=f"High volatility — {_pct(inp.annual_volatility)}/yr",
-                detail="Annualized volatility is high for a core book; expect larger swings.",
-                metric=f"{_pct(inp.annual_volatility)} ann. vol",
+                headline=f"Large swings: about {_pct(inp.annual_volatility)} a year",
+                detail="Your holdings move more than a typical broad stock fund.",
+                metric=f"{_pct(inp.annual_volatility)} yearly volatility",
                 ask_copilot="Why is my portfolio so volatile?",
             )
         )
-    if inp.max_drawdown is not None and inp.max_drawdown <= _DD_MOD:
-        sev = "high" if inp.max_drawdown <= _DD_HIGH else "elevated"
+    fall = drawdown_loss(inp.max_drawdown)
+    if fall is not None and fall >= _DD_MOD:
+        sev = "high" if fall >= _DD_HIGH else "elevated"
         alerts.append(
             RiskAlert(
                 type="drawdown",
                 key=_key("drawdown", sev),
                 severity=sev,
-                headline=f"Deep drawdown risk — {_pct(inp.max_drawdown)}",
-                detail="The modelled max drawdown is large; a sustained selloff could be painful.",
-                metric=f"{_pct(inp.max_drawdown)} max drawdown",
+                headline=f"Today's mix once fell {_pct(fall)} from its high",
+                detail="That is the deepest fall in the price history we used. It could happen again.",
+                metric=f"-{_pct(fall)} max drawdown",
                 ask_copilot="How bad could my drawdown get?",
             )
         )

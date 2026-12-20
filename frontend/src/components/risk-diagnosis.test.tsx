@@ -1,15 +1,13 @@
 /**
- * RiskDiagnosis / ActionCards renderer tests.
+ * RiskDiagnosis renderer tests.
  *
- * Presentational component — fed the explain query state directly (no network,
- * no auth). Covers: skeleton while loading, the fallback "Auto summary" badge,
- * the AI badge, severity + headline + bullets, and that action cards always
- * carry the educational disclaimer.
+ * Presentational components, fed the explain query state directly (no network,
+ * no auth).
  */
 
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { ActionCards, RiskDiagnosis } from "./risk-diagnosis";
+import { RiskDiagnosis } from "./risk-diagnosis";
 import type { RiskExplain } from "@/lib/queries";
 
 // analytics is a prod-only no-op; stub so the effect never touches PostHog.
@@ -25,7 +23,7 @@ const BASE: RiskExplain = {
     {
       reason: "Single-name concentration in NVDA",
       evidence: "NVDA contributes 41% of total portfolio VaR.",
-      next_step: "Compare downside in the What-if lab with your largest position scaled down.",
+      next_step: "Compare downside in Test a change with your largest position scaled down.",
       disclaimer: "Educational, not financial advice.",
     },
   ],
@@ -41,31 +39,46 @@ describe("RiskDiagnosis", () => {
     expect(container.querySelector(".animate-pulse")).toBeTruthy();
   });
 
-  it("renders severity, headline, bullets and the Auto badge on the fallback", () => {
-    render(<RiskDiagnosis explain={BASE} loading={false} source="score" />);
+  it("renders severity, headline, bullets, the first thing to look at and the price date", () => {
+    render(
+      <RiskDiagnosis explain={{ ...BASE, price_date: "2026-12-14" }} loading={false} source="score" />,
+    );
     expect(screen.getByText(/elevated risk/i)).toBeInTheDocument();
     expect(screen.getByText(/concentration is your main risk/i)).toBeInTheDocument();
     expect(screen.getByText(/NVDA drives 41% of portfolio VaR/i)).toBeInTheDocument();
-    expect(screen.getByText(/auto summary/i)).toBeInTheDocument();
+    expect(screen.getByText(BASE.primary_driver)).toBeInTheDocument();
+    expect(screen.getByText(/prices up to 2026-12-14/i)).toBeInTheDocument();
   });
 
-  it("shows the AI badge when the LLM narrated it", () => {
+  it("shows no rating without enough data, names the gaps and says where to fix them", () => {
     render(
-      <RiskDiagnosis explain={{ ...BASE, ai_generated: true }} loading={false} source="risk" />,
+      <RiskDiagnosis
+        explain={{
+          ...BASE,
+          severity: "high",
+          directional_allowed: false,
+          primary_driver: "Missing: a price for BBB",
+          data_gaps: ["a price for BBB", "the deepest past fall"],
+        }}
+        loading={false}
+        source="risk"
+      />,
     );
-    expect(screen.getByText(/ai summary/i)).toBeInTheDocument();
+    expect(screen.queryByText(/high risk/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Not rated")).toBeInTheDocument();
+    expect(screen.queryByText(/look at this first/i)).not.toBeInTheDocument();
+    expect(screen.getByText("a price for BBB")).toBeInTheDocument();
+    expect(screen.getByText("the deepest past fall")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /check your holdings/i })).toHaveAttribute(
+      "href",
+      "/portfolios",
+    );
   });
-});
 
-describe("ActionCards", () => {
-  it("renders each action with its disclaimer", () => {
-    render(<ActionCards explain={BASE} loading={false} />);
-    expect(screen.getByText(/single-name concentration in NVDA/i)).toBeInTheDocument();
-    expect(screen.getByText(/educational, not financial advice/i)).toBeInTheDocument();
-  });
-
-  it("shows a calm message when there are no actions", () => {
-    render(<ActionCards explain={{ ...BASE, suggested_actions: [] }} loading={false} />);
-    expect(screen.getByText(/no pressing actions/i)).toBeInTheDocument();
+  it("offers Copilot with the question ready, and says nothing is sent yet", () => {
+    render(<RiskDiagnosis explain={BASE} loading={false} source="score" />);
+    const href = screen.getByRole("link", { name: /ask copilot/i }).getAttribute("href")!;
+    expect(new URL(href, "https://x.test").searchParams.get("q")).toMatch(/main risks/);
+    expect(screen.getByText(/nothing is sent until you press ask/i)).toBeInTheDocument();
   });
 });

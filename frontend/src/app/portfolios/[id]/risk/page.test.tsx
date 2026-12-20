@@ -233,6 +233,10 @@ afterEach(() => {
   portfolioCtx.switchingId = null;
 });
 
+async function openSections(...titles: string[]) {
+  for (const title of titles) await userEvent.click(await screen.findByText(title));
+}
+
 describe("PortfolioRiskPage", () => {
   it("redirects anonymous users to /login", () => {
     useAuthMock.mockReturnValue({
@@ -286,6 +290,13 @@ describe("PortfolioRiskPage", () => {
 
     // No click needed — an ACTIVE book auto-runs its report on mount.
     // KPI tiles: VaR / CVaR / Sharpe values.
+    // The professional tables are closed until asked for, and each says its main fact.
+    expect(await screen.findByText("All risk figures")).toBeInTheDocument();
+    expect(screen.getByText("market beta 1.02")).toBeInTheDocument();
+    expect(screen.queryByText("1.20%")).not.toBeInTheDocument();
+    // What had to be assumed is never behind a closed section.
+    expect(screen.getByText(/assumed market beta \(1\.0\) for BND/i)).toBeInTheDocument();
+    await openSections("All risk figures", "What the account follows", "Risk against return");
     expect(await screen.findByText("1.20%")).toBeInTheDocument(); // var_95
     expect(screen.getByText("1.70%")).toBeInTheDocument(); // cvar_95
     // Sharpe appears in the KPI tile AND the new desk stat strip.
@@ -341,12 +352,15 @@ describe("PortfolioRiskPage", () => {
     const user = userEvent.setup();
     renderWithQuery(<PortfolioRiskPage />); // active book → report auto-runs
 
-    // Default −10% shock → its top-impacted holding shows.
+    // Nothing is asked for until the section is opened.
+    expect(await screen.findByText("If the whole market falls")).toBeInTheDocument();
+    expect(fetchSpy.mock.calls.some((c) => String(c[0]).includes("/risk/scenarios"))).toBe(false);
+    await openSections("If the whole market falls");
     expect(await screen.findByText(/scenario explorer/i)).toBeInTheDocument();
     const scenarioCallsBefore = fetchSpy.mock.calls.filter((c) =>
       String(c[0]).includes("/risk/scenarios"),
     ).length;
-    expect(scenarioCallsBefore).toBe(1); // fetched once, eagerly
+    expect(scenarioCallsBefore).toBe(1);
 
     // Switch to the −30% button.
     await user.click(screen.getByRole("button", { name: "-30.00%" }));

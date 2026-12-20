@@ -31,7 +31,7 @@ describe("RollingVol", () => {
     // methodology labelling: rolling window is leverage-adjusted, SPY is not,
     // and the EWMA headline is a different estimator.
     expect(screen.getByText(/SPY shown unadjusted/i)).toBeInTheDocument();
-    expect(screen.getByText(/EWMA estimator/i)).toBeInTheDocument();
+    expect(screen.getByText(/gives the last few weeks more weight/i)).toBeInTheDocument();
   });
 
   it("calm state renders the calm chip", () => {

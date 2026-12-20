@@ -35,7 +35,7 @@ dist/
 # A `backend/.dockerignore` would be silently IGNORED (BuildKit honors only
 # `backend/Dockerfile.dockerignore`; one existed and was removed 2026-07-02
 # for exactly that reason). The backend imports engine/, domain/,
-# libs/, agents/, backend/, and root *.py modules; nothing below is reachable
+# libs/, backend/, and root *.py modules; nothing below is reachable
 # at runtime, so excluding it only shrinks the image (`COPY . /app`).
 # (assets/ + docs/ are served by Caddy from HOST bind mounts, never the image.)
 frontend

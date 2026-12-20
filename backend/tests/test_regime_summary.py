@@ -130,6 +130,9 @@ def test_heuristic_tier_has_no_probability_and_degrades():
     assert out["degraded_reason"] == "model_unavailable"
     assert out["elevated_risk_probability"] is None
     assert out["regime_state"] == "neutral"  # still carried as secondary context
+    # Only the trained model may say what it expects; today's volatility cannot.
+    assert out["blurb"] == "Volatility is near its usual range right now."
+    assert "two weeks" in build_summary(_ml(), _snapshot(), _HEALTHY, today=_TODAY)["blurb"]
     assert "VIX 18.4" in out["post_text"]
 
 

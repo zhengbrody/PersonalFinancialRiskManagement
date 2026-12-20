@@ -46,7 +46,7 @@ describe("SampleCockpit", () => {
   it("explains how each number is computed, linking to the learn guides", () => {
     render(<SampleCockpit />);
     expect(screen.getByText(/How each number is computed/i)).toBeInTheDocument();
-    expect(screen.getByText(/no AI, nothing invented/i)).toBeInTheDocument();
+    expect(screen.getByText(/plain arithmetic, no AI/i)).toBeInTheDocument();
     // Every methodology learn link points at a real /learn route.
     const learnLinks = screen
       .getAllByRole("link", { name: /learn more/i })

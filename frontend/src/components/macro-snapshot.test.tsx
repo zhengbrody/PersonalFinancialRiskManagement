@@ -90,7 +90,7 @@ describe("MacroSnapshot", () => {
 
     renderWithQuery(<MacroSnapshot />);
 
-    expect(await screen.findByText(/auto-refreshes after 1 hour/i)).toBeInTheDocument();
+    expect(await screen.findByText(/checked again after 1 hour/i)).toBeInTheDocument();
     expect(await screen.findByText("Fed Funds")).toBeInTheDocument();
     expect(screen.getByText("10Y Treasury")).toBeInTheDocument();
     expect(screen.getByText("CPI (level)")).toBeInTheDocument();
@@ -101,7 +101,7 @@ describe("MacroSnapshot", () => {
     expect(screen.getByText("320.4")).toBeInTheDocument();
 
     await waitFor(() =>
-      expect(screen.getByText(/as of 2026-05-28/i)).toBeInTheDocument(),
+      expect(screen.getByText(/May 28 · US Treasury/)).toBeInTheDocument(),
     );
     expect(screen.getAllByText(/US Treasury/i).length).toBeGreaterThan(0);
     // Yield curve bars: one per tenor.

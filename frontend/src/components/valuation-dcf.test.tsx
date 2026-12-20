@@ -1,15 +1,21 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 // recharts needs a sized parent jsdom lacks — the real ResponsiveContainer never
 // resolves dimensions and leaks its worker (OOM / "Timeout terminating forks
 // worker"). Stub the chart primitives, exactly as research-charts.test does.
 vi.mock("recharts", () => {
   const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
+  const Chart = ({ data, children }: { data: unknown; children?: React.ReactNode }) => (
+    <div data-testid="chart" data-rows={JSON.stringify(data)}>
+      {children}
+    </div>
+  );
   const Noop = () => null;
   return {
     ResponsiveContainer: Pass,
-    ComposedChart: Pass,
+    ComposedChart: Chart,
     Bar: Noop,
     Line: Noop,
     XAxis: Noop,
@@ -24,10 +30,17 @@ vi.mock("recharts", () => {
 // every call — the component's effect depends on `mutate` and calls setEdit, so a
 // fresh `vi.fn()` per render causes an infinite render loop → OOM / "Timeout
 // terminating forks worker". (Also avoids importing the real queries module.)
-vi.mock("@/lib/queries", () => {
-  const mutate = vi.fn();
-  const state = { mutate, isPending: false, isError: false, data: undefined };
-  return { useDcf: () => state };
+const dcf = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  isPending: false,
+  isError: false,
+  data: undefined,
+}));
+vi.mock("@/lib/queries", () => ({ useDcf: () => dcf }));
+
+beforeEach(() => {
+  dcf.mutate.mockClear();
+  dcf.isError = false;
 });
 
 import { ValuationDcf } from "./valuation-dcf";
@@ -115,14 +128,32 @@ const DCF = {
   disclaimer: "Educational only.",
 };
 
-describe("ValuationDcf — workbook sections", () => {
-  it("renders the WACC build-up, equity bridge, and historical basis from bundle data", () => {
+const open = (title: string) => userEvent.setup().click(screen.getByText(title));
+
+describe("ValuationDcf", () => {
+  it("shows the value first and each table on request", async () => {
     render(<ValuationDcf ticker="AAPL" data={DCF as never} />);
-    expect(screen.getByText("WACC build-up")).toBeInTheDocument();
-    expect(screen.getByText("Equity bridge")).toBeInTheDocument();
-    expect(screen.getByText("Historical basis")).toBeInTheDocument();
-    expect(screen.getByText("Implied share price")).toBeInTheDocument();
-    expect(screen.getByText("Cost of equity")).toBeInTheDocument(); // a WACC component label
+    expect(screen.getByText("The base case is 9.3% above the price.")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+    await open("From company value to share price");
+    expect(await screen.findByText("Value per share")).toBeInTheDocument();
+    await open("Discount rate");
+    expect(await screen.findByText("Return shareholders expect")).toBeInTheDocument();
+    await open("Past results behind the forecast");
+    expect(await screen.findByText("2023")).toBeInTheDocument();
+  });
+
+  it("draws the projected figures, not whole billions", () => {
+    const projections = [
+      { ...DCF.projections[0], revenue: 3.54e9, fcf: 0.42e9 },
+      { ...DCF.projections[0], year: 2, revenue: 3.91e9, fcf: 0.47e9 },
+    ];
+    render(<ValuationDcf ticker="AAPL" data={{ ...DCF, projections } as never} />);
+    expect(JSON.parse(screen.getByTestId("chart").dataset.rows!)).toEqual([
+      { year: "Year 1", revenue: 3.54e9, fcf: 0.42e9 },
+      { year: "Year 2", revenue: 3.91e9, fcf: 0.47e9 },
+    ]);
   });
 
   it("renders nothing for a null ticker", () => {
@@ -130,35 +161,51 @@ describe("ValuationDcf — workbook sections", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("renders source badges next to assumptions", () => {
+  it("says how each assumption was set", async () => {
     render(<ValuationDcf ticker="AAPL" data={DCF as never} />);
-    expect(screen.getByText("Assumptions")).toBeInTheDocument();
-    // The asm() fixture labels assumptions source_type "derived" → a badge shows.
-    expect(screen.getAllByText("derived").length).toBeGreaterThan(0);
+    await open("Change the assumptions");
+    expect((await screen.findAllByText("calculated")).length).toBeGreaterThan(0);
   });
 
-  it("invalid DCF still renders the assumptions editor + lists exact missing fields", () => {
-    const invalid = {
+  it("leaves an unknown figure empty, and does not send it as zero", async () => {
+    const unknown = { name: "x", value: null, source_type: "unavailable" };
+    const gaps = {
       ...DCF,
       valid: false,
       implied_value_per_share: null,
-      warnings: ["Insufficient inputs to run the DCF: base_revenue, operating_margin."],
+      warnings: ["The valuation model cannot run without these figures: latest revenue."],
       inputs: {
         ...DCF.inputs,
+        base_revenue: unknown,
+        net_debt: unknown,
+        tax_rate: unknown,
         missing_data: [
-          { dataset: "base_revenue", reason: "empty" },
-          { dataset: "operating_margin", reason: "empty" },
+          { dataset: "base_revenue", reason: "empty", text: "Latest revenue: not available" },
         ],
       },
     };
-    render(<ValuationDcf ticker="ZZZ" data={invalid as never} />);
-    // editor is still there so the user can supply the missing overrides
-    expect(screen.getByText("Assumptions")).toBeInTheDocument();
-    expect(screen.getByText("DCF not valid with these inputs")).toBeInTheDocument();
-    expect(screen.getByText("Missing fields")).toBeInTheDocument();
-    expect(screen.getByText(/base revenue — empty/)).toBeInTheDocument();
-    // exact missing fields, not a generic message
-    expect(screen.getByText(/base_revenue, operating_margin/)).toBeInTheDocument();
+    render(<ValuationDcf ticker="ZZZ" data={gaps as never} />);
+    expect(screen.getByText("The model gives no value with these figures.")).toBeInTheDocument();
+    expect(screen.getByText("Latest revenue: not available")).toBeInTheDocument();
+    expect(screen.queryByText("Value per share in our model")).not.toBeInTheDocument();
+
+    await open("Change the assumptions");
+    expect(await screen.findByLabelText(/Latest revenue/)).toHaveValue(null);
+    expect(screen.getByLabelText(/Tax rate/)).toHaveValue(null);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Recalculate" }));
+    const { overrides } = dcf.mutate.mock.lastCall![0];
+    expect(overrides).toMatchObject({ wacc: 0.09, diluted_shares: 1000 });
+    expect(overrides.base_revenue).toBeUndefined();
+    expect(overrides.net_debt).toBeUndefined();
+    expect(overrides.tax_rate).toBeUndefined();
+  });
+
+  it("keeps the earlier figures when a recalculation fails, and says so", async () => {
+    dcf.isError = true;
+    render(<ValuationDcf ticker="AAPL" data={DCF as never} />);
+    await open("Change the assumptions");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/figures shown are the earlier ones/);
+    expect(screen.getAllByText("$3.28").length).toBeGreaterThan(0);
   });
 });
 

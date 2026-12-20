@@ -1,0 +1,692 @@
+{
+ "price_provenance": {
+  "primary": "massive",
+  "fallback": "yfinance",
+  "by_ticker": {
+   "AAA": "yfinance",
+   "CCC": "yfinance",
+   "BBB": "yfinance"
+  },
+  "yfinance_fallback_used": [
+   "AAA",
+   "BBB",
+   "CCC"
+  ],
+  "massive_fallback_used": [],
+  "missing": [],
+  "trading_days": 261,
+  "details": [
+   {
+    "ticker": "AAA",
+    "source": "yfinance",
+    "basis": "adjusted_close",
+    "as_of": "2026-12-18",
+    "fetched_at": "2026-12-19T07:43:21.003324+00:00",
+    "problem": null
+   },
+   {
+    "ticker": "BBB",
+    "source": "yfinance",
+    "basis": "adjusted_close",
+    "as_of": "2026-12-18",
+    "fetched_at": "2026-12-19T07:43:20.997448+00:00",
+    "problem": null
+   },
+   {
+    "ticker": "CCC",
+    "source": "yfinance",
+    "basis": "adjusted_close",
+    "as_of": "2026-12-18",
+    "fetched_at": "2026-12-19T07:43:20.998363+00:00",
+    "problem": null
+   }
+  ],
+  "holdings": 3,
+  "covered_holdings": 3,
+  "count_coverage": 1,
+  "value_coverage": 1
+ },
+ "risk_preference": 3,
+ "risk_preference_source": "neutral_baseline",
+ "annual_return": 0.11610498345008385,
+ "annual_volatility": 0.12315424571502576,
+ "sharpe_ratio": 0.5773652628640842,
+ "max_drawdown": -0.0853609382177989,
+ "var_95": 0.04866422614506148,
+ "var_99": 0.07168527362844417,
+ "cvar_95": 0.06268127147305293,
+ "risk_free_rate": 0.045,
+ "total_value": 25000,
+ "net_equity": 25000,
+ "cash_balance": 5000,
+ "margin_loan": 0,
+ "contributed_capital": 20000,
+ "daily_pnl": -61.87,
+ "daily_return": -0.0024688583496013084,
+ "total_pnl": 5000,
+ "total_return": 0.25,
+ "daily_from": "2026-12-17",
+ "daily_to": "2026-12-18",
+ "unvalued_holdings": [],
+ "betas": {
+  "AAA": 1.4652655169801165,
+  "BBB": 0.961593601876829,
+  "CCC": 0.5017386622943694
+ },
+ "factor_betas": [
+  {
+   "factor": "SPY",
+   "beta": 1.1214585715119816,
+   "r_squared": 0.6724536612928478,
+   "t_stat": 32.64212966029185,
+   "p_value": 0
+  },
+  {
+   "factor": "QQQ",
+   "beta": 0.3862068351518447,
+   "r_squared": 0.24518116118635558,
+   "t_stat": 12.983920937989874,
+   "p_value": 0
+  },
+  {
+   "factor": "GLD",
+   "beta": -0.05932829181827379,
+   "r_squared": 0.0033262160853595457,
+   "t_stat": -1.3160803085972255,
+   "p_value": 0.18872806093843275
+  },
+  {
+   "factor": "TLT",
+   "beta": -0.1643039041392995,
+   "r_squared": 0.030189347595030336,
+   "t_stat": -4.0194540460702495,
+   "p_value": 6.697770882913012e-05
+  },
+  {
+   "factor": "IWM",
+   "beta": 0.4694787013719082,
+   "r_squared": 0.34761425337503915,
+   "t_stat": 16.629539949938824,
+   "p_value": 0
+  },
+  {
+   "factor": "VTV",
+   "beta": 0.42498436338002893,
+   "r_squared": 0.26856421565453836,
+   "t_stat": 13.804467219178063,
+   "p_value": 0
+  }
+ ],
+ "holding_factor_betas": [
+  {
+   "ticker": "AAA",
+   "betas": {
+    "SPY": 1.465265516980117,
+    "QQQ": 0.5052978221117826,
+    "GLD": -0.05812102651809668,
+    "TLT": -0.2527395028566094,
+    "IWM": 0.5944239624085996,
+    "VTV": 0.5416980718322212
+   }
+  },
+  {
+   "ticker": "BBB",
+   "betas": {
+    "SPY": 0.9615936018768295,
+    "QQQ": 0.3273894129211905,
+    "GLD": -0.019432122370204433,
+    "TLT": -0.08164416662701818,
+    "IWM": 0.4257461997292005,
+    "VTV": 0.3914593250352231
+   }
+  },
+  {
+   "ticker": "CCC",
+   "betas": {
+    "SPY": 0.5017386622943695,
+    "QQQ": 0.17670550109798108,
+    "GLD": -0.1221907092408207,
+    "TLT": -0.06720451361444664,
+    "IWM": 0.2227143012442406,
+    "VTV": 0.1834876497667571
+   }
+  }
+ ],
+ "component_var_pct": [
+  {
+   "ticker": "AAA",
+   "pct": 0.6655372482631929
+  },
+  {
+   "ticker": "BBB",
+   "pct": 0.23709340012604868
+  },
+  {
+   "ticker": "CCC",
+   "pct": 0.09736935161075834
+  }
+ ],
+ "component_return": [
+  {
+   "ticker": "AAA",
+   "contribution": 0.13035552379955895
+  },
+  {
+   "ticker": "BBB",
+   "contribution": 0.023877583315030308
+  },
+  {
+   "ticker": "CCC",
+   "contribution": 0.00034008827344086305
+  }
+ ],
+ "stress_loss": -0.08971668572095848,
+ "stress_market_shock": -0.1,
+ "stress_asset_losses": [
+  {
+   "ticker": "AAA",
+   "loss_pct": -0.14652655169801165
+  },
+  {
+   "ticker": "BBB",
+   "loss_pct": -0.0961593601876829
+  },
+  {
+   "ticker": "CCC",
+   "loss_pct": -0.05017386622943694
+  }
+ ],
+ "macro_betas": {
+  "r_squared": 0,
+  "alpha": 0,
+  "residual_vol": 0
+ },
+ "liquidity": [
+  {
+   "ticker": "AAA",
+   "days_to_liquidate": 0.001,
+   "adv_30d": 1000000,
+   "market_value": 10000
+  },
+  {
+   "ticker": "BBB",
+   "days_to_liquidate": 0.001,
+   "adv_30d": 1000000,
+   "market_value": 6000
+  },
+  {
+   "ticker": "CCC",
+   "days_to_liquidate": 0.001,
+   "adv_30d": 1000000,
+   "market_value": 4000
+  }
+ ],
+ "concentration": {
+  "num_holdings": 3,
+  "top_holding_ticker": "AAA",
+  "top_holding_weight": 0.5,
+  "top5_weight": 1,
+  "hhi": 0.38,
+  "effective_holdings": 2.6315789473684212,
+  "sectors": [
+   {
+    "sector": "Unclassified",
+    "weight": 1
+   }
+  ],
+  "top_sector": null,
+  "top_sector_weight": null
+ },
+ "drawdown_stats": {
+  "num_episodes": 28,
+  "avg_episode_days": 13.2,
+  "max_episode_days": 104,
+  "median_episode_days": 3,
+  "pct_time_underwater": 84.5,
+  "is_currently_underwater": true,
+  "current_episode_days": 70,
+  "episode_durations": [
+   1,
+   1,
+   1,
+   104,
+   4,
+   43,
+   10,
+   3,
+   2,
+   1,
+   6,
+   2,
+   2,
+   99,
+   21,
+   4,
+   23,
+   2,
+   1,
+   3,
+   2,
+   14,
+   2,
+   1,
+   2,
+   3,
+   10,
+   3
+  ]
+ },
+ "correlation": {
+  "tickers": [
+   "AAA",
+   "BBB",
+   "CCC"
+  ],
+  "matrix": [
+   [
+    1,
+    0.4,
+    0.24
+   ],
+   [
+    0.4,
+    1,
+    0.2
+   ],
+   [
+    0.24,
+    0.2,
+    1
+   ]
+  ],
+  "avg_pairwise": 0.28,
+  "top_pair": {
+   "a": "AAA",
+   "b": "BBB",
+   "rho": 0.4
+  },
+  "best_diversifier": {
+   "ticker": "CCC",
+   "avg_rho": 0.22
+  },
+  "diversification_ratio": 1.3,
+  "truncated": false,
+  "total_tickers": 3
+ },
+ "rolling_volatility": {
+  "window_days": 21,
+  "series": [
+   {
+    "date": "2026-11-09",
+    "portfolio": 0.1093,
+    "benchmark": 0.103
+   },
+   {
+    "date": "2026-11-10",
+    "portfolio": 0.1093,
+    "benchmark": 0.1034
+   },
+   {
+    "date": "2026-11-11",
+    "portfolio": 0.1095,
+    "benchmark": 0.1072
+   },
+   {
+    "date": "2026-11-12",
+    "portfolio": 0.1095,
+    "benchmark": 0.1079
+   },
+   {
+    "date": "2026-11-13",
+    "portfolio": 0.106,
+    "benchmark": 0.1066
+   },
+   {
+    "date": "2026-11-16",
+    "portfolio": 0.1078,
+    "benchmark": 0.1083
+   },
+   {
+    "date": "2026-11-17",
+    "portfolio": 0.1066,
+    "benchmark": 0.1126
+   },
+   {
+    "date": "2026-11-18",
+    "portfolio": 0.1149,
+    "benchmark": 0.1166
+   },
+   {
+    "date": "2026-11-19",
+    "portfolio": 0.1166,
+    "benchmark": 0.1192
+   },
+   {
+    "date": "2026-11-20",
+    "portfolio": 0.1054,
+    "benchmark": 0.1134
+   },
+   {
+    "date": "2026-11-23",
+    "portfolio": 0.1043,
+    "benchmark": 0.1131
+   },
+   {
+    "date": "2026-11-24",
+    "portfolio": 0.0987,
+    "benchmark": 0.1019
+   },
+   {
+    "date": "2026-11-25",
+    "portfolio": 0.0927,
+    "benchmark": 0.0943
+   },
+   {
+    "date": "2026-11-26",
+    "portfolio": 0.0913,
+    "benchmark": 0.0919
+   },
+   {
+    "date": "2026-11-27",
+    "portfolio": 0.0985,
+    "benchmark": 0.0935
+   },
+   {
+    "date": "2026-11-30",
+    "portfolio": 0.0987,
+    "benchmark": 0.0935
+   },
+   {
+    "date": "2026-12-01",
+    "portfolio": 0.1055,
+    "benchmark": 0.1021
+   },
+   {
+    "date": "2026-12-02",
+    "portfolio": 0.1049,
+    "benchmark": 0.0983
+   },
+   {
+    "date": "2026-12-03",
+    "portfolio": 0.113,
+    "benchmark": 0.099
+   },
+   {
+    "date": "2026-12-04",
+    "portfolio": 0.1125,
+    "benchmark": 0.0971
+   },
+   {
+    "date": "2026-12-07",
+    "portfolio": 0.1111,
+    "benchmark": 0.0968
+   },
+   {
+    "date": "2026-12-08",
+    "portfolio": 0.1102,
+    "benchmark": 0.0969
+   },
+   {
+    "date": "2026-12-09",
+    "portfolio": 0.1102,
+    "benchmark": 0.0973
+   },
+   {
+    "date": "2026-12-10",
+    "portfolio": 0.1072,
+    "benchmark": 0.0934
+   },
+   {
+    "date": "2026-12-11",
+    "portfolio": 0.111,
+    "benchmark": 0.0917
+   },
+   {
+    "date": "2026-12-14",
+    "portfolio": 0.1148,
+    "benchmark": 0.0918
+   },
+   {
+    "date": "2026-12-15",
+    "portfolio": 0.1128,
+    "benchmark": 0.0895
+   },
+   {
+    "date": "2026-12-16",
+    "portfolio": 0.1151,
+    "benchmark": 0.0871
+   },
+   {
+    "date": "2026-12-17",
+    "portfolio": 0.1259,
+    "benchmark": 0.0862
+   },
+   {
+    "date": "2026-12-18",
+    "portfolio": 0.1233,
+    "benchmark": 0.0814
+   }
+  ],
+  "current": 0.1233,
+  "median": 0.0995,
+  "state": "normal",
+  "benchmark_ticker": "SPY"
+ },
+ "data_quality_notes": [],
+ "data_confidence": {
+  "label": "high",
+  "confidence": 1,
+  "overall_coverage": 1,
+  "critical_coverage": 1,
+  "as_of": "2026-12-18",
+  "fetched_at": null,
+  "stale": false,
+  "fallback_used": true,
+  "cross_source_agreement": null,
+  "conviction_cap": "high",
+  "directional_allowed": true,
+  "sources": [
+   {
+    "field": "price",
+    "source": "yfinance",
+    "source_type": "secondary",
+    "group": null,
+    "label": "Yahoo Finance",
+    "as_of": "2026-12-18",
+    "fetched_at": "2026-12-19T07:43:20.997448+00:00",
+    "stale": false,
+    "coverage": 1,
+    "fallback_used": true,
+    "critical": true,
+    "missing_reason": null,
+    "note": null
+   }
+  ],
+  "missing": [],
+  "reason_codes": [],
+  "agreement_checks": []
+ },
+ "dimensions": [
+  {
+   "key": "concentration",
+   "name": "Concentration",
+   "value": 0.5,
+   "display": "50.0%",
+   "unit": "pct",
+   "status": "high",
+   "percentile": null,
+   "percentile_n": 1,
+   "contribution": 0.3704,
+   "confidence": "high",
+   "explanation": "Your largest position (AAA) is 50% of the invested book \u2014 a big single-name bet; a shock there moves the whole portfolio.",
+   "action": "How concentrated is my portfolio and what would reduce single-name risk?",
+   "measurable": true
+  },
+  {
+   "key": "volatility",
+   "name": "Volatility",
+   "value": 0.12315424571502576,
+   "display": "12.3%",
+   "unit": "pct",
+   "status": "normal",
+   "percentile": 0.017241379310344827,
+   "percentile_n": 58,
+   "contribution": 0.1296,
+   "confidence": "high",
+   "explanation": "Annualized volatility is 12%.",
+   "action": "Is my portfolio's volatility high, and what drives it?",
+   "measurable": true
+  },
+  {
+   "key": "drawdown",
+   "name": "Drawdown",
+   "value": 0.030256486150302565,
+   "display": "3.0%",
+   "unit": "pct",
+   "status": "calm",
+   "percentile": null,
+   "percentile_n": 1,
+   "contribution": 0.037,
+   "confidence": "high",
+   "explanation": "You're 3% below your recent peak.",
+   "action": "How deep is my current drawdown and how does it compare to history?",
+   "measurable": true
+  },
+  {
+   "key": "beta",
+   "name": "Market beta",
+   "value": 1.1214585715119816,
+   "display": "1.12",
+   "unit": "ratio",
+   "status": "elevated",
+   "percentile": null,
+   "percentile_n": 0,
+   "contribution": 0.2593,
+   "confidence": "high",
+   "explanation": "Market beta is 1.12 \u2014 a 1% market move implies about 1.12% here.",
+   "action": "What's my market beta and what would make me less sensitive to a selloff?",
+   "measurable": true
+  },
+  {
+   "key": "correlation",
+   "name": "Correlation clustering",
+   "value": 1.3,
+   "display": "1.30",
+   "unit": "ratio",
+   "status": "normal",
+   "percentile": null,
+   "percentile_n": 0,
+   "contribution": 0.1296,
+   "confidence": "medium",
+   "explanation": "Diversification ratio is 1.30 (average pairwise correlation 0.28) \u2014 your holdings diversify each other well.",
+   "action": "Are my holdings too correlated, and which ones cluster together?",
+   "measurable": true
+  },
+  {
+   "key": "liquidity",
+   "name": "Liquidity",
+   "value": 0.001,
+   "display": "0.0d",
+   "unit": "days",
+   "status": "calm",
+   "percentile": null,
+   "percentile_n": 0,
+   "contribution": 0.037,
+   "confidence": "medium",
+   "explanation": "Your least-liquid position (AAA) would take about 0.0 trading day(s) to exit at a normal share of daily volume.",
+   "action": "How liquid is my portfolio and which positions are hardest to exit?",
+   "measurable": true
+  },
+  {
+   "key": "leverage",
+   "name": "Risk-asset leverage",
+   "value": 1,
+   "display": "1.00\u00d7",
+   "unit": "x",
+   "status": "calm",
+   "percentile": 1,
+   "percentile_n": 58,
+   "contribution": 0.037,
+   "confidence": "high",
+   "explanation": "You're unlevered (no margin loan) \u2014 market moves aren't amplified.",
+   "action": "How much leverage am I running and what's my margin buffer?",
+   "measurable": true
+  },
+  {
+   "key": "options",
+   "name": "Options exposure",
+   "value": null,
+   "display": null,
+   "unit": null,
+   "status": "n/a",
+   "percentile": null,
+   "percentile_n": null,
+   "contribution": null,
+   "confidence": null,
+   "explanation": "No option positions in this portfolio.",
+   "action": null,
+   "measurable": false
+  }
+ ],
+ "losses": {
+  "basis_value": 25000,
+  "var_1d_95": {
+   "label": "1-day VaR (95%)",
+   "horizon": "1d",
+   "pct": 0.0101120221599546,
+   "usd": 252.80055399886498
+  },
+  "cvar_1d_95": {
+   "label": "1-day CVaR (95%)",
+   "horizon": "1d",
+   "pct": 0.01332605240460848,
+   "usd": 333.151310115212
+  },
+  "var_21d_95": {
+   "label": "21-day VaR (95%)",
+   "horizon": "21d",
+   "pct": 0.04866422614506148,
+   "usd": 1216.605653626537
+  },
+  "stress": {
+   "label": "Stress (-10% market)",
+   "horizon": "scenario",
+   "pct": 0.08971668572095848,
+   "usd": 2242.917143023962
+  },
+  "current_drawdown": {
+   "label": "Current drawdown",
+   "horizon": "current",
+   "pct": 0.030256486150302565,
+   "usd": 756.4121537575642
+  },
+  "margin_buffer": {
+   "net_equity": 25000,
+   "margin_loan": 0,
+   "gross_assets": 25000,
+   "maintenance_requirement": 5000,
+   "buffer_usd": 20000,
+   "buffer_pct": 0.8,
+   "buffer_pct_of_holdings": 1,
+   "status": "none"
+  }
+ },
+ "financing_resilience": {
+  "status": "no_margin",
+  "gross_assets": 25000,
+  "net_equity": 25000,
+  "margin_loan": 0,
+  "cash_balance": 5000,
+  "cash_equivalent_value": 0,
+  "liquid_resources": 5000,
+  "risk_asset_value": 20000,
+  "margin_coverage_ratio": null,
+  "residual_margin": 0,
+  "gross_leverage": 1,
+  "post_offset_risk_leverage": 0.8,
+  "cash_equivalents": [],
+  "unpriced_holdings": 0,
+  "methodology_note": "Current-value liquidation estimate before tax, spread and settlement; not a broker maintenance-margin guarantee. Cash-equivalent holdings remain market securities in the Health Score."
+ },
+ "copilot_check": null
+}

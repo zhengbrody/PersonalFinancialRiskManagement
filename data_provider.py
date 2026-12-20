@@ -11,16 +11,22 @@ import pickle
 import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Tuple
+from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from libs.mindmarket_core.market_calendar import daily_returns
 from logging_config import get_logger
 
 logger = get_logger(__name__)
+
+# Closes adjusted for splits only. Yahoo's default daily close ("prices") is
+# also adjusted for dividends, so an old one is not what the share traded at.
+SPLIT_ADJUSTED = "split_adjusted"
 
 
 class CachedDataProvider:
@@ -32,7 +38,9 @@ class CachedDataProvider:
 
     def _get_cache_path(self, ticker: str, start: str, end: str, data_type: str = "prices") -> str:
         """Build the cache file path"""
-        safe_ticker = ticker.replace("/", "_").replace("^", "").replace("=", "")
+        # Every symbol needs its own file: dropping "^" and "=" gave the stock
+        # CLF the cached prices of crude oil futures (CL=F).
+        safe_ticker = quote(ticker, safe="")
         return os.path.join(self.cache_dir, f"{safe_ticker}_{start}_{end}_{data_type}.pkl")
 
     def _is_cache_valid(self, cache_path: str, max_age_hours: int = 24) -> bool:
@@ -44,6 +52,16 @@ class CachedDataProvider:
         age = datetime.now() - file_time
 
         return age < timedelta(hours=max_age_hours)
+
+    def fetched_at(
+        self, ticker: str, start: str, end: str, data_type: str = "prices"
+    ) -> Optional[datetime]:
+        """When the cached copy was downloaded (UTC), or None."""
+        try:
+            stamp = os.path.getmtime(self._get_cache_path(ticker, start, end, data_type))
+        except OSError:
+            return None
+        return datetime.fromtimestamp(stamp, tz=timezone.utc)
 
     def fetch_with_cache(
         self,
@@ -62,7 +80,8 @@ class CachedDataProvider:
             start_date: start date (YYYY-MM-DD)
             end_date: end date (YYYY-MM-DD)
             force_refresh: force refresh (ignore cache)
-            data_type: data type (prices/volume)
+            data_type: part of the cache key; ``SPLIT_ADJUSTED`` leaves dividends
+                out of the closes, every other type adjusts for them
             max_age_hours: cache validity period (hours)
 
         Returns:
@@ -95,7 +114,11 @@ class CachedDataProvider:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
                 data = yf.download(
-                    ticker, start=start_date, end=end_date, auto_adjust=True, progress=False
+                    ticker,
+                    start=start_date,
+                    end=end_date,
+                    auto_adjust=data_type != SPLIT_ADJUSTED,
+                    progress=False,
                 )
             download_duration = (time.time() - download_start) * 1000
 
@@ -334,50 +357,6 @@ class DataProvider:
 
         return gaps
 
-    @staticmethod
-    def _smart_fill_gaps(data: pd.Series, method: str = "auto") -> pd.Series:
-        """
-        Smart-fill data gaps
-
-        Args:
-            data: series with missing values
-            method: fill method
-                - 'auto': linear interpolation for small gaps, forward-fill for large gaps
-                - 'ffill': forward-fill
-                - 'interpolate': linear interpolation
-
-        Returns:
-            filled series
-        """
-        if data.isnull().sum() == 0:
-            return data
-
-        if method == "ffill":
-            return data.ffill()
-        elif method == "interpolate":
-            return data.interpolate(method="linear", limit_direction="both")
-        elif method == "auto":
-            # Interpolate small gaps (<=3 days); forward-fill large gaps
-            filled = data.copy()
-
-            # Forward-fill first
-            filled = filled.ffill()
-
-            # Interpolate runs with <=3 consecutive missing values
-            missing_runs = (
-                filled.isnull().astype(int).groupby(filled.notnull().astype(int).cumsum()).cumsum()
-            )
-
-            small_gaps = missing_runs <= 3
-            filled[small_gaps] = data[small_gaps].interpolate(method="linear")
-
-            # Finally fill any remaining values
-            filled = filled.ffill().bfill()
-
-            return filled
-        else:
-            raise ValueError(f"Unknown fill method: {method}")
-
     def _validate_ticker_data(self, ticker: str, data: pd.DataFrame) -> Tuple[bool, str]:
         """
         Validate ticker data quality
@@ -423,7 +402,7 @@ class DataProvider:
 
         # Check 4: extreme single-day move (possibly a stock split/merger)
         if len(valid_prices) > 1:
-            returns = valid_prices.pct_change().dropna()
+            returns = valid_prices.pct_change(fill_method=None).dropna()
             if len(returns) > 0:
                 extreme_count = (abs(returns) > 0.5).sum()
                 if extreme_count > 0:
@@ -464,7 +443,7 @@ class DataProvider:
 
         # Check 7: abnormal price volatility (may be a data error)
         if len(valid_prices) > 30:
-            returns = valid_prices.pct_change().dropna()
+            returns = valid_prices.pct_change(fill_method=None).dropna()
             if len(returns) > 0:
                 volatility = returns.std()
                 # Annualized volatility > 200% is highly abnormal
@@ -628,13 +607,6 @@ class DataProvider:
             logger.warning("data.currency_mixing", message=currency_warning)
             print(f"\n⚠️  Currency warning: {currency_warning}")
 
-        # Smart-fill gaps (forward-fill + interpolation to handle holiday differences and small gaps)
-        for col in self._prices.columns:
-            self._prices[col] = self._smart_fill_gaps(self._prices[col], method="auto")
-
-        # Drop rows that still have missing values
-        self._prices = self._prices.dropna()
-
         return self._prices
 
     def get_daily_returns(self, winsorize: bool = False) -> pd.DataFrame:
@@ -656,7 +628,9 @@ class DataProvider:
             return self._returns
 
         prices = self.fetch_prices()
-        returns = prices.pct_change().dropna()
+        # Only days every holding has a one-session return for: no price is
+        # invented across a halt or before a listing.
+        returns = daily_returns(prices).dropna()
 
         if winsorize:
             # Apply winsorization to each ticker
@@ -775,9 +749,7 @@ class DataProvider:
             self._macro_prices = pd.DataFrame()
             return self._macro_prices
 
-        # Merge the data and forward-fill
-        self._macro_prices = pd.DataFrame(successful_data)
-        self._macro_prices = self._macro_prices.ffill().dropna(how="all")
+        self._macro_prices = pd.DataFrame(successful_data).dropna(how="all")
 
         logger.info(
             "data.fetch_macro.complete",
@@ -793,7 +765,7 @@ class DataProvider:
         if self._macro_returns is not None:
             return self._macro_returns
         prices = self.fetch_macro_prices()
-        self._macro_returns = prices.pct_change().dropna()
+        self._macro_returns = daily_returns(prices).dropna()
         return self._macro_returns
 
     # ══════════════════════════════════════════════════════════
@@ -868,11 +840,11 @@ class DataProvider:
             else:
                 return pd.DataFrame(columns=benchmarks)
 
-        close = close.ffill().dropna(how="all")
+        close = close.dropna(how="all")
         if close.empty:
             return pd.DataFrame(columns=benchmarks)
 
-        result = close.pct_change().dropna(how="all")
+        result = daily_returns(close).dropna(how="all")
         self._benchmark_returns_cache[cache_key] = result
         return result.copy()
 
@@ -950,13 +922,13 @@ class DataProvider:
 
         if isinstance(raw.columns, pd.MultiIndex):
             if "Close" in raw.columns.get_level_values(0):
-                return raw["Close"].ffill().dropna(how="all")
+                return raw["Close"].dropna(how="all")
             if "Adj Close" in raw.columns.get_level_values(0):
-                return raw["Adj Close"].ffill().dropna(how="all")
+                return raw["Adj Close"].dropna(how="all")
             return None
         # Single ticker path
         if "Close" in raw.columns:
-            return raw[["Close"]].rename(columns={"Close": tickers[0]}).ffill()
+            return raw[["Close"]].rename(columns={"Close": tickers[0]}).dropna()
         return None
 
     # ══════════════════════════════════════════════════════════

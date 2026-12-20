@@ -6,32 +6,26 @@
  * Drivers → Stress Test → Action Plan → History. Each stage loads its data on
  * FIRST open (visited stages stay mounted+hidden so returning is instant and
  * doesn't refetch); the tab lives in ?view= so browser back/forward works.
- *
- * Everything reuses existing components (ScoreGauge, RiskDiagnosis, the risk
- * ReportSections, OptionsAnalysis, the scenario charts, HistoricalScenarios,
- * MetricTrend, ScoreChangeReport, ActionSimulate) plus the shared What-if lab
- * + risk-plans panel. No risk math lives here; simulations are clearly marked
- * and never change holdings.
+ * No risk math lives here, and nothing here changes holdings.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { WorkspaceIcon } from "@/components/ui/workspace-icon";
-import { RiskSnapshot } from "@/components/risk-snapshot";
 import { RiskOutlookCard } from "@/components/risk-outlook";
 import { Tabs, tabId, tabPanelId } from "@/components/ui/tabs";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ScoreGauge, scoreBand } from "@/components/score-gauge";
-import { ActionCards, RiskDiagnosis } from "@/components/risk-diagnosis";
+import { RiskDiagnosis } from "@/components/risk-diagnosis";
 import { RiskAlertsCard } from "@/components/risk-alerts-card";
 import { RiskFitPrompt } from "@/components/risk-fit-prompt";
 import { ScoreDetails } from "@/components/score-details";
@@ -45,23 +39,14 @@ import {
   ResultSkeleton,
   RiskErrorPanel,
 } from "@/components/risk-report";
-import { HistoricalScenarios } from "@/components/historical-scenarios";
 import { OptionsAnalysis } from "@/components/options-analysis";
-import { FactorStressLab } from "@/components/factor-stress-lab";
-import { CrisisReplayPanel } from "@/components/crisis-replay";
-import { StressValidationPanel } from "@/components/stress-validation";
-import { BacktestPanel } from "@/components/backtest-panel";
-import { QuantAttribution } from "@/components/quant-attribution";
 import { SavedTransactionHistory } from "@/components/saved-transaction-history";
-import {
-  EfficientFrontierChart,
-  MarketMoveSweep,
-} from "@/components/scenario-charts";
 import { MetricTrend } from "@/components/metric-trend";
 import { ScoreChangeReport } from "@/components/score-change-report";
-import { ActionSimulate } from "@/components/action-simulate";
-import { WhatIfLab } from "@/components/whatif-lab";
 import { RiskPlansPanel } from "@/components/risk-plans-panel";
+import { AccountSummary } from "@/components/simulate/account-summary";
+import { StressTools } from "@/components/simulate/stress-tools";
+import { TestAChange } from "@/components/simulate/test-a-change";
 import { track } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth-context";
 import { authHref } from "@/lib/auth-redirect";
@@ -73,23 +58,31 @@ import {
   runKeyForActivePortfolio,
   useRunOncePerUser,
 } from "@/lib/use-run-once-per-user";
+import { type SavedSeed, equityTickersFromHoldings } from "@/lib/whatif";
 import type { ScoreResponse } from "@/lib/schemas";
 import {
   activePortfolioOptionContracts,
   useActiveScore,
-  useEfficientFrontier,
-  useHistoricalScenarios,
   useMyPortfolios,
   useRecordMilestone,
   useRiskReport,
-  useScenarios,
 } from "@/lib/queries";
+
+const loading = () => <Skeleton className="h-40 w-full" />;
+const BacktestPanel = dynamic(
+  () => import("@/components/backtest-panel").then((m) => m.BacktestPanel),
+  { loading },
+);
+const QuantAttribution = dynamic(
+  () => import("@/components/quant-attribution").then((m) => m.QuantAttribution),
+  { loading },
+);
 
 const VIEWS = [
   { value: "overview", label: "Overview" },
   { value: "drivers", label: "Drivers" },
-  { value: "stress", label: "Stress Test" },
-  { value: "plan", label: "Action Plan" },
+  { value: "stress", label: "Stress Test", short: "Stress" },
+  { value: "plan", label: "Action Plan", short: "Plan" },
   { value: "history", label: "History" },
 ] as const;
 type View = (typeof VIEWS)[number]["value"];
@@ -147,6 +140,8 @@ export function AnalyzeWorkspace() {
   const raw = search.get("view");
   const view: View = isView(raw) ? raw : "overview";
   const [visited, setVisited] = useState<Set<View>>(() => new Set([view]));
+  const [rerun, setRerun] = useState<(Rerun & { book: string | null }) | null>(null);
+  const bookId = current?.id ?? null;
 
   useEffect(() => {
     if (!configured) return;
@@ -182,25 +177,7 @@ export function AnalyzeWorkspace() {
 
   return (
     <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0 space-y-2">
-          <p className="text-xs font-medium uppercase tracking-widest text-primary">
-            Risk workspace
-          </p>
-          <h1 className="break-words text-3xl font-semibold tracking-tight sm:text-4xl">
-            {current ? current.name : "Analyze"}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            One workspace. From understanding risk to testing your next move.
-          </p>
-        </div>
-        <Link
-          href="/portfolios"
-          className="workspace-nav-link border border-border bg-card"
-        >
-          Manage holdings
-        </Link>
-      </header>
+      <h1 className="text-2xl font-semibold tracking-tight">Analyze</h1>
 
       <div className="overflow-x-auto">
         <Tabs
@@ -208,22 +185,13 @@ export function AnalyzeWorkspace() {
           value={view}
           onValueChange={setView}
           idBase={TAB_BASE}
-          className="flex w-full rounded-2xl p-1.5 [&>button]:flex-1"
+          className="flex w-full flex-nowrap gap-0 rounded-2xl [&>button]:flex-1 [&>button]:whitespace-nowrap max-sm:[&>button]:px-1 max-sm:[&>button]:text-[0.8125rem]"
         />
       </div>
 
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-5">
-        <div className="max-w-2xl space-y-1">
-          <h2 className="text-lg font-semibold tracking-tight">
-            {STAGE_GUIDE[view].title}
-          </h2>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            {STAGE_GUIDE[view].description}
-          </p>
-        </div>
-        <span className="rounded-full bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground">
-          {VIEWS.findIndex((item) => item.value === view) + 1} / 5 views
-        </span>
+      <div className="max-w-2xl space-y-1">
+        <h2 className="text-lg font-semibold tracking-tight">{STAGE_GUIDE[view].title}</h2>
+        <p className="text-sm leading-relaxed text-muted-foreground">{STAGE_GUIDE[view].description}</p>
       </div>
 
       {/* Visited stages stay mounted (hidden) so returning is instant + no refetch. */}
@@ -239,42 +207,48 @@ export function AnalyzeWorkspace() {
       )}
       {visited.has("drivers") && (
         <StagePanel view="drivers" active={view === "drivers"}>
-          <DriversStage
-            onFirstLoad={() => {
-              // The successful report response stamps this milestone on the
-              // server.  The browser records analytics only; it cannot claim
-              // that a deterministic driver report completed.
-              track("journey_step_completed", { step: "drivers" }); // stage enum only
-            }}
-          />
+          <NeedsPortfolio>
+            <DriversStage
+              onFirstLoad={() => {
+                // The successful report response stamps this milestone on the
+                // server.  The browser records analytics only; it cannot claim
+                // that a deterministic driver report completed.
+                track("journey_step_completed", { step: "drivers" }); // stage enum only
+              }}
+            />
+          </NeedsPortfolio>
         </StagePanel>
       )}
       {visited.has("stress") && (
         <StagePanel view="stress" active={view === "stress"}>
           <StressStage
-            onFirstRun={() => {
-              recordMilestone.mutate("first_stress_test_at");
-              track("journey_step_completed", { step: "stress" }); // stage enum only
-            }}
+            active={view === "stress"}
+            ticker={search.get("ticker")}
+            rerun={rerun?.book === bookId ? rerun : null}
           />
         </StagePanel>
       )}
       {visited.has("plan") && (
         <StagePanel view="plan" active={view === "plan"}>
-          <PlanStage />
+          <PlanStage
+            onRunAgain={(seed) => {
+              setRerun((last) => ({ n: (last?.n ?? 0) + 1, seed, book: bookId }));
+              setView("stress");
+            }}
+          />
         </StagePanel>
       )}
       {visited.has("history") && (
         <StagePanel view="history" active={view === "history"}>
-          <HistoryStage />
+          <NeedsPortfolio>
+            <HistoryStage />
+          </NeedsPortfolio>
         </StagePanel>
       )}
-      <footer className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5">
-        <p className="text-sm text-muted-foreground">
-          Explore at your own pace. Your holdings stay unchanged.
-        </p>
+      <footer className="flex justify-end border-t border-border pt-5">
         <Button
           variant="outline"
+          className="h-11"
           onClick={() => setView(STAGE_GUIDE[view].next)}
         >
           {STAGE_GUIDE[view].cta}
@@ -315,13 +289,13 @@ function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
   const score = useActiveScore();
   const books = useMyPortfolios();
   const firedRef = useRef(false);
+  const { activePortfolioId } = usePortfolioContext();
   const explain = useScoreExplain(score.data);
   const alertsInput = useMemo(
     () => (score.data ? alertsInputFromScore(score.data) : null),
     [score.data],
   );
   useScoreViewed(score.data);
-  const weakest = score.data ? weakestDimension(score.data) : null;
 
   useEffect(() => {
     if (score.data && !firedRef.current) {
@@ -337,6 +311,7 @@ function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
   }
   return (
     <div className="space-y-4">
+      <AccountSummary portfolioId={activePortfolioId} />
       {s && score.isError && (
         <div
           role="status"
@@ -354,7 +329,6 @@ function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
           </Button>
         </div>
       )}
-      {s && <RiskSnapshot metrics={s.metrics} />}
       <div className={s ? "grid gap-4 md:grid-cols-2" : ""}>
         {/* Risk Fit does not depend on the score, so it keeps its place (and
             the user's half-finished answer) while the score loads or fails. */}
@@ -376,25 +350,6 @@ function OverviewStage({ onFirstLoad }: { onFirstLoad: () => void }) {
               source="score"
             />
             <RiskAlertsCard input={alertsInput} source="score" />
-            {weakest && (
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">Focus first</CardTitle>
-                </CardHeader>
-                <CardContent className="text-sm text-muted-foreground">
-                  <span className="font-medium text-foreground">{weakest}</span>{" "}
-                  is the weakest dimension right now. Open <b>Drivers</b> to see
-                  why.
-                  <Link
-                    href="/analyze?view=drivers"
-                    className="mt-3 flex min-h-11 items-center gap-2 font-medium text-primary hover:underline"
-                  >
-                    Inspect this risk{" "}
-                    <WorkspaceIcon name="arrow" className="h-4 w-4" />
-                  </Link>
-                </CardContent>
-              </Card>
-            )}
           </div>
         )}
       </div>
@@ -492,7 +447,7 @@ function DriversStage({ onFirstLoad }: { onFirstLoad: () => void }) {
       {report.isError ? (
         <RiskErrorPanel error={report.error as Error} />
       ) : (
-        report.data && <ReportSections report={report.data} />
+        report.data && <ReportSections report={report.data} overallScore={score.data?.overall_score} />
       )}
       {/* Options are analyzed on their own, so they still show when the
           report could not run (for example a book with no priced stock).
@@ -502,272 +457,59 @@ function DriversStage({ onFirstLoad }: { onFirstLoad: () => void }) {
   );
 }
 
-// ── Stress Test (what-if + historical + save-as-plan) ────────────────
+// ── Stress Test (test a change, then the deeper tools) ───────────────
 
-function StressStage({ onFirstRun }: { onFirstRun: () => void }) {
-  const score = useActiveScore();
-  const { activePortfolioId, isLoading: bookLoading } = usePortfolioContext();
-  const { user } = useAuth();
-  const historical = useHistoricalScenarios();
-  const sweep = useScenarios();
-  // Mean-variance optimization is the heaviest read on this stage and the
-  // least needed on a first visit, so it runs only when asked for.
-  const frontier = useEfficientFrontier();
-  const firedRef = useRef(false);
-  // The journey milestone represents an EXPLICIT user test. Merely opening
-  // this stage auto-loads historical context but must not complete the step.
-  const fireOnce = () => {
-    if (!firedRef.current) {
-      firedRef.current = true;
-      onFirstRun();
-    }
-  };
+/** The user's own earlier change, to run again. `n` makes each request new. */
+type Rerun = { n: number; seed: SavedSeed };
 
-  useRunOncePerUser(
-    stageRunKey(user?.id, activePortfolioId, bookLoading),
-    () => {
-      historical.reset();
-      sweep.reset();
-      // A frontier on screen belongs to the previous book.
-      frontier.reset();
-      historical.mutate(undefined);
-      sweep.mutate();
-    },
-  );
-
-  const baseline = score.data ?? null;
+function StressStage({
+  active,
+  ticker,
+  rerun,
+}: {
+  active: boolean;
+  ticker: string | null;
+  rerun: Rerun | null;
+}) {
+  const { current } = usePortfolioContext();
+  // A link may name the holding the user came from, and only that.
+  const from = ticker?.toUpperCase() ?? "";
+  const held = equityTickersFromHoldings(current?.holdings).includes(from) ? from : null;
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">What-if lab</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {/* The Save-as-plan form lives INSIDE WhatIfLab, tied to the live
-              sandbox — so a portfolio switch (which resets the sandbox) can
-              never persist a prior book's what-if. */}
-          <WhatIfLab
-            baseline={baseline}
-            saveContext={{ portfolioId: activePortfolioId, source: "scenario" }}
-            onRunSuccess={fireOnce}
-          />
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">If the market moves…</CardTitle>
-          <CardDescription>
-            Projected portfolio P&amp;L across a −30% to +30% market move, from
-            each holding&apos;s market beta. A holding whose beta cannot be
-            estimated is assumed to move one-for-one with the market.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {sweep.isError ? (
-            <div className="space-y-3">
-              <RiskErrorPanel error={sweep.error as Error} />
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  sweep.reset();
-                  sweep.mutate();
-                }}
-              >
-                Try the market-move sweep again
-              </Button>
-            </div>
-          ) : sweep.data ? (
-            <MarketMoveSweep data={sweep.data} />
-          ) : (
-            <Skeleton className="h-64 w-full" />
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">
-            Historical crises — replayed on your book
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {historical.isError ? (
-            <RiskErrorPanel error={historical.error as Error} />
-          ) : (
-            <HistoricalScenarios
-              data={historical.data}
-              loading={historical.isPending}
-            />
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">
-            Current mix vs the efficient frontier
-          </CardTitle>
-          <CardDescription>
-            Your current stock and fund mix (◆) against the best historical
-            return these holdings offered at each level of risk. Cash and
-            margin are left out, so the point is not your account&apos;s
-            performance.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {frontier.isError && (
-            <RiskErrorPanel error={frontier.error as Error} />
-          )}
-          {frontier.isPending && <Skeleton className="h-64 w-full" />}
-          {frontier.data && !frontier.isPending && (
-            <EfficientFrontierChart data={frontier.data} />
-          )}
-          {!frontier.data && !frontier.isPending && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => frontier.mutate()}
-            >
-              {frontier.isError ? "Try again" : "Show the efficient frontier"}
-            </Button>
-          )}
-        </CardContent>
-      </Card>
-
-      <DeeperStressTools />
+      <section className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+        <TestAChange
+          key={rerun ? `again-${rerun.n}` : `from-${held}`}
+          anchor={{ active }}
+          ticker={held}
+          seed={rerun?.seed}
+        />
+      </section>
+      <StressTools />
     </div>
-  );
-}
-
-const STRESS_TOOLS = [
-  {
-    value: "factors",
-    label: "Factor stress lab",
-    hint: "Shock seven market factors, or write your own scenario.",
-  },
-  {
-    value: "replay",
-    label: "Crisis replay by holding",
-    hint: "Each holding's path through past crises, and where its data came from.",
-  },
-  {
-    value: "accuracy",
-    label: "How accurate the stress model has been",
-    hint: "Past stress estimates checked against what actually happened.",
-  },
-] as const;
-type StressTool = (typeof STRESS_TOOLS)[number]["value"];
-
-/**
- * The heavier stress tools. Nothing here runs until the user picks a tool, so
- * opening the stage stays cheap; a tool stays mounted once opened so switching
- * back does not recompute.
- */
-function DeeperStressTools() {
-  const { activePortfolioId } = usePortfolioContext();
-  // Opened tools belong to the book they were opened for. Deriving this at
-  // render time (rather than clearing it in an effect) means that after a
-  // portfolio switch no tool is ever mounted for the new book until the user
-  // picks one: no background recompute, and no custom scenario or holding
-  // filter typed for one book carried into another.
-  const [picked, setPicked] = useState<{
-    book: string | null;
-    tool: StressTool | null;
-    opened: Set<StressTool>;
-  }>(() => ({ book: activePortfolioId, tool: null, opened: new Set() }));
-  const current =
-    picked.book === activePortfolioId
-      ? picked
-      : { book: activePortfolioId, tool: null, opened: new Set<StressTool>() };
-  const { tool, opened } = current;
-  function choose(next: StressTool) {
-    if (next === tool) return;
-    setPicked({
-      book: activePortfolioId,
-      tool: next,
-      opened: opened.has(next) ? opened : new Set(opened).add(next),
-    });
-    track("analyze_stress_tool_opened", { tool: next });
-  }
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Deeper stress tools</CardTitle>
-        <CardDescription>
-          For a closer look. Each runs only when you open it.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label="Stress tools">
-          {STRESS_TOOLS.map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              aria-pressed={tool === t.value}
-              onClick={() => choose(t.value)}
-              className={`min-h-11 rounded-xl border px-3 py-2 text-left text-sm transition-colors ${
-                tool === t.value
-                  ? "border-primary bg-primary/5"
-                  : "border-border hover:bg-muted"
-              }`}
-            >
-              <span className="block font-medium text-foreground">{t.label}</span>
-              <span className="block text-xs text-muted-foreground">{t.hint}</span>
-            </button>
-          ))}
-        </div>
-        {opened.has("factors") && (
-          <div hidden={tool !== "factors"}>
-            <FactorStressLab />
-          </div>
-        )}
-        {opened.has("replay") && (
-          <div hidden={tool !== "replay"}>
-            <CrisisReplayPanel />
-          </div>
-        )}
-        {opened.has("accuracy") && (
-          <div hidden={tool !== "accuracy"}>
-            <StressValidationPanel />
-          </div>
-        )}
-      </CardContent>
-    </Card>
   );
 }
 
 // ── Action Plan (deterministic levers + saved plans) ─────────────────
 
-function PlanStage() {
+function PlanStage({ onRunAgain }: { onRunAgain: (seed: SavedSeed) => void }) {
   const score = useActiveScore();
   const { activePortfolioId } = usePortfolioContext();
-  const explain = useScoreExplain(score.data);
   return (
     <div className="space-y-6">
-      {score.data && <ImproveScore score={score.data} />}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">What to consider</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ActionSimulate
-            fallback={<ActionCards explain={explain.data} loading={explain.isLoading} />}
-          />
-        </CardContent>
-      </Card>
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Saved risk plans</CardTitle>
         </CardHeader>
         <CardContent>
           <RiskPlansPanel
+            key={activePortfolioId}
             portfolioId={activePortfolioId}
-            currentScore={score.data ?? null}
+            onRunAgain={onRunAgain}
           />
         </CardContent>
       </Card>
+      {score.data && <ImproveScore score={score.data} />}
     </div>
   );
 }
@@ -837,19 +579,13 @@ export function stageRunKey(
     : runKeyForActivePortfolio(userId, activePortfolioId);
 }
 
-export function weakestDimension(
-  s: Pick<ScoreResponse, "dimensions">,
-): string | null {
-  // Read the actual public contract, not the obsolete `dimension_scores` field.
-  const dimensions = Object.values(s.dimensions ?? {}).filter((dimension) =>
-    Number.isFinite(dimension.score),
-  );
-  const weakest = dimensions.reduce<(typeof dimensions)[number] | null>(
-    (worst, dimension) =>
-      !worst || dimension.score < worst.score ? dimension : worst,
-    null,
-  );
-  return weakest?.name ?? null;
+/** For the stages that only make sense with holdings: their analyses do not run
+ *  for a user who has none. */
+function NeedsPortfolio({ children }: { children: React.ReactNode }) {
+  const books = useMyPortfolios();
+  if (books.data?.portfolios.length !== 0) return children;
+  // A list that is refetching may be about to show the book just created.
+  return books.isFetching ? <Skeleton className="h-64 w-full" /> : <NoPortfolio />;
 }
 
 function NoPortfolio() {

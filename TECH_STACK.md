@@ -44,7 +44,7 @@ internet → Cloudflare → Caddy :80/443 ─┬─► /          → Next.js   
   malformed tickers, formula-injection strings).
 - `engine/quant.py` + `libs/mindmarket_core/` — pure math (NumPy/SciPy/pandas). No LLM,
   no network, no session state.
-- `agents/` — typed agent output with `grounded_in` attribution.
+- `libs/ai_agents/` — deterministic fee, loss and risk-lever scans. No LLM.
 - The AI layer only **rephrases** deterministic skeletons into prose; severity,
   numbers, and actions are always the engine's.
 
@@ -61,7 +61,7 @@ internet → Cloudflare → Caddy :80/443 ─┬─► /          → Next.js   
 | **Stress Testing** | Scenario analysis with asset-level loss attribution, conditional multivariate normal propagation; real-crisis historical replay (COVID-19, 2022, 2018Q4, GFC) |
 | **Drawdown Analysis** | Maximum drawdown, duration statistics, rolling drawdown series |
 | **Component VaR** | Euler decomposition and risk attribution by asset |
-| **Performance Attribution** | Brinson + factor (PCA) attribution with benchmark-labeled factors |
+| **Performance Attribution** | Each holding against the S&P 500, plus a regression on six market funds |
 | **VaR Backtesting** | Gaussian 1-day VaR vs realised breach count (Kupiec-style) + empirical return histogram |
 | **Margin / Leverage** | Cash-drag + margin-leverage folded into score & report; equity ratio, distance-to-call |
 | **Concentration** | Top-name / top-5 / HHI / effective holdings + sector roll-up |
@@ -106,8 +106,8 @@ internet → Cloudflare → Caddy :80/443 ─┬─► /          → Next.js   
 - SSR/SEO: static prerendered marketing + `/learn` topic pages, JSON-LD
   (Organization / SoftwareApplication / FAQ / Breadcrumb), OG cards, sitemap/robots.
 - Mobile-first responsive layout (grouped desktop nav → hamburger below md).
-- AI Copilot: streaming SSE chat (token-by-token), tool-use, floating widget,
-  intent-routed structured Q&A.
+- AI Copilot: one question box (page and floating panel), intent-routed answers in
+  six fixed sections. A model only picks ids of sentences the server wrote.
 
 ### Backend Application — FastAPI + Pydantic v2
 - **89 paths / 98 operations** across 23 routers (measured from the committed
@@ -129,11 +129,11 @@ internet → Cloudflare → Caddy :80/443 ─┬─► /          → Next.js   
 
 | Technology | Usage |
 |-----------|-------|
-| **DeepSeek API** (default, via the OpenAI client) | `MINDMARKET_LLM_PROVIDER` defaults to `deepseek` (model `deepseek-flash`, reasoning disabled) — risk briefing, market sentiment, scenario narrative, ticker verdict, Copilot. Real `/user/balance` metering feeds the owner dashboard |
+| **DeepSeek API** (default, via the OpenAI client) | `MINDMARKET_LLM_PROVIDER` defaults to `deepseek` (model `deepseek-flash`, reasoning disabled) — picks and orders our own sentences (risk, options, research, Copilot) and rates headlines. Real `/user/balance` metering feeds the owner dashboard |
 | **Anthropic Claude API** (alternate) | Swap in with `MINDMARKET_LLM_PROVIDER=anthropic`, no code change — Sonnet/Haiku routing by token budget. These two are the only backends `services/llm_client.py` implements |
 | **Deterministic boundary** | `build_skeleton()` derives severity/findings/actions in pure Python; the LLM only **rephrases** into JSON. No-key / quota / bad-JSON → deterministic template. The model never originates a number. |
-| **Grounded attribution** | Every AI answer ships `grounded_in` / source-labeled evidence; figures cite the engine output or a named data provider. |
-| **Forced reply language** | Copilot detects a Chinese question (deterministic CJK heuristic) and forces a Chinese LLM reply; the **UI itself is English-only**. |
+| **Grounded attribution** | Every Copilot answer ships source-labeled evidence; figures cite the engine output or a named data provider. |
+| **Reply language** | Copilot detects a Chinese question (deterministic CJK heuristic) and answers with its Chinese sentences; the **UI itself is English-only**. |
 | **Telemetry** | Per-call tokens / cost / latency / cache-hit / eval signals (advice/grounding heuristics) recorded for the owner dashboard. |
 
 ---
@@ -253,7 +253,7 @@ internet → Cloudflare → Caddy :80/443 ─┬─► /          → Next.js   
 |-----|---------|
 | Massive (Polygon-style) | **Primary** US EOD price + daily history |
 | Yahoo Finance (yfinance) | **Fallback** prices + free fundamentals, news, volume fill-in |
-| DeepSeek | AI narratives, Copilot, ticker verdict (**default LLM**) + live balance metering |
+| DeepSeek | Picks and orders our own sentences, rates headlines (**default LLM**) + live balance metering |
 | Anthropic Claude | Alternate LLM backend, selected by `MINDMARKET_LLM_PROVIDER=anthropic` |
 | Financial Modeling Prep (FMP) | Fundamentals, ratios, growth, analyst consensus, peers, insider, news |
 | FRED + US Treasury | Macro series + yield curve (free) |
@@ -268,10 +268,10 @@ internet → Cloudflare → Caddy :80/443 ─┬─► /          → Next.js   
 ## 15. Design Patterns & Architecture
 
 - **Layered trust boundary**: `domain/` (Pydantic validation) → `engine/` + `libs/mindmarket_core/`
-  (pure math) → `agents/` (typed, grounded AI output) → FastAPI (envelope) → Next.js (typed client).
+  (pure math) → FastAPI (envelope) → Next.js (typed client).
 - **Adapter Pattern**: thin fail-soft `services/*` wrappers over each data provider + the legacy engine.
-- **Skeleton → LLM template**: deterministic `build_skeleton()` + `render_template()` fallback;
-  the LLM only rephrases (risk-explain / options-explain / verdict).
+- **Skeleton → LLM choice**: `build_skeleton()` + `render_template()` write every sentence;
+  the LLM only returns ids of ours to pick and order (risk-explain / options-explain / thesis).
 - **Strategy Pattern**: both LLM backends (DeepSeek default / Claude alternate) unified behind one stateless client, selected by env var.
 - **Provider Pattern**: `ProviderResult{data, source, as_of, coverage, warnings}` carries provenance end-to-end.
 - **Separation of Concerns**: Frontend (Next.js/TS) / API (FastAPI) / Domain math (engine) /

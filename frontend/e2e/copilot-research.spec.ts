@@ -18,7 +18,7 @@ test("research stays in the Copilot with dated sources and counterpoints", async
   await expect(page.getByText(/Past growth can reflect/)).toBeVisible();
   await expect(page.getByText(/Author unknown · Conflicts not disclosed/)).toBeVisible();
   await expect(page.getByTestId("copilot-input")).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.getByRole("region", { name: "Research context", exact: true }).screenshot({ path: test.info().outputPath("research-context.png") });
 });
 
@@ -59,7 +59,7 @@ test("a research hypothesis becomes a user-confirmed price assumption in the sam
   const card = page.getByRole("article", { name: "Hypothesis AAPL:h0" });
   await expect(card.getByText("Your assumption")).toBeVisible();
   await expect(card.getByText("Model inference (not evidence)")).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await card.screenshot({ path: test.info().outputPath("hypothesis-card.png") });
   await card.getByRole("button", { name: "Test in account comparison" }).click();
   await expect(page.getByLabel("Held ticker")).toHaveValue("AAPL");
@@ -76,6 +76,6 @@ test("a research hypothesis becomes a user-confirmed price assumption in the sam
     hypothesis: { hypothesis_id: "AAPL:h0", subject: "AAPL", price_change_pct: -20, basis: "user_assumption", user_confirmed: true } }]);
   expect(JSON.stringify(bodies)).not.toContain("net margin");
   await expect(page.getByTestId("copilot-input")).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await scenario.screenshot({ path: test.info().outputPath("hypothesis-scenario.png") });
 });

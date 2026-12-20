@@ -71,6 +71,8 @@ class BacktestResponse(BaseModel):
     """The success payload placed inside the ``data`` envelope key."""
 
     strategy: Strategy
+    # The days replayed: those on which every holding and the benchmark have a
+    # price. Can be shorter than the period asked for.
     start_date: str
     end_date: str
     benchmark: str
@@ -78,25 +80,21 @@ class BacktestResponse(BaseModel):
     equity_curve: List[CurvePoint] = Field(default_factory=list)
     drawdown_series: List[CurvePoint] = Field(default_factory=list)
     benchmark_total_return: Optional[float] = None
+    # Holdings whose prices begin last, when that is what moved the start.
+    start_limited_by: List[str] = Field(default_factory=list)
+    # Plain sentences about the period and the holdings left out, to show as is.
+    notes: List[str] = Field(default_factory=list)
 
 
 # ── /api/v1/quant/attribution ──────────────────────────────────────
 
 
-class SectorEffectRow(BaseModel):
-    sector: str
-    weight_diff: Optional[float] = None
-    allocation_effect: Optional[float] = None
-    selection_effect: Optional[float] = None
-    total_effect: Optional[float] = None
-
-
-class BrinsonOut(BaseModel):
-    total_active_return: Optional[float] = None
-    allocation_effect: Optional[float] = None
-    selection_effect: Optional[float] = None
-    interaction_effect: Optional[float] = None
-    sector_detail: List[SectorEffectRow] = Field(default_factory=list)
+class HoldingAgainstBenchmark(BaseModel):
+    ticker: str
+    weight: float
+    period_return: Optional[float] = None
+    # weight x (its return - the benchmark's). The rows add up to the whole gap.
+    ahead: Optional[float] = None
 
 
 class FactorOut(BaseModel):
@@ -114,8 +112,17 @@ class AttributionResponse(BaseModel):
     information_ratio: Optional[float] = None
     hit_ratio: Optional[float] = None
     active_return_annual: Optional[float] = None
-    brinson: Optional[BrinsonOut] = None
+    # Whole period, not a yearly rate.
+    portfolio_return: Optional[float] = None
+    benchmark_return: Optional[float] = None
+    holdings: List[HoldingAgainstBenchmark] = Field(default_factory=list)
     factor: Optional[FactorOut] = None
-    # Provenance: last price date + daily return observations used.
+    # The days measured: those on which every holding and the benchmark have a
+    # price, and how many one-day returns they give.
+    start_date: Optional[str] = None
     as_of: Optional[str] = None
     observations: Optional[int] = None
+    # Holdings whose prices begin last, when that is what moved the start.
+    start_limited_by: List[str] = Field(default_factory=list)
+    # Plain sentences about the period and the holdings left out, to show as is.
+    notes: List[str] = Field(default_factory=list)

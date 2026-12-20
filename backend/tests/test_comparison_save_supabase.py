@@ -529,6 +529,134 @@ def test_real_put_capture_save_retry_list_and_review(stack, account):
     assert retry.json()["data"] == saved.json()["data"]
 
 
+def test_real_account_compare_save_and_review(stack, account):
+    owner, other = account(), account()
+    book, api = owner.row["id"], stack.base + "/api/v1/account"
+    rows = stack.url + "/rest/v1/portfolios?id=eq." + book
+    scope = {"expected_portfolio_id": book}
+
+    def compare():
+        response = requests.post(
+            api + "/compare",
+            headers=owner.headers,
+            json={
+                **scope,
+                "plans": [
+                    {"changes": [{"ticker": "SPY", "amount_usd": -500.0}], "funding": "cash"},
+                    {"changes": []},
+                ],
+            },
+            timeout=30,
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["data"]
+
+    def save_plan(plan, headers=owner.headers, **extra):
+        return requests.post(
+            f"{api}/compare/{plan['result_id']}/save",
+            headers=headers,
+            json={**scope, "receipt": plan["receipt"], "confirmed": True, **extra},
+            timeout=30,
+        )
+
+    result = compare()
+    sell, keep = result["plans"]
+    base = result["baseline"]
+    worth = base["positions"][0]["market_value"]
+    assert base["net_equity"] == sell["side"]["net_equity"] == pytest.approx(worth + 1000)
+    assert (base["cash"], sell["side"]["cash"]) == (1000, 1500)
+    # $500 less in stocks loses $50 less when they all fall 10%.
+    assert sell["side"]["scenario_pnl_usd"] - base["scenario_pnl_usd"] == pytest.approx(50)
+
+    assert save_plan(sell, headers=other.headers).status_code == 409
+    review_at = datetime(datetime.now(timezone.utc).year + 1, 1, 15, tzinfo=timezone.utc)
+    saved = save_plan(sell, title="Less SPY", review_at=review_at.isoformat())
+    assert saved.status_code == 200, saved.text
+    plan_id = saved.json()["data"]["plan_id"]
+    assert save_plan(sell, title="Another title").json()["data"] == saved.json()["data"]
+    url = f"{api}/plans/{plan_id}"
+    read = requests.get(url, headers=owner.headers, params=scope, timeout=15)
+    assert read.json()["data"] == saved.json()["data"]
+    assert requests.get(url, headers=other.headers, params=scope, timeout=15).status_code == 404
+    assert requests.get(rows, headers=owner.headers, timeout=15).json() == [owner.row]
+
+    # The list row is a copy: it has the title, and editing it changes no evidence.
+    plans = stack.url + "/rest/v1/risk_plans?id=eq." + plan_id
+    row = requests.get(plans, headers=owner.headers, timeout=15).json()[0]
+    assert row["title"] == "Less SPY" and row["review_at"] is not None
+    requests.patch(
+        plans, headers=owner.headers, json={"baseline": {"net_equity": 1}}, timeout=15
+    ).raise_for_status()
+    read = requests.get(url, headers=owner.headers, params=scope, timeout=15)
+    assert read.json()["data"] == saved.json()["data"]
+
+    # 2 of 10 shares sold for cash: no price effect, and the two others cancel out.
+    price = worth / 10
+    requests.patch(
+        rows,
+        headers=owner.headers,
+        json={"holdings": {"SPY": {"shares": 8}}, "cash_balance": round(1000 + 2 * price, 2)},
+        timeout=15,
+    ).raise_for_status()
+    stale = save_plan(keep)
+    assert (stale.status_code, stale.json()["error"]["code"]) == (409, "comparison_stale")
+    review = requests.post(url + "/review", headers=owner.headers, json=scope, timeout=30)
+    assert review.status_code == 200, review.text
+    review = review.json()["data"]
+    assert (review["status"], review["execution_evidence"]) == ("comparable", "none")
+    change = review["net_equity_change"]
+    assert change["price_effect_usd"] == 0
+    assert change["holdings_effect_usd"] == pytest.approx(-2 * price, abs=0.011)
+    assert change["cash_and_loan_effect_usd"] == pytest.approx(2 * price, abs=0.011)
+    assert sum(change.values()) == pytest.approx(
+        review["now"]["net_equity"] - base["net_equity"], abs=1e-6
+    )
+
+
+def test_real_forged_evidence_never_makes_a_plain_plan_look_verified(stack, account):
+    owner = account()
+    book = owner.row["id"]
+    claims = {"analysis_mode": "live_market", "verified": True, "annual_volatility": 0.9}
+    created = requests.post(
+        stack.base + "/api/v1/risk/plans",
+        headers=owner.headers,
+        json={"portfolio_id": book, "title": "Mine", "source": "score", "baseline": claims},
+        timeout=15,
+    )
+    assert created.status_code == 200, created.text
+    plan_id = created.json()["data"]["id"]
+    # RLS lets an owner insert a record for their own plan, so it can't mean "verified".
+    forged = requests.post(
+        stack.url + "/rest/v1/comparison_confirmations",
+        headers=owner.headers,
+        json={
+            "plan_id": plan_id,
+            "user_id": owner.user,
+            "portfolio_id": book,
+            "record": "{}",
+            "signature": "a" * 64,
+        },
+        timeout=15,
+    )
+    assert forged.status_code == 201, forged.text
+    listed = requests.get(stack.base + "/api/v1/risk/plans", headers=owner.headers, timeout=15)
+    assert [p["provenance"] for p in listed.json()["data"]["plans"]] == ["evidence_not_checked"]
+    review = requests.post(
+        f"{stack.base}/api/v1/risk/plans/{plan_id}/review",
+        headers=owner.headers,
+        json={"current": {"annual_volatility": 0.1}},
+        timeout=15,
+    )
+    assert review.json()["data"]["verdict"] == "inconclusive"
+    opened = requests.get(
+        f"{stack.base}/api/v1/account/plans/{plan_id}",
+        headers=owner.headers,
+        params={"expected_portfolio_id": book},
+        timeout=15,
+    )
+    assert (opened.status_code, opened.json()["error"]["code"]) == (409, "untrusted_account_plan")
+
+
 @pytest.mark.parametrize("dispatch", ["submit", "recover_persisted"])
 def test_real_background_computation_is_idempotent_and_preserves_account(stack, account, dispatch):
     owner, other = account(), account()

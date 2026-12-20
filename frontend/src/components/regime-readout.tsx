@@ -55,7 +55,7 @@ function degradedReasonText(reason: string | null): string {
 function provenance(r: RegimeSummary): string {
   const bits: string[] = [];
   if (r.source === "model") bits.push(`model ${r.model_version ?? "regime"}`);
-  else if (r.source === "heuristic_fallback") bits.push("current-vol estimate · model unavailable");
+  else if (r.source === "heuristic_fallback") bits.push("today's volatility, model not available");
   else bits.push("market data");
   if (r.as_of) bits.push(`data as of ${r.as_of}`);
   if (r.health_status) bits.push(`drift check: ${r.health_status}`);
@@ -140,7 +140,7 @@ export function RegimeReadout({ summary }: { summary: RegimeSummary }) {
             lineHeight: 1.6,
           }}
         >
-          Showing deterministic market data only — {degradedReasonText(summary.degraded_reason)}.
+          Showing market data only: {degradedReasonText(summary.degraded_reason)}.
           The model&apos;s probability signal isn&apos;t shown while that&apos;s the case.
         </div>
       )}

@@ -98,23 +98,6 @@ def test_anthropic_callable_reports_the_model_its_size_rule_chose(monkeypatch, m
     assert client.models == [model]  # reported == sent
 
 
-def test_anthropic_tool_callable_reports_sonnet(monkeypatch):
-    _settings(monkeypatch, "anthropic")
-    monkeypatch.setattr(llm_client, "_get_anthropic_client", lambda: _AnthropicClient())
-    llm = llm_client.get_llm_callable(with_tools=True)
-    llm(prompt="p", system="s", max_tokens=200, temperature=0.2)
-    assert llm_client.served_by(llm) == ("anthropic", llm_client._SONNET_MODEL)
-
-
-def test_deepseek_streamer_reports_what_its_callable_called(monkeypatch):
-    _settings(monkeypatch, "deepseek", "deepseek-v4-pro")
-    monkeypatch.setattr(llm_client, "_get_deepseek_client", lambda: _DeepseekClient())
-    streamer = llm_client.get_answer_streamer()
-    assert llm_client.served_by(streamer) is None
-    assert list(streamer("p", "s", 3500, 0.3)) == ["ok"]
-    assert llm_client.served_by(streamer) == ("deepseek", "deepseek-v4-pro")
-
-
 # ── the record uses it ─────────────────────────────────────────────────────
 
 
@@ -160,16 +143,8 @@ def test_latency_is_left_out_when_it_was_not_measured(events):
 
 # ── the two free explanations are recorded, under their own kinds ──────────
 
-_RISK_JSON = json.dumps(
-    {
-        "headline": "Concentration is your main risk right now.",
-        "summary_bullets": ["One holding dominates.", "Returns lag the risk taken."],
-        "watch_items": [],
-        "suggested_actions": [],
-        "caveats": ["Educational only."],
-    }
-)
-_OPTION_JSON = json.dumps({"headline": "Short gamma leads.", "summary_bullets": ["Watch it."]})
+_RISK_JSON = json.dumps({"order": ["downside", "concentration"]})
+_OPTION_JSON = json.dumps({"order": ["high_single_underlying"]})
 
 
 def _serving(monkeypatch, text: str):
@@ -191,7 +166,7 @@ def test_risk_explanation_is_recorded_as_risk_explain(test_client, mint_token, m
     _serving(monkeypatch, _RISK_JSON)
     resp = test_client.post(
         "/api/v1/risk/explain",
-        json=_payload().model_dump(),
+        json=_payload(use_ai=True).model_dump(),
         headers={"Authorization": f"Bearer {mint_token()}"},
     )
     assert resp.status_code == 200 and resp.json()["data"]["ai_generated"] is True
@@ -208,7 +183,7 @@ def test_option_explanation_is_recorded_as_options_explain(
     _serving(monkeypatch, _OPTION_JSON)
     resp = test_client.post(
         "/api/v1/options/explain",
-        json=_exp_body(),
+        json=_exp_body(use_ai=True),
         headers={"Authorization": f"Bearer {mint_token()}"},
     )
     assert resp.status_code == 200 and resp.json()["data"]["ai_generated"] is True
@@ -222,7 +197,7 @@ def test_a_template_explanation_records_nothing(test_client, mint_token, monkeyp
     monkeypatch.setattr(llm_client, "get_llm_callable", lambda *a, **k: None)
     resp = test_client.post(
         "/api/v1/options/explain",
-        json=_exp_body(),
+        json=_exp_body(use_ai=True),
         headers={"Authorization": f"Bearer {mint_token()}"},
     )
     assert resp.status_code == 200 and events == []
@@ -248,7 +223,7 @@ def _written_kinds() -> set[str]:
     exception is the ledger module forwarding its own ``kind`` parameter."""
     recorders = {"record_event", "record_ai_call", "record_explanation"}
     found: set[str] = set()
-    for root in (REPO / "backend" / "app", REPO / "libs", REPO / "agents"):
+    for root in (REPO / "backend" / "app", REPO / "libs"):
         for path in root.rglob("*.py"):
             for node in ast.walk(ast.parse(path.read_text())):
                 if not isinstance(node, ast.Call):
@@ -337,7 +312,7 @@ def test_an_explanation_the_parser_rejected_is_still_recorded(
     _serving(monkeypatch, "not json")
     resp = test_client.post(
         "/api/v1/risk/explain",
-        json=_payload().model_dump(),
+        json=_payload(use_ai=True).model_dump(),
         headers={"Authorization": f"Bearer {mint_token()}"},
     )
     assert resp.json()["data"]["ai_generated"] is False  # the template answered
@@ -366,7 +341,7 @@ def test_explanations_use_the_template_past_the_spend_limit(
         raise RuntimeError("ledger unreadable")
 
     monkeypatch.setattr("libs.billing.usage.check_spend_limit", refuse)
-    body = _payload().model_dump() if "risk" in path else _exp_body()
+    body = _payload(use_ai=True).model_dump() if "risk" in path else _exp_body(use_ai=True)
     resp = test_client.post(path, json=body, headers={"Authorization": f"Bearer {mint_token()}"})
     assert resp.status_code == 200 and resp.json()["data"]["ai_generated"] is False
     assert served.models_used == [] and events == []  # the model was never asked
@@ -420,59 +395,3 @@ def test_an_untagged_callable_names_no_model():
 
     assert copilot_router._model_name(lambda **k: "x") is None
     assert copilot_router._model_name(None) is None
-
-
-def test_verdict_records_the_model_that_ran(test_client, mint_token, monkeypatch, events):
-    from backend.app.services import research_factpack
-    from backend.app.services.ai_cache import verdict_cache
-
-    verdict_cache.reset()
-    _allow_credits(monkeypatch)
-    _serving(monkeypatch, "{}")
-
-    class _Verdict:
-        data_only = False
-
-        def model_dump(self):
-            return {"rating": "Mixed", "data_only": False}
-
-    def build(fp, llm_callable=None):
-        llm_callable(prompt="p", system="s", max_tokens=1100, temperature=0.3)
-        return _Verdict()
-
-    monkeypatch.setattr(research_factpack, "build_verdict", build)
-    resp = test_client.post(
-        "/api/v1/research/verdict",
-        json={"fact_pack": {"ticker": "AAPL"}},
-        headers={"Authorization": f"Bearer {mint_token()}"},
-    )
-    assert resp.status_code == 200, resp.json()
-    (row,) = events
-    assert row["kind"] == "analysis" and row["model"] == "deepseek-v4-flash"
-
-
-def test_thesis_records_the_model_that_ran(test_client, mint_token, monkeypatch, events):
-    from backend.app.services import research_thesis
-    from backend.app.services.ai_cache import verdict_cache
-
-    verdict_cache.reset()
-    _allow_credits(monkeypatch)
-    _serving(monkeypatch, "{}")
-
-    class _Thesis:
-        ai_generated = True
-
-        def model_dump(self):
-            return {"ticker": "AAPL", "ai_generated": True}
-
-    def build(tk, llm_callable=None, **k):
-        llm_callable(prompt="p", system="s", max_tokens=1200, temperature=0.3)
-        return _Thesis()
-
-    monkeypatch.setattr(research_thesis, "build_thesis", build)
-    resp = test_client.post(
-        "/api/v1/research/AAPL/thesis", headers={"Authorization": f"Bearer {mint_token()}"}
-    )
-    assert resp.status_code == 200, resp.json()
-    (row,) = events
-    assert row["kind"] == "analysis" and row["model"] == "deepseek-v4-flash"

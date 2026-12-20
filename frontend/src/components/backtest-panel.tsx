@@ -22,6 +22,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { TimeSeriesChart } from "@/components/ui/chart-line";
 import { DataProvenance } from "@/components/data-provenance";
+import { day } from "@/lib/account-format";
 import { ApiError } from "@/lib/api";
 import { usePortfolioContext } from "@/lib/portfolio-context";
 import {
@@ -245,6 +246,13 @@ function Results({ result }: { result: BacktestResponse }) {
 
   return (
     <div className="space-y-6">
+      {!!result.notes?.length && (
+        <ul className="space-y-1 text-sm text-muted-foreground">
+          {result.notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
       <KpiRow stats={stats} />
 
       <Card>
@@ -252,8 +260,8 @@ function Results({ result }: { result: BacktestResponse }) {
           <div className="space-y-1">
             <CardTitle>How your portfolio would have grown</CardTitle>
             <CardDescription>
-              Starting from $1.00 · {fmtDate(result.start_date)} →{" "}
-              {fmtDate(result.end_date)}
+              Starting from $1.00 · {day(result.start_date)} →{" "}
+              {day(result.end_date)}
             </CardDescription>
           </div>
           <VsBenchmark
@@ -504,6 +512,14 @@ function ErrorNotice({ error }: { error: ApiError }) {
     );
   }
 
+  // The server's sentence names the holding and the day.
+  if (error.code === "not_enough_history") {
+    return <NoticeCard title="Not enough shared price history" body={error.message} />;
+  }
+  if (error.code === "not_enough_holdings") {
+    return <NoticeCard title="Too few holdings for momentum" body={error.message} />;
+  }
+
   if (error.code === "unauthorized") {
     return (
       <NoticeCard
@@ -564,14 +580,4 @@ function fmtMultiple(value: number): string {
 /** A unitless ratio (Sharpe 1.3) → "1.30". */
 function fmtRatio(value: number): string {
   return value.toFixed(2);
-}
-
-function fmtDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
 }

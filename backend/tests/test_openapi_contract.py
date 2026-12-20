@@ -12,6 +12,7 @@ regen-diff gate's job (``.github/workflows/contract.yml``).
 
 from __future__ import annotations
 
+import ast
 import json
 import pathlib
 
@@ -39,7 +40,6 @@ CORE_CONTRACT = {
     ("post", "/api/v1/risk/alerts"): "RiskAlertsOutput",
     ("post", "/api/v1/quant/attribution"): "AttributionResponse",
     ("post", "/api/v1/options/analyze"): "OptionAnalyzeResponse",
-    ("post", "/api/v1/copilot/chat"): "ChatResponse",
     ("get", "/api/v1/macro/regime"): "RegimeResponse",
     ("get", "/api/v1/market/prices"): "PricesResponse",
     ("get", "/api/v1/ml/regime"): "MLRegimeOut",
@@ -52,11 +52,6 @@ CORE_CONTRACT = {
     ("post", "/api/v1/quant/backtest"): "BacktestResponse",
     ("post", "/api/v1/options/explain"): "OptionExplainOutput",
     ("post", "/api/v1/copilot/ask"): "CopilotAnswer",
-}
-
-# JSON endpoints that legitimately have no typed 200 body (streaming / bodyless).
-ENVELOPE_EXEMPT = {
-    ("post", "/api/v1/copilot/chat/stream"),  # Server-Sent Events, not an envelope
 }
 
 
@@ -89,7 +84,7 @@ def test_envelope_shape_documented(spec):
 
 def test_no_main_endpoint_returns_untyped_200(spec):
     """Guard against a route regressing to response_model=None (→ `unknown`).
-    Every /api/v1 JSON 200 must reference a schema, except the SSE stream."""
+    Every /api/v1 JSON 200 must reference a schema."""
     offenders = []
     for path, ops in spec["paths"].items():
         if not path.startswith("/api/v1"):
@@ -97,14 +92,65 @@ def test_no_main_endpoint_returns_untyped_200(spec):
         for verb, op in ops.items():
             if verb not in ("get", "post", "put", "delete", "patch"):
                 continue
-            if (verb, path) in ENVELOPE_EXEMPT:
-                continue
             schema = _json200_schema(op)
             if schema is None:
-                continue  # no JSON 200 declared (bodyless/streaming) — fine
+                continue  # no JSON 200 declared (bodyless) — fine
             if not (schema.get("$ref") or schema.get("type") or schema.get("anyOf")):
                 offenders.append(f"{verb.upper()} {path}")
     assert not offenders, f"untyped (response_model=None?) 200 responses: {offenders}"
+
+
+def _typed_text_fields(spec: dict, schema: dict, seen: tuple[str, ...] = ()) -> set[str]:
+    """Names of the request fields that take any text the caller types: strings
+    with no pattern, format or fixed choices."""
+    if "$ref" in schema:
+        name = schema["$ref"].rsplit("/", 1)[-1]
+        if name in seen:
+            return set()
+        return _typed_text_fields(spec, spec["components"]["schemas"][name], (*seen, name))
+    found: set[str] = set()
+    for branch in [*schema.get("anyOf", []), *schema.get("oneOf", []), *schema.get("allOf", [])]:
+        found |= _typed_text_fields(spec, branch, seen)
+    for name, field in schema.get("properties", {}).items():
+        variants = [field, *field.get("anyOf", [])]
+        if any(
+            v.get("type") == "string" and not {"pattern", "format", "enum", "const"} & set(v)
+            for v in variants
+        ):
+            found.add(name)
+        found |= _typed_text_fields(spec, field, seen)
+        for v in variants:
+            if isinstance(v.get("items"), dict):
+                found |= _typed_text_fields(spec, v["items"], seen)
+    return found
+
+
+# Typed text that is not a question: a receipt the server signed, a chart label.
+NOT_A_QUESTION = {"record", "label"}
+
+
+def test_ask_is_the_only_copilot_endpoint_that_can_call_a_model(spec):
+    """In ``/copilot/ask`` a model picks ids of sentences the server wrote. A
+    second Copilot endpoint that takes a typed question, or Copilot code that
+    asks for a model elsewhere, is a way for free model text to reach a user."""
+    takes_a_question = {
+        path
+        for path, ops in spec["paths"].items()
+        if path.startswith("/api/v1/copilot")
+        for op in ops.values()
+        for body in [op.get("requestBody", {}).get("content", {}).get("application/json", {})]
+        if _typed_text_fields(spec, body.get("schema", {})) - NOT_A_QUESTION
+    }
+    assert takes_a_question == {"/api/v1/copilot/ask"}
+
+    callers = set()
+    for source in sorted((REPO_ROOT / "backend" / "app").rglob("copilot*.py")):
+        for node in ast.walk(ast.parse(source.read_text())):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                names = {getattr(n, "id", getattr(n, "attr", "")) for n in ast.walk(node)}
+                if "get_llm_callable" in names:
+                    callers.add(node.name)
+    assert callers == {"copilot_ask_endpoint"}
 
 
 def _contract_map(spec: dict) -> dict[str, str]:

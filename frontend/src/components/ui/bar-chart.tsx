@@ -33,14 +33,20 @@ export function HorizontalBarChart({
   height,
   valueFormatter = (v) => v.toLocaleString(),
   ariaLabel,
+  max,
 }: {
   data: BarDatum[];
   height?: number;
   valueFormatter?: (value: number) => string;
   ariaLabel?: string;
+  /** End of the scale, for values that have one (a score out of 10). */
+  max?: number;
 }) {
   // Height scales with row count so labels never overlap.
   const h = height ?? Math.max(120, data.length * 34 + 16);
+  // A label wraps between words, so the longest word needs the room.
+  const longest = Math.max(0, ...data.flatMap((d) => d.label.split(" ")).map((w) => w.length));
+  const labelWidth = Math.min(120, Math.max(64, longest * 6.5 + 10));
 
   function Tip(props: TooltipRenderProps) {
     if (!props.active || !props.payload || props.payload.length === 0) return null;
@@ -61,6 +67,7 @@ export function HorizontalBarChart({
         <BarChart data={data} layout="vertical" margin={{ top: 4, right: 12, left: 4, bottom: 4 }}>
           <XAxis
             type="number"
+            domain={max == null ? undefined : [0, max]}
             tickFormatter={valueFormatter}
             stroke={AXIS_COLOR}
             tick={{ fontSize: 11, fill: AXIS_COLOR }}
@@ -70,7 +77,7 @@ export function HorizontalBarChart({
           <YAxis
             type="category"
             dataKey="label"
-            width={64}
+            width={labelWidth}
             stroke={AXIS_COLOR}
             tick={{ fontSize: 11, fill: AXIS_COLOR }}
             tickLine={false}

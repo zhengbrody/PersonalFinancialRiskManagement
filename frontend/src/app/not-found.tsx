@@ -13,10 +13,11 @@ export default function NotFound() {
     <div className="mx-auto max-w-2xl py-16">
       <Card>
         <CardHeader>
-          <CardTitle>Page not found</CardTitle>
+          <CardTitle>
+            <h1>Page not found</h1>
+          </CardTitle>
           <CardDescription>
-            That path doesn&apos;t exist. It may have moved during the
-            Streamlit → Next.js migration.
+            There is nothing at this address. It may have moved.
           </CardDescription>
         </CardHeader>
         <CardContent>

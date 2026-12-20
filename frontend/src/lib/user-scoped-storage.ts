@@ -15,7 +15,7 @@
 
 // Keys under these prefixes are per-user CONTENT (never analytics/behavioural
 // flags like mm_first_utm / mm_last_seen, which are intentionally left alone).
-const USER_SCOPED_PREFIXES = ["mm:copilot:", "mm:research:"];
+const USER_SCOPED_PREFIXES = ["mm:copilot:", "mm:research:", "mm:account:"];
 
 // Where we remember which account the per-user storage currently belongs to.
 const LAST_USER_KEY = "mm:auth:last-user";

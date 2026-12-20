@@ -10,6 +10,7 @@ function makeScore(over: {
   concentration?: Record<string, unknown> | null;
   target?: Record<string, unknown>;
   options?: { flags: { code: string }[] } | null;
+  confidence?: Record<string, unknown>;
 }): ScoreResponse {
   return {
     overall_score: 600,
@@ -26,6 +27,7 @@ function makeScore(over: {
     dimensions: {},
     concentration: over.concentration === undefined ? null : over.concentration,
     options: over.options ?? null,
+    data_confidence: over.confidence,
   } as unknown as ScoreResponse;
 }
 
@@ -67,7 +69,7 @@ describe("ImproveScore", () => {
     const lever = buildLevers(
       makeScore({ options: { flags: [{ code: "short_gamma" }] } }),
     ).find((l) => l.key === "options");
-    expect(lever?.detail).toContain("e.g. short gamma");
+    expect(lever?.detail).toContain("For example: short gamma");
   });
 
   it("renders levers with a prefilled Ask-Copilot deep link; nothing for a healthy book", () => {
@@ -78,13 +80,39 @@ describe("ImproveScore", () => {
         })}
       />,
     );
-    expect(screen.getByText(/How to improve this score/i)).toBeInTheDocument();
+    expect(screen.getByText("What weighs on this score")).toBeInTheDocument();
     const ask = screen.getAllByRole("link", { name: /ask copilot/i })[0];
     expect(ask.getAttribute("href")).toMatch(/^\/copilot\?q=/);
-    // The lab lives on another screen than this card.
-    expect(screen.getByRole("link", { name: /What-if lab/ })).toHaveAttribute("href", "/analyze?view=stress");
+    expect(screen.getByRole("link", { name: "Test a change" })).toHaveAttribute("href", "/analyze?view=stress#test-a-change");
 
     rerender(<ImproveScore score={makeScore({})} />);
     expect(container).toBeEmptyDOMElement(); // healthy → renders nothing
+  });
+
+  it.each([
+    ["unknown", undefined, false],
+    ["too thin", { directional_allowed: false }, false],
+    ["good enough", { directional_allowed: true }, true],
+  ])("ranks the rows only when the data allows it: %s", (_name, confidence, ranked) => {
+    render(<ImproveScore score={makeScore({ metrics: { leverage: 1.8 }, confidence })} />);
+    expect(screen.queryByText("1") !== null).toBe(ranked);
+    expect(screen.queryByText(/not ranked: some data is missing/i) !== null).toBe(!ranked);
+  });
+
+  it("names no trade and no kind of asset to buy", () => {
+    const text = buildLevers(
+      makeScore({
+        metrics: { annual_volatility: 0.28, beta_to_benchmark: 1.6, sharpe_ratio: 0.3, leverage: 1.8 },
+        concentration: {
+          top_holding_ticker: "NVDA",
+          top_holding_weight: 0.42,
+          top_sector: "Energy",
+          top_sector_weight: 0.6,
+        },
+      }),
+    )
+      .map((l) => `${l.title} ${l.detail} ${l.q}`)
+      .join(" ");
+    expect(text).not.toMatch(/\b(buy|sell|bond|defensive|diversify|trim)\b/i);
   });
 });

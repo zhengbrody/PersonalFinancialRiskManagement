@@ -43,7 +43,7 @@ validation). Override the port with `E2E_PORT` if `3100` is taken.
 `core-flow.spec.ts` (signed-in, seeded session):
 - **Dashboard** (`/`) renders the active **portfolio health score**.
 - **`/analyze`** auto-scores the saved portfolio and shows the score.
-- **`/copilot`** sends a question and renders the **streamed (SSE)** answer.
+- **`/copilot`** sends a question and renders the answer in its six sections.
 
 `public-smoke.spec.ts` (anonymous, no session):
 - `/` shows the marketing landing, **not** the dashboard (no data leak).

@@ -13,11 +13,13 @@ suite stays hermetic + fast."""
 from __future__ import annotations
 
 import warnings
-from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
+
+from backend.app.api.v1 import risk
+from backend.tests.market_rows import LAST_CLOSE, NOON, Clock, latest_rows
 
 
 @pytest.fixture(autouse=True)
@@ -106,28 +108,15 @@ def fake_price_history(monkeypatch):
                 provenance["missing"] = [t for t in tickers if t not in cols]
             return self.frame[cols] if cols else pd.DataFrame()
 
-        def latest(self, tickers, *, cache_provider=None, provenance=None):
-            rows = []
-            for t in tickers:
-                if t not in self.frame.columns:
-                    continue
-                series = self.frame[t].dropna()
-                if series.empty:
-                    continue
-                rows.append(
-                    SimpleNamespace(
-                        ticker=t,
-                        price=float(self.current_prices.get(t, series.iloc[-1])),
-                        as_of=pd.Timestamp(series.index[-1]).strftime("%Y-%m-%d"),
-                    )
-                )
-            return rows
+        def latest(self, tickers, **_):
+            return latest_rows(self.frame, tickers, self.current_prices)
 
     stub = _Stub()
     from backend.app.services import market_data as md
 
     monkeypatch.setattr(md, "get_price_history", stub)
     monkeypatch.setattr(md, "get_latest_prices", stub.latest)
+    monkeypatch.setattr(risk, "datetime", Clock)
     return stub
 
 
@@ -135,7 +124,7 @@ def _make_history(tickers: list[str], days: int = 260) -> pd.DataFrame:
     """Deterministic price history — slight upward drift + per-ticker
     idiosyncratic noise so the scorer has something to work with."""
     rng = np.random.default_rng(7)
-    idx = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=days)
+    idx = pd.bdate_range(end=LAST_CLOSE, periods=days)
     data: dict[str, np.ndarray] = {}
     for tk in tickers:
         # Random walk around 100.
@@ -308,90 +297,166 @@ def test_happy_path_returns_complete_score_envelope(
     assert fake_active_portfolio.calls == [token]
 
 
-def test_account_value_metrics_use_current_prices_for_today_pnl():
-    """Daily P&L must use the current/last price vs previous close, not the
-    stale daily close that backs the risk engine."""
-    from backend.app.api.v1.risk import _account_value_metrics
+def test_todays_move_in_the_score_starts_at_yesterdays_close(
+    test_client, mint_token, fake_active_portfolio, fake_price_history
+):
+    """Closes 100 and 101, then 103 at noon: 10 shares are up $20, not $30.
+    Without a later price it is the move between the two closes: $10."""
+    history = _make_history(["SPY"])
+    history.iloc[-2:] = [[100.0], [101.0]]
+    fake_active_portfolio.set({"SPY": {"shares": 10}})
+    fake_price_history.set(history)
 
-    idx = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=2)
-    price_frame = pd.DataFrame({"SPY": [100.0, 110.0]}, index=idx)
-    metrics = _account_value_metrics(
-        holdings={"SPY": {"shares": 10}},
-        price_frame=price_frame,
-        cash_balance=0.0,
-        margin_loan=0.0,
-        contributed_capital=1000.0,
-        current_prices={"SPY": 95.0},
+    def metrics():
+        resp = test_client.post(
+            "/api/v1/risk/score_from_active",
+            json={},
+            headers={"Authorization": f"Bearer {mint_token()}"},
+        )
+        return resp.json()["data"]["metrics"]
+
+    closed = metrics()
+    assert (closed["daily_pnl"], closed["daily_from"], closed["daily_to"]) == (
+        10.0,
+        "2026-12-14",
+        "2026-12-15",
     )
+    fake_price_history.set_current_prices({"SPY": 103.0})
+    noon = metrics()
+    assert (noon["daily_pnl"], noon["daily_from"], noon["daily_to"]) == (
+        20.0,
+        "2026-12-15",
+        "2026-12-16",
+    )
+    assert noon["daily_return"] == pytest.approx(20 / 1010)
+    assert noon["net_equity"] == 1030.0
 
-    assert metrics["total_value"] == pytest.approx(950.0)
-    assert metrics["daily_pnl"] == pytest.approx(-50.0)
-    assert metrics["daily_return"] == pytest.approx(-50.0 / 1000.0)
+
+def _metrics(holdings, closes, *, options=None, cash=0.0, loan=0.0, contributed=0.0):
+    from backend.app.api.v1.risk import _account_value_metrics
+    from backend.app.services.account_valuation import value_account
+
+    idx = pd.to_datetime(["2026-12-14", "2026-12-15"])
+    rows = latest_rows(pd.DataFrame(closes, index=idx), closes)
+    value = value_account(
+        holdings,
+        prices={row.ticker: row for row in rows},
+        option_values=options or {},
+        cash=cash,
+        margin_loan=loan,
+        now=NOON,
+    )
+    return _account_value_metrics(value, contributed)
 
 
 def test_account_value_metrics_do_not_turn_new_positions_into_daily_pnl():
     """Positions without a prior close should contribute to current value, but
     not become artificial day-over-day gains."""
-    from backend.app.api.v1.risk import _account_value_metrics
-
-    idx = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=2)
-    price_frame = pd.DataFrame(
-        {
-            "SPY": [100.0, 110.0],
-            "NEW": [None, 50.0],
-        },
-        index=idx,
+    metrics = _metrics(
+        {"SPY": {"shares": 10}, "NEW": {"shares": 10}},
+        {"SPY": [100.0, 110.0], "NEW": [None, 50.0]},
+        contributed=1000.0,
     )
-    metrics = _account_value_metrics(
-        holdings={"SPY": {"shares": 10}, "NEW": {"shares": 10}},
-        price_frame=price_frame,
-        cash_balance=0.0,
-        margin_loan=0.0,
-        contributed_capital=1000.0,
-    )
-
-    assert metrics["total_value"] == pytest.approx(1600.0)
-    assert metrics["daily_pnl"] == pytest.approx(100.0)
+    assert metrics["total_value"] == 1600.0
+    assert metrics["daily_pnl"] == 100.0
     assert metrics["daily_return"] == pytest.approx(100.0 / 1500.0)
-    assert metrics["total_pnl"] == pytest.approx(600.0)
+    assert metrics["total_pnl"] == 600.0
+
+
+OPTION = {
+    "asset_type": "option",
+    "shares": 1,
+    "underlying": "SPY",
+    "option_type": "call",
+    "strike": 110,
+    "expiry": "2027-06-18",
+}
 
 
 def test_account_value_metrics_include_signed_option_liquidation_value_once():
     """Long option assets and short option liabilities belong in net equity,
     but without prior option marks they must not be invented as today's P&L."""
-    from backend.app.api.v1.risk import _account_value_metrics
-
-    idx = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=2)
-    price_frame = pd.DataFrame({"SPY": [100.0, 101.0]}, index=idx)
-    metrics = _account_value_metrics(
-        holdings={"SPY": {"shares": 10}},
-        price_frame=price_frame,
-        cash_balance=500.0,
-        margin_loan=100.0,
-        contributed_capital=1200.0,
-        option_market_value=450.0,  # e.g. long spread mark net of its short leg
+    metrics = _metrics(
+        {"SPY": {"shares": 10}, "SPREAD": OPTION},
+        {"SPY": [100.0, 101.0]},
+        options={"SPREAD": 450.0},
+        cash=500.0,
+        loan=100.0,
+        contributed=1200.0,
     )
-
     assert metrics["total_value"] == 1960.0
     assert metrics["net_equity"] == 1860.0
     assert metrics["total_pnl"] == 660.0
     assert metrics["daily_pnl"] == 10.0  # equities only until prior option marks exist
 
 
+def test_an_unvalued_holding_leaves_no_whole_account_figure():
+    """$1,010 of stock, $500 of cash and an option nobody could price: the
+    account is not worth $1,410, its value is unknown."""
+    metrics = _metrics(
+        {"SPY": {"shares": 10}, "SPREAD": OPTION},
+        {"SPY": [100.0, 101.0]},
+        options={"SPREAD": None},
+        cash=500.0,
+        loan=100.0,
+        contributed=1200.0,
+    )
+    for name in ("total_value", "net_equity", "daily_pnl", "daily_return", "total_pnl"):
+        assert metrics[name] is None, name
+    assert metrics["total_return"] is None
+    assert metrics["unvalued_holdings"] == ["SPREAD"]
+    assert (metrics["cash_balance"], metrics["margin_loan"]) == (500.0, 100.0)
+
+
 def test_malformed_option_row_prevents_false_complete_account_value():
     """An option row missing contract identity must not disappear from the
     completeness denominator and make the account balance look comparable."""
-    from backend.app.api.v1.risk import _complete_option_market_value
+    from backend.app.api.v1.risk import _option_values
 
-    holdings = {
-        "AAPL270115C00150000": {
-            "asset_type": "option",
-            "shares": 1,
-            "underlying": "AAPL",
-            # strike/expiry intentionally missing
-        }
+    broken = {"asset_type": "option", "shares": 1, "underlying": "AAPL"}  # no strike/expiry
+    holdings = {"AAPL270115C00150000": broken, "SPREAD": OPTION, "SPY": {"shares": 1}}
+    assert _option_values(holdings, [{"market_value": 450.0}]) == {
+        "AAPL270115C00150000": None,
+        "SPREAD": 450.0,
     }
-    assert _complete_option_market_value(holdings, []) is None
+    assert _option_values(holdings, None) == {"AAPL270115C00150000": None, "SPREAD": None}
+
+
+def test_a_book_with_an_unpriced_holding_has_a_score_but_no_account_value(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital, monkeypatch
+):
+    from backend.app.services import snapshots
+
+    saved = {}
+    monkeypatch.setattr(snapshots, "record_snapshot", lambda token, **kw: saved.update(kw))
+    fake_capital.update(cash_balance=500.0, margin_loan=2000.0, contributed_capital=5000.0)
+    fake_active_portfolio.set({"SPY": {"shares": 100}, "ZZZ": {"shares": 5}})
+    fake_price_history.set(_make_history(["SPY"]))
+    resp = test_client.post(
+        "/api/v1/risk/score_from_active",
+        json={},
+        headers={"Authorization": f"Bearer {mint_token()}"},
+    )
+    assert resp.status_code == 200, resp.json()
+    data = resp.json()["data"]
+    metrics = data["metrics"]
+    for name in ("total_value", "net_equity", "daily_pnl", "total_pnl", "total_return"):
+        assert metrics[name] is None, name
+    assert metrics["unvalued_holdings"] == ["ZZZ"]
+    assert data["financing_resilience"] is None
+    assert data["risk_outlook"]["margin"]["status"] == "unavailable"
+    assert saved["extra_metrics"]["unvalued_holdings"] == ["ZZZ"]
+
+    # One of two holdings is priced: never reported as full coverage.
+    assert (metrics["data_coverage"], metrics["data_quality"]) == (None, 0.5)
+    assert (metrics["confidence"], metrics["dropped_tickers"]) == ("medium", ["ZZZ"])
+    confidence = data["data_confidence"]
+    assert confidence["overall_coverage"] == 0.5 and confidence["label"] == "medium"
+    assert [m["field"] for m in confidence["missing"]] == ["price (ZZZ)"]
+    assert confidence["conviction_cap"] == "low"
+    provenance = data["price_provenance"]
+    assert (provenance["covered_holdings"], provenance["holdings"]) == (1, 2)
+    assert (provenance["count_coverage"], provenance["value_coverage"]) == (0.5, None)
 
 
 def _run_score(test_client, token, fake_active_portfolio, fake_price_history, holdings):
@@ -924,58 +989,6 @@ def test_score_surfaces_concentration_of_the_equity_book(
     assert conc["top5_weight"] == pytest.approx(1.0, abs=1e-6)  # only 2 names
     assert conc["effective_holdings"] is not None
     assert conc["sectors"]  # deterministic sector roll-up present
-
-
-def test_simulate_actions_returns_levered_cards_with_expected_deltas(
-    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital
-):
-    """Upgraded Action Cards: a concentrated + levered book yields deterministic
-    risk levers, each with an EXPECTED score delta re-scored on the same returns,
-    trade-offs, assumptions, and a simulate_holdings payload that never adds a
-    new security."""
-    fake_capital["cash_balance"] = 0.0
-    fake_capital["margin_loan"] = 30000.0  # → leverage ~1.43
-    fake_capital["contributed_capital"] = 40000.0
-    fake_active_portfolio.set(
-        {"AAA": {"shares": 900, "avg_cost": 100.0}, "BBB": {"shares": 100, "avg_cost": 100.0}}
-    )
-    fake_price_history.set(_make_history(["AAA", "BBB"]))
-
-    token = mint_token(sub="user-actions")
-    resp = test_client.post(
-        "/api/v1/risk/simulate_actions",
-        json={"risk_preference": 3, "risk_free_rate": 0.045},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert resp.status_code == 200, resp.json()
-    data = resp.json()["data"]
-
-    assert isinstance(data["baseline_score"], int) and 0 <= data["baseline_score"] <= 1000
-    cards = {c["key"]: c for c in data["actions"]}
-    # concentrated (AAA ~90%) + levered book → at least concentration + deleverage
-    assert "reduce_concentration" in cards
-    assert "reduce_leverage" in cards
-
-    original = {"AAA", "BBB", "CASH"}
-    for c in data["actions"]:
-        assert c["trade_offs"] and c["assumptions"]
-        assert c["disclaimer"] and "not financial advice" in c["disclaimer"].lower()
-        assert c["simulate_holdings"]
-        # never introduces a new security (only trims the user's own book / cash)
-        assert {h["ticker"] for h in c["simulate_holdings"]} <= original
-        assert isinstance(c["expected_score_delta"], int)  # re-scored, not None
-
-    # the concentration lever caps AAA at 25% of the WHOLE portfolio, holding cash
-    conc = cards["reduce_concentration"]
-    sim = {h["ticker"]: h["market_value"] for h in conc["simulate_holdings"]}
-    assert "CASH" in sim and sim["CASH"] > 0
-    gross = sum(sim.values())  # equity + cash
-    assert sim["AAA"] / gross == pytest.approx(0.25, abs=0.001)
-
-
-def test_simulate_actions_is_auth_gated(test_client):
-    resp = test_client.post("/api/v1/risk/simulate_actions", json={})
-    assert resp.status_code == 401
 
 
 def test_successful_score_does_not_claim_the_score_was_reviewed(

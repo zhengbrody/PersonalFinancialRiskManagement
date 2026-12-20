@@ -48,13 +48,12 @@ describe("ScoreDetails", () => {
     expect(screen.getByText("Why this score")).toBeVisible();
   });
 
-  it("holds the reasons, option effect, concentration, market drop, figures and margin cost", () => {
+  it("holds the reasons, option effect, concentration, figures and margin cost", () => {
     render(<ScoreDetails score={SCORE} />);
     for (const heading of [
       "You are using margin.",
       "Options are affecting this score",
       "Concentration",
-      "If the market drops",
       "Metrics",
       "Financing & liquidity",
     ]) {

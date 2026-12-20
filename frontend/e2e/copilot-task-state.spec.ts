@@ -91,6 +91,6 @@ test("a follow-up continues the task; confirmation is typed; reload resumes with
   expect([resumes, starts]).toEqual([1, 1]);
   expect(asks.length).toBe(2);
   await expect(page.getByTestId("copilot-input")).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.getByRole("region", { name: "Candidate comparison", exact: true }).screenshot({ path: test.info().outputPath("task-state.png") });
 });

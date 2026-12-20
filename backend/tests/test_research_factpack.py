@@ -5,10 +5,13 @@ The FMP provider is monkeypatched (offline); yfinance fallback is injected.
 
 from __future__ import annotations
 
+import inspect
+
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import create_app
+from backend.app.schemas import research as R
 from backend.app.services import research_factpack as rf
 from backend.app.services.providers import fmp_provider as fp
 
@@ -19,6 +22,9 @@ def _no_network_enrich(monkeypatch):
     tests don't hit the network. Tests that want the merge pass their own
     yf_enricher explicitly."""
     monkeypatch.setattr(rf, "_cached_enrich", lambda tk: {})
+    monkeypatch.setattr(
+        fp, "get_financial_statements", lambda tk, **k: fp.ProviderResult(data=None)
+    )
     rf.reset_enrich_cache()
 
 
@@ -289,72 +295,349 @@ def test_risk_flags_fire_on_distress(monkeypatch):
     assert "liquidity" in joined and "thin analyst" in joined
 
 
-# ── verdict ─────────────────────────────────────────────────────────
+# ── coverage is measured on what the page shows ─────────────────────
+
+_FREE = {
+    "market": {"current_price": 150.0, "market_cap": 1e12, "beta": 1.1},
+    "fundamentals": {
+        "pe_ttm": 29.8,
+        "pe_forward": 25.0,
+        "ps_ttm": 7.0,
+        "net_margin": 0.18,
+        "roe": 0.3,
+        "debt_to_equity": 0.8,
+        "revenue_growth_yoy": 0.12,
+        "earnings_growth_yoy": 0.10,
+    },
+    "ratings": {
+        "analyst_count": 12,
+        "price_targets": {"low": 140, "mean": 180, "high": 210},
+    },
+}
 
 
-def test_verdict_deterministic_without_llm(fmp_full):
-    fp_obj = rf.build_fact_pack("AAPL")
-    v = rf.build_verdict(fp_obj, llm_callable=None)
+def _fmp_down(monkeypatch, profile=None):
+    """No paid data at all. `profile` is what the free profile lookup returned."""
+    none = _pr(None, as_of=None, coverage=0.0, warnings=["fmp_rate_limited"])
+    for name in ("get_fundamentals", "get_growth", "get_analyst", "get_peers", "get_insider"):
+        monkeypatch.setattr(fp, name, lambda t: none)
+    monkeypatch.setattr(fp, "get_news", lambda t, limit=6: none)
+    monkeypatch.setattr(fp, "get_profile", lambda t: profile or none)
+
+
+def _free_profile() -> fp.ProviderResult:
+    return _pr(
+        fp.CompanyProfile(
+            ticker="XYZ", name="Xyz", sector="Tech", market_cap=1e12, price=150.0, beta=1.1
+        ),
+        source="yfinance",
+        as_of=None,
+        warnings=["fmp_rate_limited"],
+    )
+
+
+def _statements(*revenues, source="yfinance") -> fp.ProviderResult:
+    """Annual rows, newest first, the way the provider returns them."""
+    rows = [
+        {"period": str(2025 - i), "fiscal_date": f"{2025 - i}-12-31", "revenue": r, "eps": None}
+        for i, r in enumerate(revenues)
+    ]
+    return _pr(rows, source=source, as_of=rows[0]["fiscal_date"])
+
+
+def _sources(pack: R.FactPack) -> dict:
+    return {s.field: (s.source, s.coverage) for s in pack.data_quality.sources}
+
+
+def test_figures_from_the_free_source_count_as_coverage(monkeypatch):
+    _fmp_down(monkeypatch, _free_profile())
+    pack = rf.build_fact_pack("xyz", yf_enricher=lambda t: _FREE)
+    src = _sources(pack)
+    assert src["profile"] == ("yfinance", 1.0)
+    assert src["fundamentals"] == ("yfinance", 1.0)
+    assert src["growth"] == ("yfinance", 1.0)
+    assert src["analyst"] == ("yfinance", 1.0)
+    # Nobody supplied these, so they stay missing and name no source.
+    for field in ("peers", "news", "insider"):
+        assert src[field] == ("unavailable", 0.0)
+    assert pack.data_quality.coverage == pytest.approx(4 / 7, abs=0.001)
+
+    v = rf.build_verdict(pack)
+    assert v.rating != "Insufficient data"
+    assert v.data_confidence.critical_coverage == 1.0
+    assert v.data_confidence.fallback_used is True  # a fallback is still called one
+
+
+def test_the_readers_of_coverage_follow(monkeypatch):
+    from backend.app.services import copilot_router, research_coverage
+
+    _fmp_down(monkeypatch, _free_profile())
+    monkeypatch.setattr(rf, "_cached_enrich", lambda tk: _FREE)
+    pack = rf.build_fact_pack_cached("XYZ")
+
+    cited = {e.label: e.source for e in copilot_router._factpack_evidence(pack)}
+    assert cited["P/E"] == cited["ROE"] == cited["Net margin"] == "yfinance"
+    assert pack.data_quality.coverage >= 0.40  # the Copilot's floor for an answer
+
+    for loader in ("_financials", "_earnings", "_dcf_input"):
+        monkeypatch.setattr(research_coverage, loader, lambda tk: None)
+    rows = {r.field: r for r in research_coverage.build_coverage("XYZ").fields}
+    for field in ("valuation_pe", "profit_margins", "return_on_equity", "analyst_estimates"):
+        assert (rows[field].source, rows[field].source_type) == ("yfinance", "secondary")
+
+
+def test_a_block_filled_by_both_names_both(monkeypatch):
+    _fmp_down(monkeypatch)
+    monkeypatch.setattr(
+        fp, "get_fundamentals", lambda t: _pr(fp.Ratios(pe=30.0, net_margin=0.2), coverage=0.4)
+    )
+    pack = rf.build_fact_pack("xyz", yf_enricher=lambda t: _FREE)
+    assert pack.valuation.pe == 30.0
+    assert _sources(pack)["fundamentals"] == ("fmp+yfinance", 1.0)
+    # The free enrichment filled the price, size and beta, but not the name.
+    assert _sources(pack)["profile"] == ("yfinance", 0.6)
+
+
+def test_a_block_the_paid_source_filled_alone_is_not_called_a_fallback(fmp_full):
+    src = _sources(rf.build_fact_pack("aapl"))
+    assert src["fundamentals"] == ("fmp", 1.0) and src["analyst"] == ("fmp", 1.0)
+    assert src["growth"] == ("fmp", 1.0)
+
+
+def test_a_figure_nobody_supplied_stays_missing(monkeypatch):
+    _fmp_down(monkeypatch)
+    partial = {"fundamentals": {"net_margin": 0.2, "roe": float("nan")}}
+    src = _sources(rf.build_fact_pack("xyz", yf_enricher=lambda t: partial))
+    assert src["fundamentals"] == ("yfinance", 0.2)  # one of five
+    assert src["growth"] == src["analyst"] == src["profile"] == ("unavailable", 0.0)
+
+
+def test_no_facts_at_all_is_still_insufficient(monkeypatch):
+    _fmp_down(monkeypatch)
+    pack = rf.build_fact_pack("xyz", yf_enricher=lambda t: {})
+    assert pack.data_quality.coverage == 0.0
+    assert {s for s, _ in _sources(pack).values()} == {"unavailable"}
+    v = rf.build_verdict(pack)
+    assert v.rating == "Insufficient data" and v.data_confidence.directional_allowed is False
+
+
+def test_a_pack_stored_before_this_version_is_not_served(monkeypatch):
+    from backend.app.services.cache import get_cache
+    from backend.app.services.cache_keys import make_key
+
+    old = R.FactPack(ticker="XYZ", name="Old pack").model_dump()
+    key = make_key("research:factpack", "v1", "XYZ")
+    get_cache().fetch(key, lambda: old, ttl=600)
+    _fmp_down(monkeypatch, _free_profile())
+    assert rf.build_fact_pack_cached("XYZ", yf_enricher=lambda t: _FREE).name == "Xyz"
+
+
+def test_multi_year_growth_uses_the_free_annual_statements(monkeypatch):
+    _fmp_down(monkeypatch)
+    asked = []
+
+    def statements(tk, **kw):
+        asked.append(kw)
+        return _statements(146.41, 133.1, 121.0, 110.0, 100.0)
+
+    monkeypatch.setattr(fp, "get_financial_statements", statements)
+    pack = rf.build_fact_pack("xyz", yf_enricher=lambda t: {})
+    assert asked == [{"period": "annual", "limit": 5}]
+    assert pack.growth.revenue_cagr == pytest.approx(0.10)
+    assert pack.growth.periods == 5
+    assert _sources(pack)["growth"][0] == "yfinance"
+
+
+def test_a_year_without_revenue_is_not_counted_as_a_year_of_growth(monkeypatch):
+    """The free source often returns an empty oldest year, and can miss one in
+    the middle. 100 to 121 over two years is 10% a year, not 21%."""
+    _fmp_down(monkeypatch)
+    monkeypatch.setattr(
+        fp, "get_financial_statements", lambda tk, **k: _statements(121.0, None, 100.0, None)
+    )
+    growth = rf.build_fact_pack("xyz", yf_enricher=lambda t: {}).growth
+    assert growth.revenue_cagr == pytest.approx(0.10)
+    assert growth.periods == 2
+
+
+# ── how it screens (no model) ───────────────────────────────────────
+
+
+def _pack(**blocks) -> R.FactPack:
+    """A pack whose core sources all answered, with only these figures in it."""
+    pack = R.FactPack(
+        ticker="TST",
+        data_quality=R.DataQuality(
+            coverage=1.0,
+            sources=[
+                R.SourceRef(field="profile", source="fmp", coverage=1.0),
+                R.SourceRef(field="fundamentals", source="fmp", coverage=1.0),
+            ],
+        ),
+        **blocks,
+    )
+    pack.drivers = rf._drivers(pack)
+    pack.risk_flags = rf._risk_flags(pack)
+    return pack
+
+
+def _scores(pack: R.FactPack) -> dict:
+    return {d.name: d.score for d in rf.build_verdict(pack).dimensions}
+
+
+def _notes(pack: R.FactPack) -> dict:
+    return {d.name: d.note for d in rf.build_verdict(pack).dimensions}
+
+
+def _full_pack() -> R.FactPack:
+    return _pack(
+        name="Apple Inc.",
+        beta=1.2,
+        valuation=R.ValuationBlock(pe=30, band="in-line", peer_median_pe=35, fcf_yield=0.06),
+        quality=R.QualityBlock(net_margin=0.25, roe=0.2, debt_to_equity=2.5, current_ratio=1.1),
+        growth=R.GrowthBlock(revenue_cagr=0.12, periods=3),
+        analyst=R.AnalystBlock(num_analysts=30, implied_upside_pct=0.10),
+    )
+
+
+def test_scores_on_complete_data_have_not_moved():
+    """Pinned from the version before scores could be missing."""
+    v = rf.build_verdict(_full_pack())
+    assert {d.name: d.score for d in v.dimensions} == {
+        "valuation": 61,
+        "growth": 70,
+        "quality": 74,
+        "momentum": 60,
+        "risk": 68,
+    }
+    assert v.rating == "Favorable"
     assert v.data_only is True
-    assert v.rating in {"Strong", "Favorable", "Mixed", "Weak", "Very Weak"}
-    assert len(v.dimensions) == 5
+
+
+def test_no_figures_means_no_scores_and_no_rating():
+    v = rf.build_verdict(_pack())
     assert {d.name for d in v.dimensions} == {"valuation", "growth", "quality", "momentum", "risk"}
+    assert [d.score for d in v.dimensions] == [None] * 5
+    assert all(d.note for d in v.dimensions)  # each says what is missing
+    assert v.rating == "Insufficient data" and v.conviction == "none"
+    assert (v.catalysts, v.risks, v.what_would_change_my_mind) == ([], [], [])
+    assert "screens as" not in v.summary
 
 
-def test_verdict_uses_llm_json(fmp_full):
-    fp_obj = rf.build_fact_pack("AAPL")
+def test_one_known_figure_is_not_averaged_with_an_invented_one():
+    """Return on equity of 20% scores 70. With no margin it used to be averaged
+    with a made-up 50."""
+    v = rf.build_verdict(_pack(quality=R.QualityBlock(roe=0.2)))
+    assert {d.name: d.score for d in v.dimensions} == {
+        "valuation": None,
+        "growth": None,
+        "quality": 70,
+        "momentum": None,
+        "risk": None,
+    }
+    assert v.rating == "Favorable"  # quality alone, not pulled down by four guesses
+    assert "1 of 5 areas" in v.summary
 
-    def fake_llm(prompt, system, max_tokens, temperature):
-        assert "FactPack" in prompt and "ONLY" in system
-        return (
-            '{"rating":"Favorable","conviction":"high","summary":"Solid.",'
-            '"dimensions":[],"catalysts":["x"],"risks":["y"],'
-            '"what_would_change_my_mind":["z"]}'
+
+def test_zero_is_a_known_figure():
+    scores = _scores(
+        _pack(
+            quality=R.QualityBlock(net_margin=0.2, roe=0.0),
+            growth=R.GrowthBlock(revenue_cagr=0.0, periods=4),
+            analyst=R.AnalystBlock(implied_upside_pct=0.0),
         )
-
-    v = rf.build_verdict(fp_obj, llm_callable=fake_llm)
-    assert v.rating == "Favorable" and v.conviction == "high" and v.data_only is False
-    assert v.catalysts == ["x"]
-    # empty dimensions from the model are backfilled with the deterministic floor
-    assert len(v.dimensions) == 5
+    )
+    assert scores["quality"] == 55  # margin 70 and return on equity 40
+    assert scores["growth"] == 40
+    assert scores["momentum"] == 50
 
 
-def test_verdict_llm_garbage_falls_back(fmp_full):
-    fp_obj = rf.build_fact_pack("AAPL")
-    v = rf.build_verdict(fp_obj, llm_callable=lambda **k: "not json at all")
-    assert v.data_only is True  # parse failed → deterministic floor
+def test_cash_flow_yield_without_a_peer_comparison_is_scored_on_its_own():
+    assert _scores(_pack(valuation=R.ValuationBlock(fcf_yield=0.05)))["valuation"] == 65
+    assert _scores(_pack(valuation=R.ValuationBlock(fcf_yield=-0.05)))["valuation"] == 15
+    assert _scores(_pack(valuation=R.ValuationBlock(pe=30)))["valuation"] is None
 
 
-def test_verdict_llm_cannot_invent_dimension_scores(fmp_full):
-    """Same hard rule as risk_explain: dimension SCORES are always the
-    deterministic floor's; the LLM contributes only the note text."""
-    fp_obj = rf.build_fact_pack("AAPL")
-    floor = rf._deterministic_verdict(fp_obj)
+def test_last_years_growth_stands_in_when_there_is_no_multi_year_rate():
+    pack = _pack(growth=R.GrowthBlock(revenue_growth_yoy=0.1))
+    assert _scores(pack)["growth"] == 65
+    assert "10%" in _notes(pack)["growth"] and "year" in _notes(pack)["growth"]
 
-    def fake_llm(prompt, system, max_tokens, temperature):
-        return (
-            '{"rating":"Strong Buy","conviction":"high","summary":"To the moon.",'  # off-vocabulary → clamped
-            '"dimensions":[{"name":"valuation","score":99,"note":"cheap vs peers"},'
-            '{"name":"growth","score":1,"note":""},'
-            '{"name":"made_up_dimension","score":100,"note":"??"}],'
-            '"catalysts":[],"risks":[],"what_would_change_my_mind":[]}'
-        )
 
-    v = rf.build_verdict(fp_obj, llm_callable=fake_llm)
-    assert v.data_only is False
-    # Vocabulary clamp: the off-vocabulary "Strong Buy" is replaced by the
-    # deterministic floor's non-transactional rating.
-    assert v.rating == floor.rating
-    assert v.rating in {"Strong", "Favorable", "Mixed", "Weak", "Very Weak"}
-    # Scores: exactly the floor's, in the floor's dimension set — the planted
-    # 99/1 and the invented dimension never reach the response.
-    assert {d.name: d.score for d in v.dimensions} == {d.name: d.score for d in floor.dimensions}
-    # The LLM's phrasing is kept where the dimension names line up.
-    by_name = {d.name: d for d in v.dimensions}
-    assert by_name["valuation"].note == "cheap vs peers"
-    # Empty LLM note → the floor's note survives.
-    floor_growth_note = {d.name: d.note for d in floor.dimensions}["growth"]
-    assert by_name["growth"].note == floor_growth_note
+def test_a_figure_that_is_not_a_number_is_missing():
+    pack = _pack(quality=R.QualityBlock(roe=float("nan")), beta=float("inf"))
+    assert _scores(pack)["quality"] is None and _scores(pack)["risk"] is None
+
+
+def test_risk_needs_a_check_that_could_run_and_says_how_many_did():
+    assert _scores(_pack(quality=R.QualityBlock(gross_margin=0.4)))["risk"] is None
+
+    quiet = _pack(beta=1.1)
+    assert _scores(quiet)["risk"] == 80
+    assert "1 of 10 checks" in _notes(quiet)["risk"]
+
+    loud = _pack(beta=1.9, quality=R.QualityBlock(debt_to_equity=3.0))
+    assert _scores(loud)["risk"] == 56
+    assert "2 warnings" in _notes(loud)["risk"] and "2 of 10 checks" in _notes(loud)["risk"]
+
+
+def test_a_quiet_risk_check_alone_is_not_a_rating():
+    """Nothing wrong in one check is not "Strong"."""
+    v = rf.build_verdict(_pack(beta=1.0))
+    assert v.rating == "Insufficient data" and v.conviction == "none"
+
+
+def test_a_pack_sent_back_without_its_peer_median_does_not_break_the_check():
+    pack = _pack(valuation=R.ValuationBlock(pe=60, band="cheap"))
+    pack.valuation.band = "rich"
+    assert _scores(pack)["valuation"] == 32
+
+
+def test_what_would_change_the_read_only_names_figures_we_have():
+    texts = rf.build_verdict(_pack(growth=R.GrowthBlock(revenue_cagr=0.1, periods=3)))
+    joined = " ".join(texts.what_would_change_my_mind).lower()
+    assert "revenue" in joined and "peer" not in joined and "margin" not in joined
+
+
+def test_the_screen_takes_no_model():
+    assert list(inspect.signature(rf.build_verdict).parameters) == ["fp"]
+
+
+# ── the endpoint never spends ───────────────────────────────────────
+
+
+@pytest.fixture
+def no_spending(monkeypatch):
+    """Any model, credit check or cost record fails the test."""
+    from backend.app.services import llm_client
+    from libs.billing import usage
+
+    touched: list[str] = []
+
+    def trap(name):
+        def _trap(*a, **k):
+            touched.append(name)
+            raise AssertionError(f"{name} must not run")
+
+        return _trap
+
+    monkeypatch.setattr(llm_client, "get_llm_callable", trap("model"))
+    monkeypatch.setattr(usage, "check_credits", trap("credit check"))
+    monkeypatch.setattr(usage, "record_event", trap("cost record"))
+    return touched
+
+
+def test_verdict_endpoint_is_free_and_deterministic(test_client, mint_token, no_spending):
+    body = {"fact_pack": _full_pack().model_dump()}
+    headers = {"Authorization": f"Bearer {mint_token()}"}
+    first = test_client.post("/api/v1/research/verdict", json=body, headers=headers)
+    again = test_client.post("/api/v1/research/verdict", json=body, headers=headers)
+    assert first.status_code == again.status_code == 200, first.json()
+    verdict = first.json()["data"]["verdict"]
+    assert verdict == again.json()["data"]["verdict"]
+    assert verdict["data_only"] is True and verdict["rating"] == "Favorable"
+    assert set(verdict) >= {"rating", "conviction", "summary", "dimensions", "catalysts", "risks"}
+    assert no_spending == []
 
 
 # ── endpoints ───────────────────────────────────────────────────────

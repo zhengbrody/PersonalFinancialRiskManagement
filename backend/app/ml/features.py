@@ -64,7 +64,7 @@ def build_feature_frame(raw: dict[str, pd.Series]) -> pd.DataFrame:
     if spy is None:
         raise ValueError("build_feature_frame requires a 'spy' price series")
 
-    ret = spy.pct_change()
+    ret = spy.pct_change(fill_method=None)
     sma50 = spy.rolling(50).mean()
     sma200 = spy.rolling(200).mean()
     long_vol = ret.rolling(TRADING_DAYS).std() * np.sqrt(TRADING_DAYS)

@@ -1,8 +1,4 @@
-/**
- * Phase 5b — the data-coverage matrix card: grouped rows, core badges,
- * honest Unavailable + typed reasons (never fake values), source-tier
- * labelling (fallback/derived marked), hidden on error.
- */
+/** The list of sources: who supplied each figure, and why one is missing. */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -12,7 +8,7 @@ vi.mock("@/lib/queries", () => ({
   useResearchCoverage: () => coverageMock(),
 }));
 
-import { ResearchCoverageCard } from "./research-coverage";
+import { ResearchCoverageList } from "./research-coverage";
 
 const DATA = {
   ticker: "AAPL",
@@ -69,30 +65,29 @@ beforeEach(() => {
   coverageMock.mockReturnValue({ data: DATA, isLoading: false, isError: false });
 });
 
-describe("ResearchCoverageCard", () => {
-  it("renders grouped rows with core badges and honest source tiers", () => {
-    render(<ResearchCoverageCard ticker="AAPL" />);
+describe("ResearchCoverageList", () => {
+  it("groups the figures and names who supplied each one", () => {
+    render(<ResearchCoverageList ticker="AAPL" />);
     expect(screen.getByText("Price & history")).toBeInTheDocument();
-    expect(screen.getByText("Price")).toBeInTheDocument();
-    expect(screen.getAllByText("core").length).toBe(2); // price + cashflow
-    // fallback stays labelled a fallback — never dressed as primary
-    expect(screen.getByText(/Yahoo Finance · fallback/)).toBeInTheDocument();
+    expect(screen.getByText("FMP, to 2026-07-14")).toBeInTheDocument();
+    expect(screen.getByText("Yahoo Finance")).toBeInTheDocument();
+    expect(screen.getAllByText("key")).toHaveLength(2); // price and cash flow
   });
 
-  it("absent datasets say Unavailable with the typed reason — no fake values", () => {
-    render(<ResearchCoverageCard ticker="AAPL" />);
+  it("says why a figure is missing, in plain words", () => {
+    render(<ResearchCoverageList ticker="AAPL" />);
+    expect(screen.getByText("Missing: not available")).toBeInTheDocument();
+    const late = { ...DATA.missing[0], missing_reason: "rate_limited" };
+    coverageMock.mockReturnValue({ data: { ...DATA, missing: [late] } });
+    render(<ResearchCoverageList ticker="AAPL" />);
     expect(
-      screen.getByText(/Unavailable — not included in the current data plan/),
+      screen.getByText("Missing: could not be loaded, try again later"),
     ).toBeInTheDocument();
-    expect(screen.queryByText("0.0")).not.toBeInTheDocument();
-    expect(screen.queryByText("N/A")).not.toBeInTheDocument();
   });
 
-  it("hides entirely on error and without a ticker", () => {
+  it("says so when the list itself could not be loaded", () => {
     coverageMock.mockReturnValue({ data: undefined, isLoading: false, isError: true });
-    const { container } = render(<ResearchCoverageCard ticker="AAPL" />);
-    expect(container.innerHTML).toBe("");
-    const { container: c2 } = render(<ResearchCoverageCard ticker={null} />);
-    expect(c2.innerHTML).toBe("");
+    render(<ResearchCoverageList ticker="AAPL" />);
+    expect(screen.getByText(/could not be loaded/)).toBeInTheDocument();
   });
 });

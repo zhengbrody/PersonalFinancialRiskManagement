@@ -15,6 +15,7 @@
 import { useState } from "react";
 import type { DataConfidence, FieldAgreement, FieldProvenance } from "@/lib/schemas";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { day } from "@/lib/account-format";
 
 const LABEL_TONE: Record<DataConfidence["label"], BadgeTone> = {
   high: "success",
@@ -35,20 +36,20 @@ const SOURCE_TYPE_TONE: Record<string, BadgeTone> = {
 };
 
 const SOURCE_TYPE_TEXT: Record<string, string> = {
-  primary: "primary",
-  secondary: "fallback",
-  derived: "derived / estimate",
+  primary: "main",
+  secondary: "second source",
+  derived: "estimate",
 };
 
 // The typed missing-reason enum → plain English (rule #4 distinctions).
 const MISSING_REASON: Record<string, string> = {
-  no_key: "source credential unavailable — using public fallback data",
-  provider_error: "provider error",
-  rate_limited: "rate limited",
+  no_key: "no source connected",
+  provider_error: "the source did not answer",
+  rate_limited: "too many requests to the source",
   insufficient_history: "not enough history",
   not_applicable: "not applicable",
-  stale_fallback: "stale (served from cache)",
-  synthetic_demo: "illustrative synthetic data — not market history",
+  stale_fallback: "an older saved copy",
+  synthetic_demo: "made-up sample data, not market history",
   unsupported: "not supported by the current source",
   empty: "no data returned",
 };
@@ -66,7 +67,7 @@ const AGREEMENT_TONE: Record<string, BadgeTone> = {
 
 const AGREEMENT_TEXT: Record<string, string> = {
   exact: "sources match",
-  within_tolerance: "within tolerance",
+  within_tolerance: "sources are close",
   disagreement: "sources disagree",
   incomparable: "not comparable",
   only_one_source: "one source only",
@@ -92,6 +93,16 @@ function fmtObsValue(field: string, v: number): string {
 
 function reasonLabel(m?: string | null): string {
   return (m && MISSING_REASON[m]) || m || "unavailable";
+}
+
+/** "price, revenue (no data returned) · news (rate limited)" */
+function missingByReason(missing: { field: string; missing_reason?: string | null }[]): string {
+  const groups = new Map<string, string[]>();
+  for (const { field, missing_reason } of missing) {
+    const reason = reasonLabel(missing_reason);
+    groups.set(reason, [...(groups.get(reason) ?? []), field.replace(/_/g, " ")]);
+  }
+  return [...groups].map(([reason, fields]) => `${fields.join(", ")} (${reason})`).join(" · ");
 }
 
 export function DataConfidence({
@@ -124,29 +135,28 @@ export function DataConfidence({
           {LABEL_TEXT[dc.label]} · {pct(dc.confidence)}
         </Badge>
         <span className="text-muted-foreground tabular-nums">
-          critical coverage {pct(dc.critical_coverage)} · overall {pct(dc.overall_coverage)}
+          key figures {pct(dc.critical_coverage)} · all figures {pct(dc.overall_coverage)}
         </span>
-        {dc.stale ? <Badge tone="warning">stale</Badge> : null}
-        {dc.fallback_used ? <Badge tone="warning">fallback</Badge> : null}
+        {dc.stale ? <Badge tone="warning">old data</Badge> : null}
+        {dc.fallback_used ? <Badge tone="warning">second source used</Badge> : null}
         {dc.cross_source_agreement != null ? (
           <span className="text-muted-foreground tabular-nums">
-            cross-source agreement {pct(dc.cross_source_agreement)}
+            sources agree {pct(dc.cross_source_agreement)}
           </span>
         ) : null}
         {dc.as_of ? (
-          <span className="text-muted-foreground">as of {dc.as_of}</span>
+          <span className="text-muted-foreground">{day(dc.as_of)}</span>
         ) : null}
       </div>
 
       {/* the enforcement banner — "how missing data affects the conclusion" */}
       {directionalBlocked ? (
         <p className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-destructive">
-          Not enough data for a directional read — treat this as informational
-          context, not a conclusion.
+          Not enough data to draw a conclusion. Use this as background only.
         </p>
       ) : dc.conviction_cap && dc.conviction_cap !== "high" ? (
         <p className="mt-2 text-muted-foreground">
-          Conviction capped at <b>{dc.conviction_cap}</b> by data quality.
+          With this data, any conclusion is <b>{dc.conviction_cap}</b> confidence at most.
         </p>
       ) : null}
 
@@ -199,11 +209,7 @@ export function DataConfidence({
       {missing.length > 0 ? (
         <p className="mt-1.5 text-muted-foreground">
           <span className="font-medium text-foreground">Missing:</span>{" "}
-          {missing
-            .slice(0, 6)
-            .map((m) => `${m.field} (${reasonLabel(m.missing_reason)})`)
-            .join(", ")}
-          {missing.length > 6 ? ` +${missing.length - 6} more` : ""}
+          {missingByReason(missing)}
         </p>
       ) : null}
 
@@ -239,11 +245,6 @@ export function DataConfidence({
                         <Badge tone={SOURCE_TYPE_TONE[s.source_type ?? "derived"] ?? "neutral"}>
                           {SOURCE_TYPE_TEXT[s.source_type ?? "derived"] ?? s.source_type}
                         </Badge>
-                        {s.fallback_used ? (
-                          <span className="ml-1 text-[10px] text-[hsl(var(--warning))]">
-                            fallback
-                          </span>
-                        ) : null}
                       </td>
                       <td className="py-1 pr-3 text-right tabular-nums">{pct(s.coverage)}</td>
                       <td className="py-1 text-muted-foreground">{s.as_of || "—"}</td>

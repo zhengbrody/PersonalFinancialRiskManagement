@@ -118,35 +118,137 @@ def test_sentiment_requires_bearer(test_client):
     assert test_client.post("/api/v1/market/sentiment").status_code == 401
 
 
-def test_sentiment_neutral_without_llm(
-    test_client, mint_token, fake_active, fake_headlines, allow_credits, monkeypatch
-):
+@pytest.fixture
+def scan(test_client, mint_token, fake_active, fake_headlines, allow_credits, monkeypatch):
+    """Run one scan with the given model answer and return its rows by ticker."""
     from backend.app.services import llm_client
 
-    monkeypatch.setattr(llm_client, "get_llm_callable", lambda *a, **k: None)
-    resp = test_client.post("/api/v1/market/sentiment", headers=_auth(mint_token))
-    assert resp.status_code == 200, resp.json()
-    data = resp.json()["data"]
-    assert data["ai_generated"] is False
-    assert {s["ticker"] for s in data["sentiments"]} == {"NVDA", "MSFT"}
-    assert all(s["score"] == 50 for s in data["sentiments"])  # neutral
+    def run(answer=None, *, llm="answer"):
+        call = None if llm is None else (lambda **_: answer)
+        monkeypatch.setattr(llm_client, "get_llm_callable", lambda *a, **k: call)
+        resp = test_client.post("/api/v1/market/sentiment", headers=_auth(mint_token))
+        assert resp.status_code == 200, resp.json()
+        data = resp.json()["data"]
+        return data["ai_generated"], {row["ticker"]: row for row in data["sentiments"]}
+
+    return run
 
 
-def test_sentiment_scored_with_llm(
-    test_client, mint_token, fake_active, fake_headlines, allow_credits, monkeypatch
-):
-    from backend.app.services import llm_client
+def test_without_a_model_nothing_is_scored(scan):
+    """It used to answer 50 "Neutral", a number nothing had measured."""
+    ai_generated, rows = scan(llm=None)
+    assert ai_generated is False
+    assert set(rows) == {"NVDA", "MSFT"}
+    for ticker, row in rows.items():
+        assert row["score"] is None
+        assert row["label"] == "Not scored"
+        assert row["narrative"] == "Scoring is not available right now."
+        assert row["headlines"] == [f"{ticker} beats earnings", f"{ticker} raises guidance"]
 
-    def fake_llm(*, prompt, system, max_tokens, temperature):
-        return json.dumps({"score": 78, "label": "Bullish", "narrative": "Earnings momentum."})
 
-    monkeypatch.setattr(llm_client, "get_llm_callable", lambda *a, **k: fake_llm)
-    resp = test_client.post("/api/v1/market/sentiment", headers=_auth(mint_token))
-    assert resp.status_code == 200, resp.json()
-    data = resp.json()["data"]
-    assert data["ai_generated"] is True
-    s = data["sentiments"][0]
-    assert s["score"] == 78 and s["label"] == "Bullish"
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Very bullish!",
+        "{}",
+        '{"score": "high"}',
+        '{"score": "78"}',
+        '{"score": true}',
+        '{"score": 140}',
+        '{"score": -1}',
+        '{"score": NaN}',
+        "[78]",
+        "",
+        None,
+    ],
+)
+def test_an_unusable_answer_is_not_a_score(scan, answer):
+    ai_generated, rows = scan(answer)
+    assert ai_generated is False
+    assert rows["NVDA"]["score"] is None
+    assert rows["NVDA"]["label"] == "Not scored"
+    assert rows["NVDA"]["narrative"] == "The scoring gave no usable answer."
+
+
+def test_the_models_own_words_never_reach_the_user(scan):
+    ai_generated, rows = scan(
+        '{"score": 78, "label": "Strong buy", "narrative": "Buy before it doubles to $400."}'
+    )
+    assert ai_generated is True
+    row = rows["NVDA"]
+    assert (row["score"], row["label"], row["narrative"]) == (78, "Bullish", "")
+    assert row["headlines"] == ["NVDA beats earnings", "NVDA raises guidance"]
+    assert "Buy" not in json.dumps(rows) and "400" not in json.dumps(rows)
+
+
+@pytest.mark.parametrize(
+    "found, reason",
+    [([], "No recent headlines found."), (None, "The headlines could not be loaded.")],
+)
+def test_no_headlines_means_no_model_call(monkeypatch, found, reason):
+    from backend.app.services import market_sentiment as ms
+
+    monkeypatch.setattr(ms, "_fetch_headlines", lambda t: found)
+    calls = []
+    (row,) = ms.score_portfolio_sentiment(
+        ["NVDA"], llm_callable=lambda **kw: calls.append(kw) or '{"score": 90}'
+    )
+    assert calls == []
+    assert (row["score"], row["narrative"], row["headlines"]) == (None, reason, [])
+
+
+def test_a_failed_headline_request_is_not_an_empty_news_day(monkeypatch):
+    import yfinance as yf
+
+    from backend.app.services import market_sentiment as ms
+
+    class Down:
+        def __init__(self, ticker):
+            raise RuntimeError("no route")
+
+    monkeypatch.setattr(yf, "Ticker", Down)
+    assert ms._fetch_headlines("NVDA") is None
+
+
+def test_one_failure_does_not_keep_the_others_waiting(monkeypatch, fake_headlines):
+    """A score is kept for half an hour, a failure for a minute, each ticker
+    on its own."""
+    from backend.app.services import market_sentiment as ms
+
+    now = [1000.0]
+    monkeypatch.setattr(ms.time, "monotonic", lambda: now[0])
+    asked: list[str] = []
+    broken = {"MSFT"}
+
+    def llm(*, prompt, **_):
+        ticker = "MSFT" if "MSFT" in prompt else "NVDA"
+        asked.append(ticker)
+        if ticker in broken:
+            raise RuntimeError("timeout")
+        return '{"score": 70}'
+
+    first = ms.score_portfolio_sentiment(["NVDA", "MSFT"], llm_callable=llm)
+    assert [r["score"] for r in first] == [70, None]
+    assert first[1]["narrative"] == "The scoring did not answer."
+
+    asked.clear()
+    now[0] += 30
+    ms.score_portfolio_sentiment(["NVDA", "MSFT"], llm_callable=llm)
+    assert asked == []  # neither is asked again straight away
+
+    now[0] += 60
+    broken.clear()
+    later = ms.score_portfolio_sentiment(["MSFT", "NVDA"], llm_callable=llm)
+    assert asked == ["MSFT"]
+    assert [r["score"] for r in later] == [70, 70]
+
+
+def test_a_scan_without_a_model_does_not_block_the_next_one(monkeypatch, fake_headlines):
+    from backend.app.services import market_sentiment as ms
+
+    assert ms.score_portfolio_sentiment(["NVDA"])[0]["score"] is None
+    (row,) = ms.score_portfolio_sentiment(["NVDA"], llm_callable=lambda **_: '{"score": 55}')
+    assert row["score"] == 55
 
 
 def test_sentiment_quota_exceeded(test_client, mint_token, fake_active, monkeypatch):
@@ -171,7 +273,7 @@ def test_sentiment_empty_portfolio(test_client, mint_token, monkeypatch):
     assert resp.json()["data"]["sentiments"] == []
 
 
-def test_sentiment_cost_is_recorded_against_the_model_that_ran(
+def test_only_the_calls_that_ran_are_charged(
     test_client, mint_token, fake_active, fake_headlines, allow_credits, monkeypatch
 ):
     import libs.billing.usage as usage
@@ -179,16 +281,35 @@ def test_sentiment_cost_is_recorded_against_the_model_that_ran(
 
     rows = []
     monkeypatch.setattr(usage, "record_event", lambda uid, kind, **kw: rows.append((kind, kw)))
-    used: list[str] = []
 
-    def call(*, prompt, system, max_tokens, temperature):
-        used.append("deepseek-v4-flash")
-        return json.dumps({"score": 60, "label": "Bullish", "narrative": "ok"})
+    def served(*a, **k):
+        used: list[str] = []
 
-    served = llm_client._metered("deepseek", call, used)
-    monkeypatch.setattr(llm_client, "get_llm_callable", lambda *a, **k: served)
-    assert (
-        test_client.post("/api/v1/market/sentiment", headers=_auth(mint_token)).status_code == 200
-    )
+        def call(*, prompt, system, max_tokens, temperature):
+            used.append("deepseek-v4-flash")
+            return '{"score": 60}'
+
+        return llm_client._metered("deepseek", call, used)
+
+    monkeypatch.setattr(llm_client, "get_llm_callable", served)
+    for _ in range(2):  # the second scan is answered from the cache
+        resp = test_client.post("/api/v1/market/sentiment", headers=_auth(mint_token))
+        assert resp.status_code == 200
     ((kind, row),) = rows
     assert kind == "analysis" and row["model"] == "deepseek-v4-flash" and row["cost_usd"] > 0
+    assert row["tokens_in"] == 2 * 300
+
+
+def test_headlines_that_could_not_be_read_are_asked_for_again_soon(monkeypatch):
+    import market_intelligence as mi
+    from backend.app.services import market_news
+
+    now = [1000.0]
+    monkeypatch.setattr(market_news.time, "monotonic", lambda: now[0])
+    market_news.reset_cache()
+    monkeypatch.setattr(mi, "get_all_macro_news", lambda max_items=30: [])
+    assert market_news.get_macro_news()["items"] == []
+    monkeypatch.setattr(mi, "get_all_macro_news", lambda max_items=30: [{"title": "Back"}])
+    now[0] += 90
+    assert [i["title"] for i in market_news.get_macro_news()["items"]] == ["Back"]
+    market_news.reset_cache()

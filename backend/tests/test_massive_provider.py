@@ -114,12 +114,13 @@ def test_a_short_request_never_leaves_a_later_long_one_short(monkeypatch):
     """The cache is per ticker. A month of prices cached for a quote used to be
     all the risk score got for that ticker for the next 12 hours."""
     urls = []
-    bars = [{"t": _ms(_ago(n)), "c": 100.0} for n in range(0, 600)]
+    # From yesterday: today's bar is dropped until the market has closed.
+    bars = [{"t": _ms(_ago(n)), "c": 100.0} for n in range(1, 600)]
     _route(monkeypatch, lambda url, **k: urls.append(url) or _Resp({"results": bars}))
     month = mp.get_daily_history("AAPL", days=30)
     year = mp.get_daily_history("AAPL", days=365)
-    assert [b.date for b in (month.data[0], month.data[-1])] == [_ago(30), _ago(0)]
-    assert [b.date for b in (year.data[0], year.data[-1])] == [_ago(365), _ago(0)]
+    assert [b.date for b in (month.data[0], month.data[-1])] == [_ago(30), _ago(1)]
+    assert [b.date for b in (year.data[0], year.data[-1])] == [_ago(365), _ago(1)]
     assert len(urls) == 1 and _ago(mp._MAX_HISTORY_DAYS) in urls[0]
 
 

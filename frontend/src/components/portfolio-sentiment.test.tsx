@@ -34,11 +34,20 @@ afterEach(() => {
 });
 
 describe("PortfolioSentiment", () => {
-  it("scores holdings on click and renders chips", async () => {
+  it("shows the score and the headlines behind it, not a model's own words", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       mockJson({
         data: {
-          sentiments: [{ ticker: "NVDA", score: 78, label: "Bullish", narrative: "Momentum.", headline_count: 4 }],
+          sentiments: [
+            {
+              ticker: "NVDA",
+              score: 78,
+              label: "Bullish",
+              narrative: "",
+              headlines: ["Nvidia beats estimates", "New chip ships early"],
+              headline_count: 2,
+            },
+          ],
           ai_generated: true,
         },
         error: null,
@@ -52,7 +61,37 @@ describe("PortfolioSentiment", () => {
 
     expect(await screen.findByText("NVDA")).toBeInTheDocument();
     expect(screen.getByText("Bullish")).toBeInTheDocument();
-    expect(screen.getByText("Momentum.")).toBeInTheDocument();
+    expect(screen.getByRole("meter", { name: "NVDA headlines, 78 of 100" })).toBeInTheDocument();
+    expect(screen.getByText("2 headlines read")).toBeInTheDocument();
+    expect(screen.getByText("New chip ships early")).toBeInTheDocument();
+  });
+
+  it("says a holding was not scored and why, with no bar", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      mockJson({
+        data: {
+          sentiments: [
+            {
+              ticker: "BND",
+              score: null,
+              label: "Not scored",
+              narrative: "No recent headlines found.",
+              headlines: [],
+              headline_count: 0,
+            },
+          ],
+          ai_generated: false,
+        },
+        error: null,
+      }),
+    );
+    renderWithQuery(<PortfolioSentiment />);
+    await userEvent.setup().click(screen.getByRole("button", { name: /score my holdings/i }));
+
+    expect(await screen.findByText("Not scored")).toBeInTheDocument();
+    expect(screen.getByText("No recent headlines found.")).toBeInTheDocument();
+    expect(screen.queryByRole("meter")).not.toBeInTheDocument();
+    expect(screen.queryByText(/headline counts/i)).not.toBeInTheDocument();
   });
 
   it("shows a see-plans CTA when out of credits", async () => {

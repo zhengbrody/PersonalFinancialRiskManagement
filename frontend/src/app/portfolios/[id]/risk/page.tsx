@@ -144,8 +144,8 @@ export default function PortfolioRiskPage() {
             <CardTitle className="text-base">Analyze this portfolio</CardTitle>
             <CardDescription>
               <span className="font-medium">{portfolio.name}</span> isn’t your active
-              portfolio. Switch to it to run the risk report on <strong>this</strong> book —
-              it becomes the active portfolio across your dashboard, Copilot and every
+              portfolio. Switch to it to run the risk report on <strong>this</strong> book.
+              It becomes the active portfolio across your dashboard, Copilot and every
               analysis surface.
             </CardDescription>
           </CardHeader>

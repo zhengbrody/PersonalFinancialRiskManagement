@@ -2,13 +2,11 @@
 
 The explain endpoint turns ALREADY-COMPUTED portfolio numbers into a
 structured, plain-English diagnosis. The client passes back the metrics it
-already fetched from the score / report endpoints (so there is no recompute
-and the LLM literally cannot see anything beyond these numbers).
+already fetched from the score / report endpoints (so there is no recompute).
 
-Hard invariant: the LLM never invents a number. ``severity`` and
-``primary_driver`` are computed deterministically in Python
-(``services.risk_explain``); the LLM only rephrases the rest, and on any
-failure the whole output falls back to a deterministic template.
+Every word and number is rendered in Python (``services.risk_explain``). A model
+runs only when the request sets ``use_ai``, and then it only picks from ids the
+server issued; on any failure the output is the plain template.
 """
 
 from __future__ import annotations
@@ -18,6 +16,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from .confidence import DataConfidence
+from .risk_alerts import AlertConcentration
 
 Severity = Literal["low", "moderate", "elevated", "high"]
 
@@ -32,6 +31,13 @@ class ExplainDimension(BaseModel):
 
 
 class ExplainMetrics(BaseModel):
+    """Fractions of net equity. Signs depend on ``RiskExplainInput.source``:
+
+    * ``max_drawdown``: either sign means the same fall (score 0.45, risk -0.45)
+    * ``var_95_daily`` / ``cvar_95_daily``: ``score`` sends a loss size (0.05),
+      ``risk`` sends a signed return (-0.05)
+    """
+
     model_config = ConfigDict(extra="ignore")
 
     annual_return: Optional[float] = None
@@ -40,14 +46,18 @@ class ExplainMetrics(BaseModel):
     max_drawdown: Optional[float] = None
     var_95_daily: Optional[float] = None
     cvar_95_daily: Optional[float] = None
+    # Horizon of the two figures above. Anything but 1 is not a daily loss and
+    # is ignored (the report's own ``var_95`` is a 21-day number).
+    var_horizon_days: int = 1
     beta_to_benchmark: Optional[float] = None
     total_value: Optional[float] = None
     cash_weight: Optional[float] = None
+    leverage: Optional[float] = None  # gross assets over own money; 1 = no loan
 
 
 class ExplainContributor(BaseModel):
     ticker: str
-    pct: float  # share of total portfolio VaR (0..1)
+    pct: float  # signed share of total portfolio VaR; negative lowers the risk
 
 
 class ExplainLiquidity(BaseModel):
@@ -74,20 +84,26 @@ class RiskExplainInput(BaseModel):
     dimensions: dict[str, ExplainDimension] = Field(default_factory=dict)
     metrics: ExplainMetrics = Field(default_factory=ExplainMetrics)
 
+    # The same block the alerts on the page are built from.
+    concentration: Optional[AlertConcentration] = None
+
     # Risk-report-only context (left empty on the score page).
     top_component_var: list[ExplainContributor] = Field(default_factory=list)
     factor_betas: dict[str, float] = Field(default_factory=dict)
-    stress_loss: Optional[float] = None
+    stress_loss: Optional[float] = None  # signed return: negative is a loss
     stress_market_shock: Optional[float] = None
     liquidity_outliers: list[ExplainLiquidity] = Field(default_factory=list)
 
     snapshot_delta: Optional[ExplainSnapshotDelta] = None
 
-    # The unified data-confidence block the page already fetched (from the score
-    # / risk-report response). Passing it back lets the diagnosis gate its
-    # conviction on data quality — the AI never asserts a confident read on thin
-    # data (enforcement rule #3).
+    # The confidence block from the score / report response. It can only lower
+    # the result; a request without it is treated as unknown.
     data_confidence: Optional[DataConfidence] = None
+
+    # Set only by an explicit user action. Absent or false: no model runs.
+    use_ai: bool = False
+    # Which portfolio the numbers belong to; part of the cache key.
+    portfolio_id: Optional[str] = Field(default=None, max_length=64)
 
 
 # ── output (structured diagnosis) ──────────────────────────────────────
@@ -108,11 +124,12 @@ class RiskExplainOutput(BaseModel):
     watch_items: list[str] = Field(default_factory=list)
     suggested_actions: list[SuggestedAction] = Field(default_factory=list)
     caveats: list[str] = Field(default_factory=list)
-    # True when LLM phrasing was used; False when the deterministic template
-    # produced the prose (no key / quota / parse failure).
+    # True when a model chose the order and phrasing. The text is always ours.
     ai_generated: bool = False
-    # Data-confidence gate (rule #3). ``directional_allowed=False`` when critical
-    # coverage < 40% — the diagnosis is provisional, not a confident read.
-    # Always derived deterministically (never from the LLM).
+    # high | medium | low | unknown.
     confidence_label: Optional[str] = None
+    # False: the data is too thin (or of unknown quality) to rank the risks, so
+    # ``severity`` is not a rating to show.
     directional_allowed: bool = True
+    data_gaps: list[str] = Field(default_factory=list)
+    price_date: Optional[str] = None  # ISO date of the newest price used

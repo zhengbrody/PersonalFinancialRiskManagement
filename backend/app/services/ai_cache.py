@@ -3,7 +3,7 @@
 Identical AI requests within the TTL window return the stored response
 instead of re-hitting the LLM — the inputs (a FactPack, a metrics payload,
 a chat message) fully determine the answer, so a repeat call buys nothing
-but cost and latency. Used by ``/research/verdict``, ``/risk/explain`` and
+but cost and latency. Used by the research thesis, ``/risk/explain`` and
 ``/copilot/ask``.
 
 Design notes:
@@ -20,6 +20,8 @@ Design notes:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 import time
 from collections import OrderedDict
@@ -69,7 +71,7 @@ class AiResponseCache:
 
 
 # Per-endpoint instances. TTLs follow the product rule "cache AI summaries by
-# input hash for 30–60 minutes": research verdicts and risk diagnoses are
+# input hash for 30–60 minutes": research points and risk diagnoses are
 # stable for the trading session; chat answers fold in fresher evidence.
 verdict_cache = AiResponseCache(ttl_seconds=45 * 60)
 explain_cache = AiResponseCache(ttl_seconds=45 * 60)
@@ -100,6 +102,17 @@ def bump_user_generation(user_id: str) -> None:
         return
     with _gen_lock:
         _user_gen[user_id] = _user_gen.get(user_id, 0) + 1
+
+
+def explain_key(
+    surface: str, *, user_id: str, portfolio_id: str | None, version: str, payload: dict
+) -> str | None:
+    """Cache key for one explanation: user, portfolio, rule version, input. None
+    (do not cache) when we cannot say whose numbers these are."""
+    if not user_id or not portfolio_id:
+        return None
+    parts = [surface, version, user_id, user_generation(user_id), portfolio_id, payload]
+    return hashlib.sha256(json.dumps(parts, default=str, sort_keys=True).encode()).hexdigest()
 
 
 def reset_all() -> None:

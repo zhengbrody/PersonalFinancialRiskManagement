@@ -63,6 +63,9 @@ export function ScoreChangeReport({ score }: { score: ScoreResponse }) {
   );
   const q = useScoreChanges(body);
   const report = q.data;
+  const sameVersion =
+    report?.previous_score_version != null &&
+    report.previous_score_version === report.current_score_version;
 
   return (
     <Card>
@@ -71,7 +74,7 @@ export function ScoreChangeReport({ score }: { score: ScoreResponse }) {
           <div>
             <CardTitle>What changed?</CardTitle>
             <CardDescription>
-              Vs your own prior score — deterministic, not a benchmark.
+              Against your own earlier score.
             </CardDescription>
           </div>
           <div className="flex gap-1">
@@ -134,14 +137,16 @@ export function ScoreChangeReport({ score }: { score: ScoreResponse }) {
                 {/* A pre-versioning ("legacy") prior snapshot has UNKNOWN
                     provenance — don't claim the calculation changed (it may not
                     have). Only a genuine version-to-version change gets the
-                    "methodology changed" wording. */}
+                    "methodology changed" wording. With equal versions the reason
+                    is another one, which the summary below states. */}
                 <p className="font-medium">
-                  {report.previous_score_version &&
-                  report.previous_score_version !== "legacy"
-                    ? "Methodology changed; score delta is not directly comparable."
-                    : "Not directly comparable to your earlier score (it predates methodology versioning)."}
+                  {sameVersion
+                    ? "These two scores cannot be compared."
+                    : report.previous_score_version && report.previous_score_version !== "legacy"
+                      ? "Methodology changed; score delta is not directly comparable."
+                      : "Not directly comparable to your earlier score (it predates methodology versioning)."}
                 </p>
-                {(report.previous_score_version || report.current_score_version) && (
+                {!sameVersion && (report.previous_score_version || report.current_score_version) && (
                   <p className="mt-1 text-xs text-muted-foreground">
                     {report.previous_score_version ?? "unversioned"} →{" "}
                     {report.current_score_version ?? "current"} ·{" "}
@@ -265,7 +270,7 @@ export function ScoreChangeReport({ score }: { score: ScoreResponse }) {
             )}
 
             <p className="pt-1 text-xs text-muted-foreground">
-              <Link href="/analyze?view=drivers" className="text-primary hover:underline">
+              <Link href="/analyze?view=drivers" className="ui-link text-primary hover:underline">
                 See the full Risk Report →
               </Link>
             </p>
@@ -322,7 +327,7 @@ export function ReasonCodes({ score }: { score: ScoreResponse }) {
     <Card>
       <CardHeader className="pb-2">
         <CardTitle>Why this score</CardTitle>
-        <CardDescription>Deterministic reasons — computed, not AI-written.</CardDescription>
+        <CardDescription>Worked out from your figures, not written by AI.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-1.5">
         {codes.map((r, i) => (

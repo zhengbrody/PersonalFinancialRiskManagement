@@ -102,12 +102,13 @@ def test_rejects_garbage_series_id(test_client, fake_http):
     assert resp.status_code == 422
 
 
-def test_maps_upstream_failure_to_server_error(test_client, fake_http):
+def test_an_upstream_that_is_down_is_not_our_error(test_client, fake_http):
+    """A 500 is reported as a bug of ours. FRED being down is not one."""
     fake_http.raise_with(RuntimeError("FRED 503"))
-    resp = test_client.get("/api/v1/macro/series?series=DFF")
-    assert resp.status_code == 500
+    resp = test_client.get("/api/v1/macro/series?series=DFF,UNRATE")
+    assert resp.status_code == 503
     body = resp.json()
-    assert body["error"]["code"] == "server_error"
+    assert body["error"]["code"] == "service_unavailable"
     assert "FRED 503" not in body["error"]["message"]
 
 

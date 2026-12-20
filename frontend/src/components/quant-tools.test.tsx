@@ -105,6 +105,7 @@ const successBody = {
       { date: "2023-01-01", value: -0.22 },
     ],
     benchmark_total_return: 0.3,
+    notes: ["Starts on May 1, 2022, when BBB's prices begin."],
   },
   error: null,
   meta: { request_id: "r-bt" },
@@ -164,6 +165,37 @@ describe("backtest and attribution", () => {
     expect(screen.getByLabelText(/drawdown over time/i)).toHaveTextContent(
       "2 points",
     );
+
+    // The days it covers, and why it starts there.
+    expect(screen.getByText(/May 1, 2022 → May 1, 2025/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Starts on May 1, 2022, when BBB's prices begin."),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "not_enough_history",
+      "Not enough shared price history",
+      "BBB's prices begin on Nov 12, 2026. That leaves 24 trading days to measure, and at least 60 are needed.",
+    ],
+    [
+      "not_enough_holdings",
+      "Too few holdings for momentum",
+      "Momentum picks the 5 strongest holdings, and this portfolio has 2 with prices.",
+    ],
+  ])("explains %s instead of showing numbers", async (code, title, message) => {
+    routeFetch({
+      body: { data: null, error: { code, message }, meta: { request_id: "r-short" } },
+      status: 422,
+    });
+    const user = renderBacktest();
+    await user.click(screen.getByRole("button", { name: /run backtest/i }));
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(/total return/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
   });
 
   it("shows the create-a-portfolio CTA on no_active_portfolio", async () => {
@@ -202,15 +234,14 @@ describe("backtest and attribution", () => {
             information_ratio: 0.6,
             hit_ratio: 0.55,
             active_return_annual: 0.03,
-            brinson: {
-              total_active_return: 0.03,
-              allocation_effect: 0.01,
-              selection_effect: 0.02,
-              interaction_effect: 0,
-              sector_detail: [
-                { sector: "Technology", weight_diff: 0.2, allocation_effect: 0.01, selection_effect: 0.02, total_effect: 0.03 },
-              ],
-            },
+            portfolio_return: 0.125,
+            benchmark_return: 0.1,
+            holdings: [
+              { ticker: "BBB", weight: 0.25, period_return: -0.1, ahead: -0.05 },
+              { ticker: "AAA", weight: 0.75, period_return: 0.2, ahead: 0.075 },
+            ],
+            start_date: "2024-03-07",
+            as_of: "2024-12-18",
             factor: { alpha: 0.02, r_squared: 0.88, residual_return: 0.005, factor_betas: { SPY: 1.05 }, factor_contributions: { SPY: 0.04 } },
           },
           error: null,
@@ -226,6 +257,29 @@ describe("backtest and attribution", () => {
 
     expect(await screen.findByText("Information ratio")).toBeInTheDocument();
     expect(screen.getByText("0.60")).toBeInTheDocument(); // IR
-    expect(screen.getByText(/brinson decomposition/i)).toBeInTheDocument();
+    expect(screen.getByText("2.5 points ahead of the S&P 500")).toBeInTheDocument();
+    expect(screen.getByText(/Today's holdings \+12\.5%, the S&P 500 \+10\.0%/)).toBeInTheDocument();
+    const rows = screen.getAllByRole("row").slice(1).map((r) => r.textContent);
+    expect(rows).toEqual(["AAA+7.5+20.0%75%", "BBB−5.0−10.0%25%"]);
+  });
+
+  it("attribution says which period it covers and what it leaves out", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      envelope({
+        data: {
+          active_return_annual: 0.18,
+          portfolio_return: null,
+          holdings: [],
+          factor: null,
+          notes: ["Starts on Mar 12, 2024, when BBB's prices begin.", "Your options are left out."],
+        },
+        error: null,
+        meta: { request_id: "r" },
+      }),
+    );
+    renderWithQuery(<QuantAttribution />);
+    await userEvent.click(screen.getByRole("button", { name: "Run attribution" }));
+    expect(await screen.findByText(/when BBB's prices begin/)).toBeInTheDocument();
+    expect(screen.getByText("Your options are left out.")).toBeInTheDocument();
   });
 });

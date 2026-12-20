@@ -93,7 +93,7 @@ def start(body: StartCandidateRun, request: Request, user: AuthedUser = Depends(
         # second active job.
         if log.active_count(exclude=id) >= jobs.MAX_ACTIVE_PER_USER:
             raise jobs.too_many_active()
-        if not _dispatcher(request).has_capacity(user):
+        if not _dispatcher(request).has_capacity(user, id):
             raise jobs.queue_full(saved=False)
         profile = risk_profile.resolve_risk_preference(user)
         revision = comparison_save.portfolio_revision(

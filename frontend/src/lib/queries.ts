@@ -20,6 +20,7 @@ import { taskStateEnvelopeSchema } from "./copilot-task-state";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "@/lib/zod";
 import { apiFetch } from "./api";
+import { activePortfolio } from "@/lib/active-portfolio";
 import { useAuth } from "./auth-context";
 import {
   concentrationSchema,
@@ -29,7 +30,7 @@ import {
   scoreResponseSchema,
   sourceProvenanceSchema,
   type Concentration,
-  type ScoreFromActiveRequest,
+  type DataConfidence,
   type ScoreResponse,
 } from "./schemas";
 
@@ -993,6 +994,8 @@ export const backtestResponseSchema = z.looseObject({
   equity_curve: z.array(backtestPointSchema),
   drawdown_series: z.array(backtestPointSchema),
   benchmark_total_return: z.number().nullable(),
+  /** Why the period or the holdings covered differ from what was asked. */
+  notes: z.array(z.string()).optional(),
 });
 export type BacktestResponse = z.infer<typeof backtestResponseSchema>;
 
@@ -1189,7 +1192,7 @@ export const optionAnalyzeResponseSchema = z.looseObject({
 });
 export type OptionAnalyzeResponse = z.infer<typeof optionAnalyzeResponseSchema>;
 
-// Options AI-explain: deterministic skeleton → optional LLM rephrase.
+// Option risk in plain words, calculated and written by the server.
 export const optionExplainSchema = z.looseObject({
   severity: z.string(), // low | moderate | elevated | high
   headline: z.string(),
@@ -1292,37 +1295,43 @@ export function useOptionAnalytics(contracts: OptionContract[]) {
   });
 }
 
+/** The portfolio an explanation belongs to, from the list every page already
+ * holds. `ready` is false only while that list is loading for the first time. */
+function useExplainedPortfolio(): { portfolioId: string | null; ready: boolean } {
+  const me = useMyPortfolios();
+  const rows = me.data?.portfolios ?? [];
+  return {
+    portfolioId: (rows.find((p) => p.is_default) ?? rows[0])?.id ?? null,
+    ready: !me.isLoading,
+  };
+}
+
 /**
- * Plain-language explanation of the option book's risk. Deterministic skeleton
- * the LLM may only rephrase (severity/actions locked). Keyed on the exposure so
- * identical exposure is cached; FREE (no credit). Disabled until exposure loads.
+ * The option risk in plain words. Runs by itself, so it never asks the server
+ * to use a model: the answer is calculated text.
  */
 export function useOptionExplain(exposure: OptionExposure | undefined) {
   const { accessToken } = useAuth();
+  const { portfolioId, ready } = useExplainedPortfolio();
   return useQuery<OptionExplain, Error>({
-    queryKey: ["options-explain", exposure],
-    enabled: Boolean(accessToken) && Boolean(exposure) && (exposure?.contracts ?? 0) > 0,
+    queryKey: ["options-explain", portfolioId, exposure],
+    enabled:
+      Boolean(accessToken) && ready && Boolean(exposure) && (exposure?.contracts ?? 0) > 0,
     staleTime: 5 * 60_000,
     queryFn: () =>
       apiFetch<OptionExplain>("/api/v1/options/explain", {
         method: "POST",
-        body: { exposure },
+        body: { exposure, portfolio_id: portfolioId },
         authToken: accessToken ?? undefined,
         schema: optionExplainSchema,
       }),
   });
 }
 
-// Copilot chat now streams over SSE (see CopilotConversation, which reads
-// /api/v1/copilot/chat/stream directly); the old non-streaming useCopilotChat
-// hook + copilotResponseSchema were removed when the streaming path landed.
-
 // ── Copilot 2.0 — structured single-shot answer ─────────────────────
 // A one-shot /ask endpoint that returns a pre-formatted markdown answer
 // PLUS structured evidence (each numeric fact tagged with its source) and
-// the classified intent. Distinct from the streaming chat: this is a
-// mutation (explicit "Ask" click, credit-gated) whose result renders as a
-// structured card, not a running conversation.
+// the classified intent. It is a mutation: an explicit "Ask" click, credit-gated.
 
 const copilotEvidenceSchema = z.looseObject({
   label: z.string(),
@@ -1505,27 +1514,6 @@ export function useCopilotInsights() {
 }
 
 /**
- * Score the user's active portfolio using real market data.
- *
- * Mutation rather than query because it's an explicit user action
- * (a button click) and we want each click to fire — not be cached
- * by a query key. Each click pulls fresh data through the backend's
- * 24h-cached market_data layer.
- */
-export function useScoreActivePortfolio() {
-  const { accessToken } = useAuth();
-  return useMutation<ScoreResponse, Error, ScoreFromActiveRequest | void>({
-    mutationFn: (body) =>
-      apiFetch<ScoreResponse>("/api/v1/risk/score_from_active", {
-        method: "POST",
-        body: body ?? {},
-        authToken: accessToken ?? undefined,
-        schema: scoreResponseSchema,
-      }),
-  });
-}
-
-/**
  * Cached auto-score of the active portfolio. A QUERY (not a mutation) so the
  * result is shared + cached across the dashboard and /score: navigating
  * between them — or returning within `staleTime` — shows the score instantly
@@ -1534,9 +1522,13 @@ export function useScoreActivePortfolio() {
  */
 export function useActiveScore() {
   const { accessToken, user } = useAuth();
+  const books = useMyPortfolios();
+  const portfolioId = activePortfolio(books.data?.portfolios)?.id ?? null;
   return useQuery<ScoreResponse>({
-    queryKey: ["risk", "score_active", user?.id ?? null],
-    enabled: Boolean(accessToken),
+    // The portfolio is part of the key, so one book's score is never read as
+    // another's. If the list cannot be read the score still loads, unkeyed.
+    queryKey: ["risk", "score_active", user?.id ?? null, portfolioId],
+    enabled: Boolean(accessToken) && (portfolioId !== null || books.isError),
     queryFn: () =>
       apiFetch<ScoreResponse>("/api/v1/risk/score_from_active", {
         method: "POST",
@@ -1550,17 +1542,10 @@ export function useActiveScore() {
   });
 }
 
-// (The pre-FactPack /equity dossier hooks were removed 2026-06-11 — the
-// /research cockpit reads /research/fact_pack + /research/verdict only.)
 const fnum = z.number().nullish();
 const fstr = z.string().nullish();
 
-// ── ticker research 2.0 (FactPack cockpit) ──────────────────────────
-// Two-stage, same shape as the dossier flow above: useFactPack (fast,
-// authed, no credit) paints the cockpit; useResearchVerdict (authed +
-// credit-gated) phrases a verdict OVER the FactPack the cockpit already
-// fetched — so /verdict never re-hits the network.
-
+// ── ticker research: the company facts ──────────────────────────────
 const factPackValuationSchema = z.looseObject({
   pe: fnum,
   forward_pe: fnum,
@@ -1681,17 +1666,18 @@ export const factPackSchema = z.looseObject({
   drivers: z.array(z.string()),
   risk_flags: z.array(z.string()),
   data_quality: factPackDataQualitySchema,
+  cache: z.looseObject({ fetched_at: fstr, stale: z.boolean().nullish() }).nullish(),
 });
 export type FactPack = z.infer<typeof factPackSchema>;
 
 const verdictDimensionSchema = z.looseObject({
   name: z.string(), // valuation | growth | quality | momentum | risk
-  score: z.number(),
+  score: z.number().nullable(), // null: none of its inputs were available
   note: fstr,
 });
 export const researchVerdictSchema = z.looseObject({
-  rating: z.string(), // data screen: Strong | Favorable | Mixed | Weak | Very Weak (never buy/sell)
-  conviction: z.string(), // low | medium | high
+  rating: z.string(), // Strong | Favorable | Mixed | Weak | Very Weak | Insufficient data
+  conviction: z.string(), // none | low | medium | high
   summary: z.string(),
   dimensions: z.array(verdictDimensionSchema),
   catalysts: z.array(z.string()),
@@ -1701,19 +1687,6 @@ export const researchVerdictSchema = z.looseObject({
   data_confidence: dataConfidenceSchema.nullish(),
 });
 export type ResearchVerdict = z.infer<typeof researchVerdictSchema>;
-
-export const factPackResponseSchema = z.looseObject({
-  fact_pack: factPackSchema,
-});
-export type FactPackResponse = z.infer<typeof factPackResponseSchema>;
-
-export const researchVerdictResponseSchema = z.looseObject({
-  verdict: researchVerdictSchema,
-  fact_pack: factPackSchema,
-});
-export type ResearchVerdictResponse = z.infer<
-  typeof researchVerdictResponseSchema
->;
 
 // ── unified ticker news (FMP news + press releases + SEC, source-labeled) ──
 export const unifiedNewsItemSchema = z.looseObject({
@@ -1773,6 +1746,9 @@ const finFigures = {
   fcf_margin: z.number().nullish(),
 };
 
+// `text` is the server's plain sentence for the gap.
+const missingDataSchema = z.looseObject({ dataset: z.string(), reason: z.string(), text: fstr });
+
 export const researchFactPackSchema = z.looseObject({
   ticker: z.string(),
   as_of: z.string().nullish(),
@@ -1820,7 +1796,7 @@ export const researchFactPackSchema = z.looseObject({
       note: z.string().nullish(),
     }),
   ),
-  missing_data: z.array(z.looseObject({ dataset: z.string(), reason: z.string() })),
+  missing_data: z.array(missingDataSchema),
   data_confidence: z.number(),
   confidence_label: z.string(),
   disclaimer: z.string(),
@@ -1961,7 +1937,7 @@ export const dcfOutputSchema = z.looseObject({
     terminal_growth: dcfAssumptionSchema,
     net_debt: dcfAssumptionSchema,
     diluted_shares: dcfAssumptionSchema,
-    missing_data: z.array(z.looseObject({ dataset: z.string(), reason: z.string() })),
+    missing_data: z.array(missingDataSchema),
   }),
   valuation_date: z.string().nullish(),
   historical: z.array(dcfHistoricalRowSchema).default([]),
@@ -2065,7 +2041,7 @@ export const peersOutputSchema = z.looseObject({
   peer_source: z.string(),
   rows: z.array(peerRowSchema),
   percentiles: z.array(peerPercentileSchema),
-  missing_data: z.array(z.looseObject({ dataset: z.string(), reason: z.string() })),
+  missing_data: z.array(missingDataSchema),
   disclaimer: z.string(),
 });
 export type PeersOutput = z.infer<typeof peersOutputSchema>;
@@ -2125,7 +2101,7 @@ export const earningsOutputSchema = z.looseObject({
     points: z.array(z.string()),
     ai_generated: z.boolean(),
   }),
-  missing_data: z.array(z.looseObject({ dataset: z.string(), reason: z.string() })),
+  missing_data: z.array(missingDataSchema),
   disclaimer: z.string(),
 });
 export type EarningsOutput = z.infer<typeof earningsOutputSchema>;
@@ -2148,7 +2124,7 @@ export function useEarnings(ticker: string | null) {
   });
 }
 
-// ── AI thesis (LLM over deterministic evidence; credit-gated) ───────
+// ── bull and bear points ────────────────────────────────────────────
 export const thesisOutputSchema = z.looseObject({
   ticker: z.string(),
   bull_case: z.array(z.string()),
@@ -2157,9 +2133,7 @@ export const thesisOutputSchema = z.looseObject({
   what_would_change_view: z.array(z.string()),
   monitor_next_quarter: z.array(z.string()),
   questions_for_management: z.array(z.string()),
-  red_flags: z.array(z.string()),
-  ai_generated: z.boolean(),
-  flagged_numbers: z.array(z.string()),
+  ai_generated: z.boolean(), // a model picked the order of our sentences
   warnings: z.array(z.string()),
   disclaimer: z.string(),
 });
@@ -2167,7 +2141,8 @@ export type ThesisOutput = z.infer<typeof thesisOutputSchema>;
 const thesisResponseSchema = z.looseObject({ thesis: thesisOutputSchema });
 type ThesisResponse = z.infer<typeof thesisResponseSchema>;
 
-/** AI-grounded bull/bear thesis. Authed, credit-gated (mutation, on demand). */
+/** Ask a model which of the points to read first. Authed, credit-gated, only on
+ * a click. */
 export function useThesis() {
   const { accessToken } = useAuth();
   return useMutation<ThesisResponse, Error, { ticker: string }>({
@@ -2210,35 +2185,6 @@ export function useAnalystReport(ticker: string | null) {
   });
 }
 
-/** Fetch the deterministic FactPack for a ticker (fast, no credit). */
-export function useFactPack() {
-  const { accessToken } = useAuth();
-  return useMutation<FactPackResponse, Error, { ticker: string }>({
-    mutationFn: ({ ticker }) =>
-      apiFetch<FactPackResponse>(
-        `/api/v1/research/fact_pack/${encodeURIComponent(ticker)}`,
-        {
-          authToken: accessToken ?? undefined,
-          schema: factPackResponseSchema,
-        },
-      ),
-  });
-}
-
-/** Phrase an AI verdict over an already-fetched FactPack (credit-gated). */
-export function useResearchVerdict() {
-  const { accessToken } = useAuth();
-  return useMutation<ResearchVerdictResponse, Error, { fact_pack: FactPack }>({
-    mutationFn: (body) =>
-      apiFetch<ResearchVerdictResponse>("/api/v1/research/verdict", {
-        method: "POST",
-        body,
-        authToken: accessToken ?? undefined,
-        schema: researchVerdictResponseSchema,
-      }),
-  });
-}
-
 // ── consolidated research bundle (ONE fetch for the whole page) ─────────
 // Reuses every block schema above. A ticker search fans out to the providers
 // once (server-side, shared cache) instead of one fetch per tab.
@@ -2249,6 +2195,7 @@ export const researchBundleSchema = z.looseObject({
   data_confidence: z.number().nullish(),
   confidence_label: z.string().nullish(),
   fact_pack: factPackSchema.nullish(),
+  verdict: researchVerdictSchema.nullish(),
   financials: researchFactPackSchema.nullish(),
   dcf: dcfOutputSchema.nullish(),
   peers: peersOutputSchema.nullish(),
@@ -2260,9 +2207,8 @@ export type ResearchBundle = z.infer<typeof researchBundleSchema>;
 const researchBundleResponseSchema = z.looseObject({ bundle: researchBundleSchema });
 type ResearchBundleResponse = z.infer<typeof researchBundleResponseSchema>;
 
-/** Everything the consolidated research page needs in one fetch. Authed, no
- * credit; cached. Self-fetches by ticker (the page sets the active ticker on
- * search). The AI verdict + LLM thesis stay separate on-demand calls. */
+/** Everything the research page shows, in one fetch. Authed, no credit, no
+ * model; cached. */
 export function useResearchBundle(ticker: string | null) {
   const { accessToken } = useAuth();
   return useQuery<ResearchBundleResponse>({
@@ -2370,13 +2316,9 @@ export function useLastSnapshot() {
   });
 }
 
-// ── AI risk diagnosis (structured, deterministic-first) ─────────────
-// The page passes back the numbers it ALREADY fetched (score / report); the
-// backend turns them into a plain-English diagnosis. severity + primary_driver
-// are computed deterministically server-side and never invented by the LLM;
-// the whole thing degrades to a deterministic template if the LLM is
-// unavailable. Free (not credit-gated). Cached per-input so tab switches and
-// re-views don't re-call.
+// ── risk diagnosis ──────────────────────────────────────────────────
+// The page passes back the numbers it already fetched (score / report) and the
+// server answers in plain words. Every word and number is calculated there.
 
 export type ExplainDimensionInput = {
   name: string;
@@ -2384,6 +2326,9 @@ export type ExplainDimensionInput = {
   status?: string;
 };
 
+/** Signs depend on `source`: "score" sends 1-day VaR/CVaR as a loss size
+ * (0.05), "risk" as a signed return (-0.05). `stress_loss` is always a signed
+ * return. `portfolio_id` is filled in by the hook. */
 export type RiskExplainInput = {
   source: "score" | "risk";
   overall_score?: number | null;
@@ -2395,10 +2340,16 @@ export type RiskExplainInput = {
     max_drawdown?: number | null;
     var_95_daily?: number | null;
     cvar_95_daily?: number | null;
+    /** Days covered by the two figures above. The server ignores anything but 1. */
+    var_horizon_days?: 1;
     beta_to_benchmark?: number | null;
     total_value?: number | null;
     cash_weight?: number | null;
+    leverage?: number | null;
   };
+  concentration?: RiskAlertsInput["concentration"];
+  /** How complete and recent the numbers are. Null: unknown, never "fine". */
+  data_confidence?: DataConfidence | null;
   top_component_var?: { ticker: string; pct: number }[];
   factor_betas?: Record<string, number>;
   stress_loss?: number | null;
@@ -2431,27 +2382,33 @@ export const riskExplainSchema = z.looseObject({
   ai_generated: z.boolean(),
   confidence_label: z.string().nullish(),
   directional_allowed: z.boolean().nullish(),
+  data_gaps: z.array(z.string()).nullish(),
+  price_date: z.string().nullish(),
 });
 export type RiskExplain = z.infer<typeof riskExplainSchema>;
 export type Severity = RiskExplain["severity"];
 
 /**
- * AI risk diagnosis over already-computed numbers. A query (not a mutation) so
- * it's cached + deduped per-input: switching tabs or revisiting the page reuses
- * the result instead of re-calling. `enabled` only once `input` is built, so
- * the deterministic metrics paint first and this fills in second.
+ * Risk diagnosis over numbers the page already holds. Runs by itself, so it
+ * never asks the server to use a model: the answer is calculated text.
  */
 export function useRiskExplain(input: RiskExplainInput | null) {
   const { accessToken, user } = useAuth();
+  const { portfolioId, ready } = useExplainedPortfolio();
+  const { snapshot_delta: previous, ...numbers } = input ?? {};
+  const about = input ? JSON.stringify({ ...numbers, portfolio_id: portfolioId }) : null;
   return useQuery<RiskExplain>({
     // Not under ["risk"]: the key holds the whole input, so the answer cannot
-    // go stale, and every "risk" refresh would otherwise pay for it again.
-    queryKey: ["risk-explain", user?.id ?? null, input ? JSON.stringify(input) : null],
-    enabled: Boolean(accessToken && input),
+    // go stale when the score refreshes.
+    queryKey: ["risk-explain", user?.id ?? null, about, previous ?? null],
+    enabled: Boolean(accessToken && input) && ready,
+    // When only the earlier snapshot arrives late, keep the text on screen. Any
+    // other change is about different numbers and must not reuse it.
+    placeholderData: (shown, query) => (query?.queryKey[2] === about ? shown : undefined),
     queryFn: () =>
       apiFetch<RiskExplain>("/api/v1/risk/explain", {
         method: "POST",
-        body: input!,
+        body: { ...input!, portfolio_id: portfolioId },
         authToken: accessToken!,
         schema: riskExplainSchema,
       }),
@@ -2567,59 +2524,6 @@ export function useScoreChanges(body: Record<string, unknown> | null) {
   });
 }
 
-// ── upgraded Action Cards: deterministic levers + re-scored impact (PR C) ──
-export const simulateHoldingSchema = z.looseObject({
-  ticker: z.string(),
-  market_value: z.number(),
-  asset_type: z.string().optional().default("public_security"),
-});
-export const actionCardSchema = z.looseObject({
-  key: z.string(),
-  title: z.string(),
-  rationale: z.string(),
-  proposed_change: z.string(),
-  expected_score_delta: z.number().nullish(),
-  expected_score_after: z.number().nullish(),
-  expected_var_delta: z.number().nullish(),
-  expected_cvar_delta: z.number().nullish(),
-  trade_offs: z.array(z.string()).optional().default([]),
-  assumptions: z.array(z.string()).optional().default([]),
-  simulate_holdings: z.array(simulateHoldingSchema).optional().default([]),
-  disclaimer: z.string().optional().default(""),
-});
-export type ActionCard = z.infer<typeof actionCardSchema>;
-
-export const actionSimulateSchema = z.looseObject({
-  baseline_score: z.number(),
-  baseline_var_95_daily: z.number().nullish(),
-  baseline_cvar_95_daily: z.number().nullish(),
-  actions: z.array(actionCardSchema).optional().default([]),
-});
-export type ActionSimulate = z.infer<typeof actionSimulateSchema>;
-
-/**
- * Deterministic risk-lever Action Cards with expected impact re-scored on the
- * user's active book. Auth-gated query keyed on user.id (deterministic; no
- * credit). The cards never execute a trade — the simulate payload just prefills
- * the what-if sandbox.
- */
-export function useSimulateActions() {
-  const { accessToken, user } = useAuth();
-  return useQuery<ActionSimulate>({
-    queryKey: ["risk", "simulate_actions", user?.id ?? null],
-    enabled: Boolean(accessToken),
-    queryFn: () =>
-      apiFetch<ActionSimulate>("/api/v1/risk/simulate_actions", {
-        method: "POST",
-        body: {},
-        authToken: accessToken!,
-        schema: actionSimulateSchema,
-      }),
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-  });
-}
-
 // ── exportable HTML reports (server-rendered, deterministic) ────────
 export const reportResponseSchema = z.looseObject({
   html: z.string(),
@@ -2670,14 +2574,15 @@ export function useRiskAlerts(input: RiskAlertsInput | null) {
 // ── institutions: SEC 13F smart money ───────────────────────────────
 export const smartMoneySignalSchema = z.looseObject({
   ticker: z.string(),
-  num_institutions: z.number(),
-  crowding_score: z.number(),
+  num_institutions: z.number().nullable(),
+  funds_checked: z.number().nullish(),
   top_holders: z.array(z.string()),
   signal: z.string(),
 });
 export type SmartMoneySignal = z.infer<typeof smartMoneySignalSchema>;
 export const smartMoneySchema = z.looseObject({
   signals: z.array(smartMoneySignalSchema),
+  filings_read: z.boolean().nullish(),
 });
 
 const institutionRowSchema = z.looseObject({ name: z.string(), cik: z.string() });
@@ -2906,11 +2811,19 @@ const historicalScenarioRowSchema = z.looseObject({
   portfolio_return: z.number().nullish(),
   market_return: z.number().nullish(),
   max_drawdown: z.number().nullish(),
+  // Null: a holding has no current price, so the share is unknown.
   coverage: z.number().nullish(),
+  missing: z.array(z.string()).optional(),
+  recovery_status: z
+    .enum(["recovered", "not_recovered", "did_not_fall", "unknown"])
+    .optional(),
   recovery_days: z.number().nullish(),
+  recovery_as_of: z.string().nullish(),
+  recovery_note: z.string().nullish(),
 });
 export const historicalScenariosSchema = z.looseObject({
   scenarios: z.array(historicalScenarioRowSchema),
+  notes: z.array(z.string()).optional(),
 });
 export type HistoricalScenarios = z.infer<typeof historicalScenariosSchema>;
 export type HistoricalScenarioRow = z.infer<typeof historicalScenarioRowSchema>;
@@ -3005,9 +2918,10 @@ export function useMarketNews() {
 
 const sentimentRowSchema = z.looseObject({
   ticker: z.string(),
-  score: z.number(),
+  score: z.number().nullable(), // null: not scored, `narrative` says why
   label: z.string(),
   narrative: z.string(),
+  headlines: z.array(z.string()).default([]),
   headline_count: z.number(),
 });
 export const sentimentSchema = z.looseObject({
@@ -3017,8 +2931,8 @@ export const sentimentSchema = z.looseObject({
 export type Sentiment = z.infer<typeof sentimentSchema>;
 export type SentimentRow = z.infer<typeof sentimentRowSchema>;
 
-/** Per-holding AI sentiment over the active portfolio. A mutation (explicit
- * user action — it spends credits). 429 on quota; data-only without a key. */
+/** How positive the headlines of each holding are. A mutation (explicit user
+ * action — it spends credits). 429 on quota. */
 export function usePortfolioSentiment() {
   const { accessToken } = useAuth();
   return useMutation<Sentiment, Error, void>({
@@ -3033,20 +2947,13 @@ export function usePortfolioSentiment() {
 }
 
 // ── quant: performance attribution ──────────────────────────────────
-const sectorEffectSchema = z.looseObject({
-  sector: z.string(),
-  weight_diff: z.number().nullish(),
-  allocation_effect: z.number().nullish(),
-  selection_effect: z.number().nullish(),
-  total_effect: z.number().nullish(),
+const holdingAgainstBenchmarkSchema = z.looseObject({
+  ticker: z.string(),
+  weight: z.number(),
+  period_return: z.number().nullish(),
+  ahead: z.number().nullish(),
 });
-const brinsonSchema = z.looseObject({
-  total_active_return: z.number().nullish(),
-  allocation_effect: z.number().nullish(),
-  selection_effect: z.number().nullish(),
-  interaction_effect: z.number().nullish(),
-  sector_detail: z.array(sectorEffectSchema),
-});
+export type HoldingAgainstBenchmark = z.infer<typeof holdingAgainstBenchmarkSchema>;
 const factorSchema = z.looseObject({
   alpha: z.number().nullish(),
   r_squared: z.number().nullish(),
@@ -3059,14 +2966,18 @@ export const attributionSchema = z.looseObject({
   information_ratio: z.number().nullish(),
   hit_ratio: z.number().nullish(),
   active_return_annual: z.number().nullish(),
-  brinson: brinsonSchema.nullable(),
+  portfolio_return: z.number().nullish(),
+  benchmark_return: z.number().nullish(),
+  holdings: z.array(holdingAgainstBenchmarkSchema).default([]),
   factor: factorSchema.nullable(),
+  start_date: z.string().nullable().optional(),
   as_of: z.string().nullable().optional(),
   observations: z.number().nullable().optional(),
+  notes: z.array(z.string()).optional().default([]),
 });
 export type Attribution = z.infer<typeof attributionSchema>;
 
-/** Brinson + factor attribution for the active portfolio. Mutation (heavy,
+/** Each holding against the S&P 500, and factor attribution. Mutation (heavy,
  * explicit run). Deterministic — no credits. */
 export function useAttribution() {
   const { accessToken } = useAuth();
@@ -3132,26 +3043,6 @@ export function useRiskPlans(portfolioId: string | null) {
   });
 }
 
-export function useCreateRiskPlan() {
-  const { accessToken } = useAuth();
-  const qc = useQueryClient();
-  return useMutation<RiskPlan, Error, RiskPlanCreateInput>({
-    mutationFn: (body) =>
-      apiFetch<RiskPlan>("/api/v1/risk/plans", {
-        method: "POST",
-        body,
-        authToken: accessToken ?? undefined,
-        schema: riskPlanSchema,
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["risk", "plans"] });
-      // The server stamps first_plan_at on create — refresh the journey so the
-      // Getting-started checklist reflects it without a full reload.
-      qc.invalidateQueries({ queryKey: ["journey"] });
-    },
-  });
-}
-
 export function useUpdateRiskPlan() {
   const { accessToken } = useAuth();
   const qc = useQueryClient();
@@ -3181,44 +3072,6 @@ export function useDeleteRiskPlan() {
   });
 }
 
-export const planReviewSchema = z.looseObject({
-  verdict: z.enum(["improved", "worsened", "inconclusive"]),
-  confidence: z.enum(["high", "medium", "low"]),
-  metrics: z
-    .array(
-      z.looseObject({
-        metric: z.string(),
-        baseline: z.number().nullish(),
-        current: z.number().nullish(),
-        delta: z.number().nullish(),
-        improved: z.boolean().nullish(),
-      }),
-    )
-    .default([]),
-  missing_data: z.array(z.string()).default([]),
-  disclaimer: z.string().default(""),
-});
-export type PlanReview = z.infer<typeof planReviewSchema>;
-
-/** Compare a plan's baseline to the current metrics the caller already holds. */
-export function useReviewPlan() {
-  const { accessToken } = useAuth();
-  const qc = useQueryClient();
-  return useMutation<PlanReview, Error, { id: string; current: Record<string, unknown> }>({
-    mutationFn: ({ id, current }) =>
-      apiFetch<PlanReview>(`/api/v1/risk/plans/${id}/review`, {
-        method: "POST",
-        body: { current },
-        authToken: accessToken ?? undefined,
-        schema: planReviewSchema,
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["risk", "plans"] });
-      // The server stamps first_plan_reviewed_at on review — refresh the journey.
-      qc.invalidateQueries({ queryKey: ["journey"] });
-    },
-  });
-}
 
 export const alertStateSchema = z.looseObject({
   portfolio_id: z.string(),

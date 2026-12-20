@@ -218,6 +218,10 @@ class OptionExplainInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     exposure: OptionExposureOut
+    # Set only by an explicit user action. Absent or false: no model runs.
+    use_ai: bool = False
+    # Which portfolio the numbers belong to; part of the cache key.
+    portfolio_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class OptionExplainAction(BaseModel):

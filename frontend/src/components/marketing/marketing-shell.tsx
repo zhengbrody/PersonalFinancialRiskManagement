@@ -13,6 +13,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Logo } from "@/components/ui/logo";
 import { useAuth } from "@/lib/auth-context";
+import { env } from "@/lib/env";
 import { LEGAL_DOCS } from "@/lib/legal-content";
 import { C } from "./theme";
 import { CTA } from "./primitives";
@@ -85,7 +86,7 @@ function MarketingNav({ minimal }: { minimal: boolean }) {
     <nav
       className={styles.nav}
       style={{
-        position: "fixed",
+        position: env.demoNotice ? "sticky" : "fixed", // the demo note sits above it
         insetInline: 0,
         top: 0,
         zIndex: 50,

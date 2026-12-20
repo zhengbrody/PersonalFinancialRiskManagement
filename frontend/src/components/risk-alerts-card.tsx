@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * Proactive risk-alert card + LIFECYCLE. Shows the top deterministic risk alerts
- * (from /risk/alerts — no LLM, no credit) with per-alert actions: Ask Copilot,
- * Test this risk (→ Analyze Stress), and Mark seen / Snooze / Resolve (persisted
- * per-portfolio via /risk/alert_states, PR2). A resolved/snoozed alert stays
+ * Risk alerts and their lifecycle. Shows the first few alerts from /risk/alerts
+ * (calculated, no model) with per-alert actions: Ask Copilot (opens with the
+ * question ready, not sent), Test this risk (→ Analyze Stress), and Mark seen /
+ * Snooze / Resolve (persisted per-portfolio via /risk/alert_states). A resolved/snoozed alert stays
  * hidden until it forms a NEW episode — the alert_key encodes the severity, so
  * an ESCALATION (watch → high) is a new, unresolved key and re-appears.
  */
@@ -97,8 +97,8 @@ export function RiskAlertsCard({
       <CardHeader className="pb-2">
         <CardTitle className="text-base">What to watch</CardTitle>
         <CardDescription>
-          Your top {top.length === 1 ? "risk" : `${top.length} risks`} right now — dig in, or
-          mark them handled.
+          Numbers in your portfolio that crossed a warning level. Look into{" "}
+          {top.length === 1 ? "it, or mark it" : "them, or mark them"} as handled.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
@@ -114,11 +114,11 @@ export function RiskAlertsCard({
         ))}
         {visible.length > top.length && (
           <Link
-            href="/copilot"
+            href={`/copilot?q=${encodeURIComponent("What other risks in my portfolio crossed a warning level?")}`}
             onClick={() => track("copilot_opened", { source: `alerts_${source}` })}
-            className="inline-block pt-1 text-xs text-primary hover:underline"
+            className="ui-link inline-block pt-1 text-xs text-primary hover:underline"
           >
-            See all risks in Copilot →
+            Ask Copilot about the other {visible.length - top.length}
           </Link>
         )}
       </CardContent>
@@ -164,13 +164,13 @@ function AlertRow({
         <Link
           href={`/copilot?q=${encodeURIComponent(a.ask_copilot)}`}
           onClick={() => track("copilot_followup_clicked", { source: `alert_${source}`, alert: a.type })}
-          className="shrink-0 rounded-md border border-border px-2 py-0.5 hover:bg-accent"
+          className="ui-link shrink-0 rounded-md border border-border px-2 py-0.5 hover:bg-accent"
         >
           Ask Copilot
         </Link>
         <Link
           href="/analyze?view=stress"
-          className="shrink-0 rounded-md border border-border px-2 py-0.5 hover:bg-accent"
+          className="ui-link shrink-0 rounded-md border border-border px-2 py-0.5 hover:bg-accent"
         >
           Test this risk
         </Link>

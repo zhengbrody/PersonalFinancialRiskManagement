@@ -1,15 +1,10 @@
-"""Options risk explanation — deterministic skeleton → optional LLM rephrase.
+"""Options risk explanation, rendered from the already-computed option exposure.
 
-Mirrors ``risk_explain``: a pure-Python ``build_skeleton`` derives severity, the
-primary driver, findings, and **educational** inspection actions from the
-already-computed option exposure + flags. ``render_template`` is the
-deterministic fallback. ``explain`` asks the LLM only to REPHRASE the skeleton
-into friendlier prose — it may never change severity, the primary driver, or any
-number, and any failure falls back to the template.
-
-Suggested actions are educational ("Inspect rolling this expiry", "Check
-collateral for the short put"), never trade execution, and always carry
-"Educational, not financial advice."
+``build_skeleton`` derives severity, findings and things to check from the
+exposure and its flags. All text is written here from the flag CODE and the
+numeric exposure fields: the flag's own ``detail`` string comes back from the
+client and is never printed. A model, when the user asks for one, only picks the
+order, the phrasing and the first caveat by id (see ``risk_explain``).
 """
 
 from __future__ import annotations
@@ -17,41 +12,50 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
-from ..schemas.options import OptionExplainAction, OptionExplainInput, OptionExplainOutput
-from .risk_explain import _extract_json  # shared, more-robust JSON recovery
+from ..schemas.options import (
+    OptionExplainAction,
+    OptionExplainInput,
+    OptionExplainOutput,
+    OptionExposureOut,
+)
+from .risk_explain import Choice, ask_for_choice, fmt_usd, safe_ticker
+
+# Part of the cache key. Raise it whenever the rules or the wording change.
+EXPLAIN_VERSION = "options-explain-2"
 
 _DISCLAIMER = "Educational, not financial advice."
+_SEVERITY_RANK = {"high": 0, "watch": 1, "info": 2}
 
-# Flag code → educational inspection action (reason filled from the flag detail).
-_ACTION_BY_CODE: dict[str, dict[str, str]] = {
-    "uncovered_short_call": {
-        "title": "Review coverage for your short call(s)",
-        "next_step": "Confirm you hold ≥100 shares per contract, or inspect a defined-risk hedge.",
-    },
-    "under_collateralized_short": {
-        "title": "Check collateral for the short option(s)",
-        "next_step": "Verify cash/buying power covers assignment so you aren't force-liquidated.",
-    },
-    "short_gamma": {
-        "title": "Review the hedge for short gamma",
-        "next_step": "Inspect how fast losses accelerate on a gap move; consider a long-option wing.",
-    },
-    "large_negative_theta": {
-        "title": "Inspect whether the time decay is worth the thesis",
-        "next_step": "Weigh the daily premium bleed against your expected move + timing.",
-    },
-    "concentrated_expiry": {
-        "title": "Inspect rolling part of this expiry",
-        "next_step": "Spreading exposure across dates reduces single-day pin/expiry risk.",
-    },
-    "high_single_underlying": {
-        "title": "Inspect concentration in one underlying",
-        "next_step": "A single name driving most option risk is a concentrated bet — size accordingly.",
-    },
-    "missing_option_data": {
-        "title": "Add a market price / IV for unpriced contracts",
-        "next_step": "Those figures are modelled (theoretical) until a live quote is supplied.",
-    },
+# Flag code → (title, what to check).
+_CHECKS: dict[str, tuple[str, str]] = {
+    "uncovered_short_call": (
+        "Check the coverage of your sold calls",
+        "Each sold call needs 100 shares or a bought call behind it. Compare that with what you hold.",
+    ),
+    "under_collateralized_short": (
+        "Check the cash behind your sold options",
+        "Confirm with your broker how much cash an assignment would take.",
+    ),
+    "short_gamma": (
+        "See how fast losses grow",
+        "Use the stress grid below to compare a small price move with a large one.",
+    ),
+    "large_negative_theta": (
+        "Compare the time cost with your plan",
+        "Check how long you expect to hold, and what that many days would cost.",
+    ),
+    "concentrated_expiry": (
+        "Look at what happens on that date",
+        "Check the cash and shares you would need if every contract on that date is exercised.",
+    ),
+    "high_single_underlying": (
+        "Look at that one name",
+        "Use the stress grid below to see what a large move in it would do.",
+    ),
+    "missing_option_data": (
+        "Complete the missing prices",
+        "Open Holdings and check the contract details, or add a price from your broker.",
+    ),
 }
 
 
@@ -59,94 +63,109 @@ _ACTION_BY_CODE: dict[str, dict[str, str]] = {
 class Skeleton:
     severity: str
     primary_driver: str
-    findings: list[str] = field(default_factory=list)
+    findings: dict[str, str] = field(default_factory=dict)  # code → text, worst first
     actions: list[OptionExplainAction] = field(default_factory=list)
-    caveats: list[str] = field(default_factory=list)
+    caveats: dict[str, str] = field(default_factory=dict)
+
+
+def _finding(code: str, severity: str, e: OptionExposureOut) -> str:
+    if code == "uncovered_short_call":
+        return (
+            "Uncovered short call: some sold calls have no shares or bought calls behind them, "
+            "so the possible loss has no upper limit."
+            if severity == "high"
+            else "Some sold calls could be uncovered. We could not confirm the shares behind them, "
+            "and without those the possible loss has no upper limit."
+        )
+    if code == "under_collateralized_short":
+        return (
+            f"Your sold options could need about {fmt_usd(e.short_collateral_estimate)} if "
+            "assigned, which is large next to your account value."
+        )
+    if code == "short_gamma":
+        return "You are short gamma: losses speed up as the share price moves."
+    if code == "large_negative_theta":
+        cost = f" about {fmt_usd(-e.net_theta)} a day" if e.net_theta < 0 else ""
+        return f"Time is working against you, costing{cost or ' value'} while prices stand still."
+    if code == "concentrated_expiry":
+        return "Most of your option exposure ends on a single date."
+    if code == "high_single_underlying":
+        rows = e.underlying_exposure
+        top = max(rows, key=lambda r: abs(r.net_notional)) if rows else None
+        name = safe_ticker(top.underlying) if top else "One holding"
+        return f"{name} accounts for most of your option exposure."
+    if code == "missing_option_data":
+        return "Some contracts have no live price. Their figures are estimates or are left out."
+    return ""
 
 
 def build_skeleton(payload: OptionExplainInput) -> Skeleton:
-    """Pure-Python derivation from the option exposure + flags."""
     e = payload.exposure
-    # Flags may arrive as pydantic models (OptionFlagOut) or plain dicts —
-    # normalise to dicts so the rest is uniform.
-    flags = [f.model_dump() if hasattr(f, "model_dump") else dict(f) for f in (e.flags or [])]
+    flags = sorted(e.flags, key=lambda f: _SEVERITY_RANK.get(f.severity, 9))
 
-    has_high = any(f.get("severity") == "high" for f in flags)
-    has_watch = any(f.get("severity") == "watch" for f in flags)
-    if has_high:
+    if any(f.severity == "high" for f in flags):
         severity = "high"
-    elif has_watch:
+    elif any(f.severity == "watch" for f in flags):
         severity = "elevated"
-    elif (e.net_gamma or 0) < 0 or (e.net_theta or 0) < 0:
+    elif e.net_gamma < 0 or e.net_theta < 0:
         severity = "moderate"
     else:
         severity = "low"
 
-    # Primary driver = the highest-severity flag's detail.
-    ordered = sorted(
-        flags, key=lambda f: {"high": 0, "watch": 1, "info": 2}.get(f.get("severity"), 9)
-    )
-    primary_driver = (
-        ordered[0].get("detail")
-        if ordered
-        else "Your option exposure looks balanced — no uncovered or concentrated risk stands out."
-    )
-
-    findings = [f.get("detail", "") for f in ordered][:5]
-
+    findings: dict[str, str] = {}
     actions: list[OptionExplainAction] = []
-    seen: set[str] = set()
-    for f in ordered:
-        code = f.get("code", "")
-        if code in _ACTION_BY_CODE and code not in seen:
-            seen.add(code)
-            tmpl = _ACTION_BY_CODE[code]
-            actions.append(
-                OptionExplainAction(
-                    title=tmpl["title"], reason=f.get("detail", ""), next_step=tmpl["next_step"]
-                )
-            )
-
-    caveats = [
-        "Greeks and scenario P&L are model estimates; contracts marked 'modelled' "
-        "lack a live quote and use a theoretical price.",
-        _DISCLAIMER,
-    ]
+    for f in flags:
+        if f.code not in _CHECKS or f.code in findings:
+            continue
+        findings[f.code] = _finding(f.code, f.severity, e)
+        title, next_step = _CHECKS[f.code]
+        actions.append(
+            OptionExplainAction(title=title, reason=findings[f.code], next_step=next_step)
+        )
+    if flags and not findings:
+        driver = "Your options carry a warning. See the list below."
+    elif findings:
+        driver = next(iter(findings.values()))
+    else:
+        driver = (
+            "Your option exposure looks balanced: no uncovered or concentrated risk stands out."
+        )
     return Skeleton(
         severity=severity,
-        primary_driver=primary_driver,
+        primary_driver=driver,
         findings=findings,
         actions=actions,
-        caveats=caveats,
+        caveats={
+            "model": "Option figures are model estimates. Contracts marked as modelled have no live price.",
+            "not_advice": _DISCLAIMER,
+        },
     )
 
 
-def _headline(skeleton: Skeleton) -> str:
-    label = {"high": "High", "elevated": "Elevated", "moderate": "Moderate", "low": "Low"}[
-        skeleton.severity
-    ]
-    return f"{label} option risk — {skeleton.primary_driver}"
+_HEADLINES = {
+    "direct": "{severity} option risk. {driver}",
+    "learn": "{severity} option risk. The main thing to understand: {driver}",
+}
 
 
-def render_template(skeleton: Skeleton) -> OptionExplainOutput:
-    """Deterministic prose — the fallback (and the contract the LLM rephrases)."""
+def render_template(skeleton: Skeleton, choice: Optional[Choice] = None) -> OptionExplainOutput:
+    codes = list(skeleton.findings)
+    caveats = dict(skeleton.caveats)
+    if choice:
+        codes = [*choice.order, *(c for c in codes if c not in choice.order)]
+        if choice.caveat:
+            caveats = {choice.caveat: caveats[choice.caveat], **caveats}
+    headline = _HEADLINES[choice.style if choice else "direct"]
     return OptionExplainOutput(
         severity=skeleton.severity,
-        headline=_headline(skeleton),
-        summary_bullets=skeleton.findings[:4] or [skeleton.primary_driver],
+        headline=headline.format(
+            severity=skeleton.severity.capitalize(), driver=skeleton.primary_driver
+        ),
+        summary_bullets=[skeleton.findings[c] for c in codes[:4]] or [skeleton.primary_driver],
         suggested_actions=skeleton.actions,
-        caveats=skeleton.caveats,
-        ai_generated=False,
+        caveats=list(caveats.values()),
+        ai_generated=choice is not None,
     )
-
-
-_SYSTEM = (
-    "You explain an options portfolio's risk to a retail investor. You are given a "
-    "deterministic skeleton (severity, primary driver, findings, actions). REPHRASE it "
-    "into a clear headline + 2-4 short bullets. Do NOT invent numbers, Greeks, or "
-    "probabilities, and do NOT change the severity or the actions. Return JSON with keys "
-    "headline (string) and summary_bullets (array of strings)."
-)
 
 
 def explain(
@@ -154,33 +173,15 @@ def explain(
     *,
     llm_callable: Optional[Callable[..., str]] = None,
 ) -> OptionExplainOutput:
-    """Skeleton → (optional) LLM rephrase. Severity / actions / caveats are always
-    the skeleton's; only headline + bullets may be LLM-phrased. Any failure →
-    deterministic template."""
+    """Deterministic without ``llm_callable``. With one, the model is asked only
+    when there are at least two findings to order."""
     skeleton = build_skeleton(payload)
-    if llm_callable is None:
-        return render_template(skeleton)
-
-    prompt = (
-        f"Severity: {skeleton.severity}\nPrimary driver: {skeleton.primary_driver}\n"
-        f"Findings:\n" + "\n".join(f"- {x}" for x in skeleton.findings)
-    )
-    try:
-        raw = llm_callable(prompt=prompt, system=_SYSTEM, max_tokens=400, temperature=0.2)
-    except Exception:  # noqa: BLE001 - any LLM trouble → template
-        return render_template(skeleton)
-
-    parsed = _extract_json(raw or "")
-    headline = (parsed or {}).get("headline")
-    bullets = (parsed or {}).get("summary_bullets")
-    if not headline or not isinstance(bullets, list) or not bullets:
-        return render_template(skeleton)
-
-    return OptionExplainOutput(
-        severity=skeleton.severity,  # locked
-        headline=str(headline),
-        summary_bullets=[str(b) for b in bullets][:4],
-        suggested_actions=skeleton.actions,  # locked
-        caveats=skeleton.caveats,  # locked
-        ai_generated=True,
-    )
+    choice = None
+    if llm_callable is not None and len(skeleton.findings) > 1:
+        choice = ask_for_choice(
+            llm_callable,
+            findings=skeleton.findings,
+            styles=list(_HEADLINES),
+            caveats=skeleton.caveats,
+        )
+    return render_template(skeleton, choice)

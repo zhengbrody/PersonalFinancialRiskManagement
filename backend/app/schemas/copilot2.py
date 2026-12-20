@@ -13,9 +13,8 @@ composes ONE answer in a fixed six-section contract:
   6. simulation             — at most ONE deterministic what-if (never executed),
                               or an explicit "cannot simulate reliably"
 
-Sections 3/4/6 are ALWAYS deterministic; the LLM may only phrase 1/2/5 and each
-phrased section must pass a grounding gate (every numeric claim traceable to the
-evidence packet) or it falls back to deterministic text. ``answer_markdown`` is
+The server writes every sentence. For 1/2/5 a model may choose which ones to show;
+without a usable choice the section keeps its standard text. ``answer_markdown`` is
 COMPOSED from the sections, so the flat and structured views cannot drift.
 """
 
@@ -84,9 +83,9 @@ class EvidenceItem(BaseModel):
 class CopilotAnswerSection(BaseModel):
     """One of the six structured answer sections (closed key set, fixed order).
 
-    ``ai_generated`` is True only for a narrative section whose prose the LLM
-    wrote AND that passed the grounding gate; the deterministic sections
-    (evidence / data_confidence / simulation) are always False.
+    ``ai_generated`` is True when a model chose which server-written sentences
+    this section shows. The model never writes the text. Always False for
+    evidence / data_confidence / simulation.
     """
 
     key: SectionKey

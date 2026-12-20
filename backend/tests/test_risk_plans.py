@@ -8,6 +8,7 @@ is verified in prod (two-user smoke), not here.
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -69,7 +70,23 @@ def fake_plans(monkeypatch):
     monkeypatch.setattr(svc, "update_plan", lambda t, u, pid, f: state["update"])
     monkeypatch.setattr(svc, "delete_plan", lambda t, u, pid: None)
     monkeypatch.setattr(svc, "mark_reviewed", lambda t, u, pid: None)
+    monkeypatch.setattr(svc, "_client", lambda t: _Evidence(state))
     return state
+
+
+class _Evidence:
+    """``comparison_confirmations``: which plans have a record on file."""
+
+    def __init__(self, state):
+        self.state = state
+
+    def __getattr__(self, name):
+        return lambda *a, **k: self
+
+    def execute(self):
+        if self.state.get("evidence_down"):
+            raise RuntimeError("storage down")
+        return SimpleNamespace(data=[{"plan_id": i} for i in self.state.get("on_file", [])])
 
 
 # ── auth ───────────────────────────────────────────────────────────
@@ -219,19 +236,85 @@ def test_delete_happy(test_client, mint_token, fake_plans):
 # ── review ─────────────────────────────────────────────────────────
 
 
-def test_review_returns_verdict(test_client, mint_token, fake_plans):
-    fake_plans["get"] = _plan_row(baseline={"annual_volatility": 0.30})
-    from backend.app.services import risk_plans as svc
+@pytest.mark.parametrize(
+    "claim",
+    [
+        {},
+        {"analysis_mode": "live_market", "data_confidence": "high"},
+        {"signature": "a" * 64, "verified": True, "provenance": "verified"},
+    ],
+)
+def test_client_numbers_are_never_called_better_or_worse(
+    test_client, mint_token, fake_plans, claim
+):
+    fake_plans["get"] = _plan_row(
+        baseline={"annual_volatility": 0.30, "overall_score": 500, **claim}, data_confidence=claim
+    )
+    for current in ({"annual_volatility": 0.10, "overall_score": 900}, {"annual_volatility": 0.9}):
+        r = test_client.post(
+            f"/api/v1/risk/plans/{_UUID}/review",
+            json={"current": {**current, **claim}},
+            headers=_auth(mint_token),
+        )
+        assert r.status_code == 200, r.json()
+        data = r.json()["data"]
+        assert (data["verdict"], data["reason_code"]) == ("inconclusive", "source_not_verified")
+        assert "recalculate" in data["next_step"]
+        assert all(m["improved"] is m["delta"] is None for m in data["metrics"])
+    plan = test_client.get(f"/api/v1/risk/plans/{_UUID}", headers=_auth(mint_token)).json()["data"]
+    assert plan["provenance"] == "source_not_verified"
 
-    svc.get_plan = lambda t, u, pid: _plan_row(baseline={"annual_volatility": 0.30})  # type: ignore
+
+def test_provenance_comes_from_the_record_on_file_only(test_client, mint_token, fake_plans):
+    on_file, plain = _plan_row(), _plan_row(id=_UUID)
+    fake_plans["list"] = [on_file, plain]
+    fake_plans["on_file"] = [on_file["id"]]
+
+    def listed():
+        r = test_client.get("/api/v1/risk/plans", headers=_auth(mint_token))
+        assert r.status_code == 200, r.json()
+        return [p["provenance"] for p in r.json()["data"]["plans"]]
+
+    # A record on file can be the caller's own insert, so it is not called signed.
+    assert listed() == ["evidence_not_checked", "source_not_verified"]
+    fake_plans["evidence_down"] = True
+    assert listed() == ["unknown", "unknown"]
+
+
+def test_review_of_a_plan_with_its_own_record_points_there(test_client, mint_token, fake_plans):
+    fake_plans["on_file"] = [fake_plans["get"]["id"]]
     r = test_client.post(
         f"/api/v1/risk/plans/{_UUID}/review",
-        json={"current": {"annual_volatility": 0.20}},
+        json={"current": {"annual_volatility": 0.1}},
         headers=_auth(mint_token),
     )
-    assert r.status_code == 200, r.json()
-    assert r.json()["data"]["verdict"] == "improved"
-    assert "not financial advice" in r.json()["data"]["disclaimer"].lower()
+    data = r.json()["data"]
+    assert (data["verdict"], data["reason_code"]) == ("inconclusive", "reviewed_separately")
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"baseline": {"analysis_mode": "synthetic_demo", "overall_score": 700}},
+        {"baseline": {"score": {"data_confidence": {"missing": ["synthetic_demo"]}}}},
+        {"expected_impact": {"analysis_mode": "synthetic_demo"}},
+        {"data_confidence": {"missing": [{"missing_reason": "synthetic_demo"}]}},
+    ],
+)
+def test_demo_scores_cannot_become_a_plan(test_client, mint_token, fake_plans, fields):
+    body = {"portfolio_id": _UUID, "title": "x", "source": "score", **fields}
+    r = test_client.post("/api/v1/risk/plans", json=body, headers=_auth(mint_token))
+    assert (r.status_code, r.json()["error"]["code"]) == (422, "synthetic_baseline")
+    assert fake_plans["create_calls"] == []
+
+
+def test_demo_scores_cannot_be_patched_in_later(test_client, mint_token, fake_plans):
+    r = test_client.patch(
+        f"/api/v1/risk/plans/{_UUID}",
+        json={"expected_impact": {"analysis_mode": "synthetic_demo"}},
+        headers=_auth(mint_token),
+    )
+    assert (r.status_code, r.json()["error"]["code"]) == (422, "synthetic_baseline")
 
 
 def test_review_404_when_plan_missing(test_client, mint_token, fake_plans):
@@ -272,7 +355,7 @@ def test_plan_create_stamps_first_plan_milestone(
     assert ("user-j1", "first_plan_at") in capture_stamps
 
 
-def test_plan_review_stamps_first_plan_reviewed_milestone(
+def test_an_unverified_review_is_not_a_milestone(
     test_client, mint_token, fake_plans, capture_stamps
 ):
     r = test_client.post(
@@ -281,7 +364,7 @@ def test_plan_review_stamps_first_plan_reviewed_milestone(
         headers=_auth(mint_token, sub="user-j2"),
     )
     assert r.status_code == 200
-    assert ("user-j2", "first_plan_reviewed_at") in capture_stamps
+    assert capture_stamps == []
 
 
 def test_plan_create_survives_stamp_failure(test_client, mint_token, fake_plans, monkeypatch):

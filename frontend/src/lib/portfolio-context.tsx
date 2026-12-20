@@ -19,7 +19,7 @@
  * them without this context touching storage. Cross-USER isolation stays with
  * `user-scoped-storage` (wiped on identity change / sign-out).
  *
- * An unsaved-analysis guard registry lets a surface (the what-if lab, PR3)
+ * An unsaved-analysis guard registry lets a surface (Test a change)
  * block a switch until the user saves/discards; PR1 ships the mechanism.
  */
 
@@ -33,6 +33,7 @@ import {
   useState,
 } from "react";
 import { type QueryClient, type QueryKey, useQueryClient } from "@tanstack/react-query";
+import { activePortfolio } from "./active-portfolio";
 import { useAuth } from "./auth-context";
 import { track } from "./analytics";
 import { type PortfolioRow, useActivatePortfolio, useMyPortfolios } from "./queries";
@@ -43,7 +44,7 @@ import { type PortfolioRow, useActivatePortfolio, useMyPortfolios } from "./quer
 // ["copilot-preferences"] (user-level memory, identical across books) and any
 // ticker/macro/public key (portfolio-independent).
 export const PORTFOLIO_SCOPED_RESET_KEYS: QueryKey[] = [
-  ["risk"], // score_active · last_snapshot · snapshot_history · simulate_actions · alerts · score_changes (+ cheap public benchmarks refetch)
+  ["risk"], // score_active · last_snapshot · snapshot_history · alerts · score_changes (+ cheap public benchmarks refetch)
   ["institutions", "smart_money"],
   ["copilot-insights"],
   ["options-analyze"],
@@ -63,6 +64,10 @@ export type PortfolioContextValue = {
   activePortfolioId: string | null;
   /** True while the portfolios list is loading for the first time. */
   isLoading: boolean;
+  /** The list could not be read: we do not know which books exist. Not the same
+   *  as an account without one. */
+  loadFailed: boolean;
+  reload: () => void;
   hasPortfolios: boolean;
   /** The id currently being switched to (drives per-row spinners), or null. */
   switchingId: string | null;
@@ -109,11 +114,11 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
   const guardsRef = useRef<Map<string, () => boolean>>(new Map());
 
   const list = useMemo(() => portfolios.data?.portfolios ?? [], [portfolios.data]);
-  const current = useMemo(
-    () => list.find((p) => p.is_default) ?? list[0] ?? null,
-    [list],
-  );
+  const current = useMemo(() => activePortfolio(list), [list]);
   const activePortfolioId = current?.id ?? null;
+  const loadFailed = portfolios.isError && portfolios.data === undefined;
+  const { refetch } = portfolios;
+  const reload = useCallback(() => void refetch(), [refetch]);
 
   // Keep a ref of the active id for the broadcast listener (avoids re-subscribing
   // on every switch).
@@ -239,13 +244,29 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     channelRef.current = channel;
     channel.onmessage = (event: MessageEvent<SwitchMessage>) => {
       const msg = event.data;
-      if (msg?.type === "switch" && msg.userId === userId) {
-        // The other tab already flipped is_default server-side; refetching the
-        // list here updates `current`, and the reset clears this tab's stale
-        // analysis so it re-fetches for the new book.
-        shownRef.current = msg.portfolioId;
-        void applyPortfolioSwitch(qc, userId);
-      }
+      if (msg?.type !== "switch" || msg.userId !== userId) return;
+      // The other tab already changed the active book on the server. Show it
+      // here BEFORE refetching its numbers, or they would load under the old
+      // book's name until the list catches up.
+      const key = ["portfolios", "me", userId];
+      const known = qc
+        .getQueryData<{ portfolios: PortfolioRow[] }>(key)
+        ?.portfolios.some((p) => p.id === msg.portfolioId);
+      const ready = known
+        ? Promise.resolve(
+            qc.setQueryData(key, (old: { portfolios: PortfolioRow[] } | undefined) =>
+              old && {
+                ...old,
+                portfolios: old.portfolios.map((p) => ({
+                  ...p,
+                  is_default: p.id === msg.portfolioId,
+                })),
+              },
+            ),
+          )
+        : qc.refetchQueries({ queryKey: key }); // created in the other tab
+      shownRef.current = msg.portfolioId;
+      void ready.then(() => applyPortfolioSwitch(qc, userId));
     };
     return () => {
       channelRef.current = null;
@@ -259,6 +280,8 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       list,
       activePortfolioId,
       isLoading: portfolios.isLoading,
+      loadFailed,
+      reload,
       hasPortfolios: list.length > 0,
       switchingId,
       switchPortfolio,
@@ -274,6 +297,8 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       list,
       activePortfolioId,
       portfolios.isLoading,
+      loadFailed,
+      reload,
       switchingId,
       switchPortfolio,
       adoptActivePortfolio,
@@ -304,6 +329,8 @@ const INERT: PortfolioContextValue = {
   list: [],
   activePortfolioId: null,
   isLoading: false,
+  loadFailed: false,
+  reload: () => {},
   hasPortfolios: false,
   switchingId: null,
   switchPortfolio: async () => {},

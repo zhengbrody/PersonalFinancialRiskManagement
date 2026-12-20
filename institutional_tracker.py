@@ -999,11 +999,13 @@ def get_smart_money_signals(portfolio_tickers: List[str]) -> List[Dict]:
         Sorted by num_institutions descending. Each dict:
         {
             'ticker': str,
-            'num_institutions': int,
-            'crowding_score': float (0.0-1.0),
+            'num_institutions': int | None,  # None: the ticker has no known CUSIP
+            'funds_checked': int,  # funds whose filing could be read
+            'crowding_score': float (0.0-1.0) | None,  # share of funds_checked
             'top_holders': [str],  # names of top 5 institutional holders
-            'signal': str  # 'HIGH_CONVICTION', 'MODERATE', or 'LOW'
+            'signal': str  # 'HIGH_CONVICTION', 'MODERATE', 'LOW' or 'UNKNOWN'
         }
+        Empty when no filing could be read, and that is not cached.
 
     Signal Thresholds
     -----------------
@@ -1043,11 +1045,29 @@ def get_smart_money_signals(portfolio_tickers: List[str]) -> List[Dict]:
                 error=str(exc),
             )
 
+    checked = len(institution_holdings)
+    if not checked:
+        logger.warning("smart_money_no_filings_read")
+        return []
+
     results = []
 
     for ticker in portfolio_tickers:
         ticker_upper = ticker.upper()
         target_cusips = set(TICKER_TO_CUSIPS.get(ticker_upper, []))
+        if not target_cusips:
+            # Filings name a CUSIP, not a ticker, so nobody can be matched to it.
+            results.append(
+                {
+                    "ticker": ticker_upper,
+                    "num_institutions": None,
+                    "funds_checked": checked,
+                    "crowding_score": None,
+                    "top_holders": [],
+                    "signal": "UNKNOWN",
+                }
+            )
+            continue
 
         holders = []
         for cik, inst_data in institution_holdings.items():
@@ -1060,8 +1080,7 @@ def get_smart_money_signals(portfolio_tickers: List[str]) -> List[Dict]:
                     break
 
         num_holders = len(holders)
-        num_total = len(institutions)
-        crowding = round(num_holders / num_total, 4) if num_total > 0 else 0.0
+        crowding = round(num_holders / checked, 4)
 
         # Assign signal
         if num_holders > 10:
@@ -1075,14 +1094,16 @@ def get_smart_money_signals(portfolio_tickers: List[str]) -> List[Dict]:
             {
                 "ticker": ticker_upper,
                 "num_institutions": num_holders,
+                "funds_checked": checked,
                 "crowding_score": crowding,
                 "top_holders": holders[:5],
                 "signal": signal,
             }
         )
 
-    # Sort by institutional conviction descending
-    results.sort(key=lambda x: x["num_institutions"], reverse=True)
+    # Sort by institutional conviction descending, with the unknown ones last
+    results.sort(key=lambda x: -1 if x["num_institutions"] is None else x["num_institutions"])
+    results.reverse()
 
     _write_cache(cache_k, results)
     logger.info(

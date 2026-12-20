@@ -21,6 +21,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
+from libs.mindmarket_core.market_calendar import daily_returns
+
 from ..core.deps_auth import AuthedUser
 from ..core.responses import APIError, server_error
 from .leverage import leverage_factor as _leverage_factor
@@ -148,9 +150,8 @@ def load_positions_and_score(
             gross_assets=equity_value + cash_balance, margin_loan=margin_loan
         )
 
-        # Daily returns matrix from the same history. pct_change drops the
-        # leading NaN row; dropna(how="all") removes fully-empty rows.
-        returns = prices.pct_change().dropna(how="all")
+        # One-session returns from the same history; a gap is never filled.
+        returns = daily_returns(prices).dropna(how="all")
 
         score = score_portfolio(
             positions,

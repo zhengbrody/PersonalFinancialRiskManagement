@@ -30,6 +30,7 @@ from ..schemas.score_changes import (
     ScoreChangeRequest,
 )
 from . import leverage as _leverage
+from .risk_explain import drawdown_loss
 
 _DIM_WEIGHTS = {"risk_match": 0.35, "risk_adjusted_return": 0.35, "downside_protection": 0.30}
 _DIM_NAMES = {
@@ -382,6 +383,10 @@ def build_change_report(
     for key, label, unit in _INPUT_SPECS:
         cur_v = _finite(req.metrics.get(key))
         prev_v = _prev_metric(prev_rm, prev_snapshot or {}, key)
+        if key == "max_drawdown":
+            # The score stores a loss size, the risk report a negative return.
+            # Subtracting across the two would invent a change.
+            cur_v, prev_v = drawdown_loss(cur_v), drawdown_loss(prev_v)
         if cur_v is None and prev_v is None:
             continue
         delta = (cur_v - prev_v) if (cur_v is not None and prev_v is not None) else None

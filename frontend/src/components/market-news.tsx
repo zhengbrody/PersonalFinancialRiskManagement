@@ -37,7 +37,7 @@ export function MarketNews() {
           </>
         )}
         {!q.isLoading && items.length === 0 && (
-          <p className="text-sm text-muted-foreground">News feed is quiet right now.</p>
+          <p className="text-sm text-muted-foreground">Headlines could not be read just now. Try again in a minute.</p>
         )}
         {items.slice(0, 12).map((n, i) => (
           <a

@@ -1,5 +1,4 @@
-"""Institutional analyst report — required sections present, deterministic
-(exec summary from the no-LLM thesis fallback), fail-soft, endpoint auth."""
+"""Research report: every section present and filled from the engines, fail-soft."""
 
 from __future__ import annotations
 
@@ -8,7 +7,7 @@ from types import SimpleNamespace as NS
 from fastapi.testclient import TestClient
 
 from backend.app.main import create_app
-from backend.app.schemas.research import DataProvenanceItem, MissingDataItem
+from backend.app.schemas.research import DataProvenanceItem, FactPack, MissingDataItem
 from backend.app.services import (
     research_dcf,
     research_earnings,
@@ -38,7 +37,7 @@ def _mock_all(monkeypatch, *, empty=False):
     if empty:
         for mod, fn in [
             (research_financials, "build_research_fact_pack"),
-            (research_factpack, "build_fact_pack"),
+            (research_factpack, "build_fact_pack_cached"),
             (research_dcf, "build_dcf"),
             (research_peers, "build_peer_comparison"),
             (research_earnings, "build_earnings_comparison"),
@@ -75,7 +74,14 @@ def _mock_all(monkeypatch, *, empty=False):
         ),
     )
     monkeypatch.setattr(
-        research_factpack, "build_fact_pack", lambda t, **k: NS(risk_flags=["Rich multiple"])
+        research_factpack,
+        "build_fact_pack_cached",
+        lambda t: FactPack(
+            ticker=t,
+            beta=1.8,
+            drivers=["Strong returns on equity (50%)"],
+            risk_flags=["High market sensitivity (beta 1.8)"],
+        ),
     )
     monkeypatch.setattr(
         research_dcf,
@@ -125,7 +131,10 @@ def _mock_all(monkeypatch, *, empty=False):
                     ev_ebitda=24.0,
                 ),
             ],
-            missing_data=[],
+            missing_data=[
+                MissingDataItem(dataset="peers", reason="empty"),
+                MissingDataItem(dataset="subject.net_margin", reason="empty"),
+            ],
         ),
     )
     monkeypatch.setattr(
@@ -140,7 +149,10 @@ def _mock_all(monkeypatch, *, empty=False):
                     revenue_yoy=0.06,
                     eps=2.4,
                     eps_yoy=0.1,
-                    revenue_beat=True,
+                    revenue_beat=None,
+                    revenue_surprise_pct=None,
+                    eps_beat=True,
+                    eps_surprise_pct=0.03,
                 )
             ],
             summary=NS(headline="Revenue +6% YoY"),
@@ -149,18 +161,20 @@ def _mock_all(monkeypatch, *, empty=False):
             missing_data=[],
         ),
     )
-    monkeypatch.setattr(
-        research_thesis,
-        "build_thesis",
-        lambda t, llm_callable=None: NS(
-            key_debate="Base DCF $98 vs $200 price.",
-            bull_case=["Durable franchise"],
-            bear_case=["Rich multiple"],
-            red_flags=["Slowing growth"],
-            monitor_next_quarter=["Next print vs trend"],
-            ai_generated=False,
-        ),
-    )
+
+
+def test_report_shows_an_eps_beat_and_whole_share_counts(monkeypatch):
+    _mock_all(monkeypatch)
+    html = rr.build_analyst_report("AAPL").html
+    assert "<th>EPS vs estimate</th>" in html and "<td>Beat</td>" in html
+    assert "15,000,000,000" in html
+
+
+def test_a_blank_in_the_peer_table_is_not_a_missing_company_figure(monkeypatch):
+    _mock_all(monkeypatch)
+    html = rr.build_analyst_report("AAPL").html
+    assert "Similar companies: not available" in html
+    assert "Net margin: not available" not in html
 
 
 def test_report_includes_all_required_sections(monkeypatch):
@@ -171,15 +185,21 @@ def test_report_includes_all_required_sections(monkeypatch):
     # deterministic content rendered
     assert "Apple Inc." in out.html and "Executive summary" in out.html
     assert (
-        "DCF model" in out.html
+        "Valuation model" in out.html
         and "Peer comparison" in out.html
         and "Earnings analysis" in out.html
     )
+    # the summary is the real bull and bear points, not an empty placeholder
+    assert next(s for s in out.sections if s.key == "exec_summary").included
+    assert "Our base case values the shares at $98, 51% below the $200 price" in out.html
+    assert "Revenue grew 6% from a year earlier in 2024-Q4" in out.html
+    assert out.html.count("High market sensitivity (beta 1.8)") == 2  # bear point, warnings
     # always-present disclaimer + timestamps
     assert "not financial advice" in out.html.lower()
     assert out.generated_at and out.as_of == "2024-12-28"
     # provenance appendix carries the deterministic items
     assert any(p.dataset == "income_quarterly" for p in out.provenance.items)
+    assert "Quarterly results: shorter history than usual" in out.html
 
 
 def test_report_failsoft_when_engines_empty(monkeypatch):
@@ -190,6 +210,26 @@ def test_report_failsoft_when_engines_empty(monkeypatch):
     assert "not financial advice" in out.html.lower()
     # the unavailable sections are flagged included=False
     assert any(s.included is False for s in out.sections)
+
+
+def test_report_does_not_call_missing_checks_good_news(monkeypatch):
+    _mock_all(monkeypatch)
+    monkeypatch.setattr(
+        research_factpack, "build_fact_pack_cached", lambda t: FactPack(ticker=t, drivers=[])
+    )
+    html = rr.build_analyst_report("AAPL").html
+    assert "There is not enough data to judge the risks." in html
+    monkeypatch.setattr(
+        research_factpack, "build_fact_pack_cached", lambda t: FactPack(ticker=t, beta=1.0)
+    )
+    assert "None of our checks raised a warning." in rr.build_analyst_report("AAPL").html
+
+
+def test_report_uses_plain_words(monkeypatch):
+    _mock_all(monkeypatch)
+    text = rr.build_analyst_report("AAPL").html.lower()
+    for word in ("deterministic", "income_quarterly", "insufficient_history", "provenance"):
+        assert word not in text
 
 
 def test_report_endpoint_requires_auth():

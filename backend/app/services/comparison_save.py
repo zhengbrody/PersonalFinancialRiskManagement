@@ -139,6 +139,42 @@ def get_saved(
     return _verified_row(row, user_id, portfolio_id, result_id)
 
 
+def store(access_token: str, record: str, signature: str) -> dict:
+    """Save signed evidence and its draft plan in one transaction; return the row.
+
+    The database re-checks the owner, active portfolio, holdings revision and
+    capture age. The same result id returns the row already stored."""
+    try:
+        rows = (
+            _client(access_token)
+            .rpc("confirm_copilot_comparison", {"p_record": record, "p_signature": signature})
+            .execute()
+            .data
+        )
+    except Exception as exc:
+        # Match fixed DB error markers only; never return/log exception contents.
+        if "comparison_stale" in str(exc):
+            raise APIError(
+                409,
+                "comparison_stale",
+                "Portfolio or capture changed. Run a fresh comparison before saving.",
+            ) from None
+        if "comparison_conflict" in str(exc):
+            raise APIError(
+                409, "comparison_conflict", "This result conflicts with an existing saved plan."
+            ) from None
+        raise APIError(
+            503,
+            "comparison_save_unconfirmed",
+            "Saving was not confirmed. Retry this same result to check; do not assume it failed.",
+        ) from None
+    if not rows or len(rows) != 1:
+        raise APIError(
+            503, "comparison_save_unconfirmed", "Saving was not confirmed. Retry this same result."
+        )
+    return rows[0]
+
+
 def confirm(
     access_token: str,
     user_id: str,
@@ -180,36 +216,9 @@ def confirm(
             422, "comparison_snapshot_too_large", "The saved record exceeds the size limit."
         )
     signature = hmac.new(_key(), record.encode(), hashlib.sha256).hexdigest()
-    try:
-        rows = (
-            _client(access_token)
-            .rpc("confirm_copilot_comparison", {"p_record": record, "p_signature": signature})
-            .execute()
-            .data
-        )
-    except Exception as exc:
-        # Match fixed DB error markers only; never return/log exception contents.
-        if "comparison_stale" in str(exc):
-            raise APIError(
-                409,
-                "comparison_stale",
-                "Portfolio or capture changed. Run a fresh comparison before saving.",
-            ) from None
-        if "comparison_conflict" in str(exc):
-            raise APIError(
-                409, "comparison_conflict", "This result conflicts with an existing saved plan."
-            ) from None
-        raise APIError(
-            503,
-            "comparison_save_unconfirmed",
-            "Saving was not confirmed. Retry this same result to check; do not assume it failed.",
-        ) from None
-    if not rows or len(rows) != 1:
-        raise APIError(
-            503, "comparison_save_unconfirmed", "Saving was not confirmed. Retry this same result."
-        )
-    saved = _verified_row(rows[0], user_id, portfolio_id, result_id)
-    stored = Confirmation.model_validate_json(rows[0]["record"]).receipt
+    row = store(access_token, record, signature)
+    saved = _verified_row(row, user_id, portfolio_id, result_id)
+    stored = Confirmation.model_validate_json(row["record"]).receipt
     if stored.record != receipt.record or stored.signature != receipt.signature:
         raise APIError(
             409, "comparison_conflict", "The saved record does not match this calculation."

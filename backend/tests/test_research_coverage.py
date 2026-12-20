@@ -32,8 +32,10 @@ def _rich_pack() -> R.FactPack:
         data_quality=R.DataQuality(
             coverage=0.9,
             sources=[
-                R.SourceRef(field="price", source="fmp", as_of="2026-07-14", coverage=1.0),
-                R.SourceRef(field="ratios", source="fmp", as_of="2026-07-13", coverage=1.0),
+                # The names build_fact_pack writes; price is part of "profile".
+                R.SourceRef(field="profile", source="fmp", as_of="2026-07-14", coverage=1.0),
+                R.SourceRef(field="fundamentals", source="fmp", as_of="2026-07-13", coverage=1.0),
+                R.SourceRef(field="growth", source="fmp", as_of="2026-06-30", coverage=1.0),
                 R.SourceRef(field="analyst", source="yfinance", coverage=1.0),
             ],
         ),
@@ -155,6 +157,42 @@ def test_rich_ticker_matrix_grades_and_sources(monkeypatch):
     assert by_field["price"].as_of == "2026-07-14"
     # groups everywhere
     assert all(r.group for r in (*out.fields, *out.missing))
+
+
+def test_each_figure_is_credited_to_the_provider_that_supplied_it(monkeypatch):
+    _wire(monkeypatch)
+    by_field = {r.field: r for r in rc.build_coverage("aapl").fields}
+    for field in ("company_profile", "price", "profit_margins", "return_on_equity"):
+        assert by_field[field].source == "fmp", field
+    assert by_field["valuation_pe"].source == "fmp"
+    assert by_field["valuation_pe"].as_of == "2026-07-13"
+    assert by_field["revenue_growth"].as_of == "2026-06-30"
+
+
+def test_a_figure_without_a_known_provider_is_not_credited_to_one(monkeypatch):
+    _wire(monkeypatch)
+    by_field = {r.field: r for r in rc.build_coverage("aapl").fields}
+    assert by_field["technicals"].source == "unavailable"
+
+
+def test_the_source_names_are_the_ones_the_company_data_uses(monkeypatch):
+    """The lookup once asked for names nothing writes, and quietly said Yahoo."""
+    from backend.app.services import research_factpack as rf
+    from backend.app.services.providers import fmp_provider as fp
+
+    for name in (
+        "get_profile",
+        "get_fundamentals",
+        "get_growth",
+        "get_analyst",
+        "get_peers",
+        "get_news",
+        "get_insider",
+    ):
+        monkeypatch.setattr(fp, name, lambda t, **kw: fp.ProviderResult(data=None))
+    enriched = {"technicals": {"rsi_14": 55.0}, "ownership": {"institutional_pct": 0.6}}
+    pack = rf.build_fact_pack("AAPL", yf_enricher=lambda t: enriched)
+    assert set(rc.PACK_SOURCES) <= {ref.field for ref in pack.data_quality.sources}
 
 
 def test_missing_fields_carry_typed_reasons_never_fake_values(monkeypatch):

@@ -1,13 +1,13 @@
 /**
- * Delete button + confirm flow on the /portfolios card.
+ * Delete button + confirm flow in the list of portfolios on Holdings.
  *
- *   1. Initial: Edit + Delete buttons visible, no confirm panel.
+ *   1. Initial: Edit link + Delete button, no confirm panel.
  *   2. Click Delete → confirm panel; original buttons hidden.
  *   3. Click Cancel → back to initial state, no DELETE issued.
  *   4. Click Delete forever → DELETE /api/v1/portfolios/<id>; row vanishes
  *      from the cache (handled by mutation onSuccess invalidate).
  *
- * The card lives inside the /portfolios page; we test the page so the
+ * The row lives inside the /portfolios page; we test the page so the
  * mutation hook gets a real QueryClient via the test-utils wrapper.
  */
 
@@ -16,9 +16,8 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQuery } from "@/test-utils";
 
-const pushMock = vi.fn();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: vi.fn(), push: pushMock }),
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }));
 
 const useAuthMock = vi.fn(() => ({
@@ -71,29 +70,28 @@ const SAMPLE_LIST = {
   meta: { request_id: "r" },
 };
 
-describe("PortfolioCard actions", () => {
-  it("renders Edit + Delete buttons by default", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(mockJson(SAMPLE_LIST));
+/** The list, and no prices: these tests are about the actions. */
+function answer(url: unknown) {
+  return String(url).includes("/portfolios/me")
+    ? mockJson(SAMPLE_LIST)
+    : mockJson({ data: null, error: { code: "down", message: "" }, meta: { request_id: "r" } }, { status: 503 });
+}
+
+describe("Portfolio actions", () => {
+  it("offers Edit and Delete by default", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => answer(url));
     renderWithQuery(<PortfoliosPage />);
-    expect(await screen.findByRole("button", { name: /^edit$/i }))
-      .toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Edit Sample" }))
+      .toHaveAttribute("href", "/portfolios/p-1/edit");
     expect(screen.getByRole("button", { name: /^delete sample$/i }))
       .toBeInTheDocument();
     expect(screen.queryByText(/delete forever/i)).not.toBeInTheDocument();
   });
 
-  it("Edit pushes to /portfolios/:id/edit", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(mockJson(SAMPLE_LIST));
-    const user = userEvent.setup();
-    renderWithQuery(<PortfoliosPage />);
-    await user.click(await screen.findByRole("button", { name: /^edit$/i }));
-    expect(pushMock).toHaveBeenCalledWith("/portfolios/p-1/edit");
-  });
-
   it("Delete → Cancel returns to initial state without DELETE", async () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(mockJson(SAMPLE_LIST));
+      .mockImplementation(async (url) => answer(url));
     const user = userEvent.setup();
     renderWithQuery(<PortfoliosPage />);
 
@@ -103,29 +101,16 @@ describe("PortfolioCard actions", () => {
     expect(await screen.findByText(/delete forever/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /cancel/i }));
     expect(screen.queryByText(/delete forever/i)).not.toBeInTheDocument();
-    expect(fetchSpy).toHaveBeenCalledTimes(1); // only the initial list fetch
+    expect(fetchSpy.mock.calls.some((c) => c[1]?.method === "DELETE")).toBe(false);
   });
 
   it("Delete → confirm issues DELETE with the bearer token", async () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
-      // first call: list
-      .mockResolvedValueOnce(mockJson(SAMPLE_LIST))
-      // second call: DELETE
-      .mockResolvedValueOnce(
-        mockJson({
-          data: { deleted: true, id: "p-1" },
-          error: null,
-          meta: { request_id: "r" },
-        }),
-      )
-      // third: refetch after invalidate
-      .mockResolvedValueOnce(
-        mockJson({
-          data: { user_id: "u-1", email: "owner@mindmarket.test", portfolios: [] },
-          error: null,
-          meta: { request_id: "r" },
-        }),
+      .mockImplementation(async (url, init) =>
+        init?.method === "DELETE"
+          ? mockJson({ data: { deleted: true, id: "p-1" }, error: null, meta: { request_id: "r" } })
+          : answer(url),
       );
     const user = userEvent.setup();
     renderWithQuery(<PortfoliosPage />);

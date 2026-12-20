@@ -76,7 +76,7 @@ test(`funding comparison, signed save and account review stay in one Copilot (${
   await expect(page.getByText("Financing rules and account permissions are required before judging feasibility.")).toBeVisible();
   await expect(page.getByText("$8,811.00", { exact: true }).first()).toBeVisible();
   await expect(page.getByTestId("copilot-input")).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.getByLabel("Save these original funding assumptions as a draft RiskPlan. This does not execute a trade.").check();
   await page.getByRole("button", { name: "Confirm save funding plan" }).click();
   await expect(page.getByText("Verified original funding plan. No holdings or orders changed.")).toBeVisible();

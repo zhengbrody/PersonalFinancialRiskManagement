@@ -13,6 +13,7 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { day } from "@/lib/account-format";
 import { useRegimeDetail } from "@/lib/queries";
 
 type Tone = "good" | "bad" | "warn" | "neutral";
@@ -47,7 +48,7 @@ export function MarketSeason() {
     <section className="space-y-4">
       <div>
         <p className="text-xs font-medium uppercase tracking-widest text-primary">
-          Market season · live
+          Market phase
         </p>
         <h2 className="text-2xl font-semibold tracking-tight">Bull, bear, or in-between?</h2>
         <p className="text-xs text-muted-foreground">
@@ -72,12 +73,12 @@ export function MarketSeason() {
               </CardTitle>
               {q.data.confidence != null && (
                 <span className="text-sm text-muted-foreground">
-                  {Math.round(q.data.confidence * 100)}% confidence
+                  signal strength {Math.round(q.data.confidence * 100)} of 100
                 </span>
               )}
               {q.data.regime_since_date && (
                 <span className="text-xs text-muted-foreground">
-                  since {q.data.regime_since_date}
+                  since {day(q.data.regime_since_date)}
                 </span>
               )}
             </div>
@@ -130,8 +131,8 @@ function RegimeRibbon({ history }: { history: { date: string; regime: string }[]
         ))}
       </div>
       <div className="flex justify-between text-[10px] text-muted-foreground">
-        <span>{first}</span>
-        <span>{last}</span>
+        <span>{day(first)}</span>
+        <span>{day(last)}</span>
       </div>
       <div className="flex flex-wrap gap-3 pt-0.5 text-[10px] text-muted-foreground">
         <LegendDot tone="good" label="Bull" />

@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { SiteShell } from "@/components/site-shell";
 import { MarketThemeSync } from "@/components/market-theme-sync";
+import { env } from "@/lib/env";
 import { DAY_START_MINUTES, DAY_END_MINUTES } from "@/lib/market-hours";
 import { PRODUCT_POSITIONING } from "@/lib/product-story";
 import { SITE_URL } from "@/lib/site";
@@ -159,6 +160,11 @@ export default function RootLayout({
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON_LD }} />
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
         <MarketThemeSync />
+        {env.demoNotice && (
+          <p role="note" className="bg-muted px-4 py-1 text-center text-xs text-foreground">
+            {env.demoNotice}
+          </p>
+        )}
         <Providers>
           <SiteShell>{children}</SiteShell>
         </Providers>

@@ -67,7 +67,7 @@ def _base() -> dict:
 
 def _heuristic_fallback(raw: dict, coverage: dict) -> dict:
     spy = raw["spy"]
-    daily = spy.pct_change()
+    daily = spy.pct_change(fill_method=None)
     cur_vol = float(daily.tail(21).std() * math.sqrt(252)) if len(daily) > 21 else float("nan")
     finite = np.isfinite(cur_vol)
     return {

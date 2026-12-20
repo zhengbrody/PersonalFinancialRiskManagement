@@ -9,6 +9,7 @@ import time
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from volatility_scanner import (
@@ -41,6 +42,7 @@ def _make_ticker_data(
         "close": close,
         "volume": volume,
         "avg_volume_ratio": avg_volume_ratio,
+        "session": "2026-04-07",
     }
 
 
@@ -559,7 +561,7 @@ class TestScanPortfolioMovers:
     @patch("volatility_scanner._batch_fetch_movers")
     def test_cache_key_includes_sorted_tickers(self, mock_fetch, mock_write, mock_read):
         """Cache key should be based on sorted ticker list, so order doesn't matter."""
-        mock_fetch.return_value = []
+        mock_fetch.return_value = [_make_ticker_data("AAPL", 1.0)]
 
         scan_portfolio_movers(["MSFT", "AAPL"], top_n=5)
         call1_cache_path = mock_write.call_args[0][0]
@@ -604,7 +606,7 @@ class TestSortingLogic:
     @patch("volatility_scanner._write_cache")
     @patch("volatility_scanner._batch_fetch_movers")
     def test_single_item(self, mock_fetch, mock_write, mock_read):
-        """With a single item, it appears in both gainers and losers."""
+        """A stock that rose is not also a loser."""
         data = [_make_ticker_data("SOLO", 2.5)]
         mock_fetch.return_value = data
 
@@ -612,8 +614,7 @@ class TestSortingLogic:
 
         assert len(result["top_gainers"]) == 1
         assert result["top_gainers"][0]["ticker"] == "SOLO"
-        assert len(result["top_losers"]) == 1
-        assert result["top_losers"][0]["ticker"] == "SOLO"
+        assert result["top_losers"] == []
 
     @patch("volatility_scanner._read_cache", return_value=None)
     @patch("volatility_scanner._write_cache")
@@ -626,7 +627,7 @@ class TestSortingLogic:
         result = scan_sp500_movers(top_n=3)
 
         assert len(result["top_gainers"]) == 3
-        assert len(result["top_losers"]) == 3
+        assert result["top_losers"] == []
         assert all(g["change_pct"] == 1.0 for g in result["top_gainers"])
 
     @patch("volatility_scanner._read_cache", return_value=None)
@@ -642,8 +643,8 @@ class TestSortingLogic:
 
         result = scan_sp500_movers(top_n=100)
 
-        assert len(result["top_gainers"]) == 2
-        assert len(result["top_losers"]) == 2
+        assert len(result["top_gainers"]) == 1
+        assert len(result["top_losers"]) == 1
 
     @patch("volatility_scanner._read_cache", return_value=None)
     @patch("volatility_scanner._write_cache")
@@ -818,3 +819,52 @@ class TestConstants:
 
     def test_cache_dir_path(self):
         assert CACHE_DIR == ".cache/volatility_scanner"
+
+
+# ══════════════════════════════════════════════════════════════
+#  The date on a move is the session it happened in
+# ══════════════════════════════════════════════════════════════
+
+
+def _history(closes: dict) -> MagicMock:
+    frame = pd.DataFrame({"Close": closes, "Volume": {day: 1000 for day in closes}})
+    frame.index = pd.DatetimeIndex(frame.index, tz="America/New_York")
+    return MagicMock(info={}, history=MagicMock(return_value=frame))
+
+
+class TestMoveDates:
+    def scan(self, tmp_path, books):
+        with (
+            patch("volatility_scanner.CACHE_DIR", str(tmp_path)),
+            patch("volatility_scanner.SP500_LIQUID_100", list(books)),
+            patch("volatility_scanner.yf.Ticker", side_effect=lambda t: _history(books[t])),
+        ):
+            return scan_sp500_movers(top_n=5)
+
+    def test_a_weekend_scan_reports_the_last_session(self, tmp_path):
+        result = self.scan(tmp_path, {"AAA": {"2026-12-17": 100.0, "2026-12-18": 103.0}})
+        assert result["scan_date"] == "2026-12-18"
+        assert result["top_gainers"][0]["change_pct"] == 3.0
+
+    def test_an_older_move_is_not_shown_beside_newer_ones(self, tmp_path):
+        result = self.scan(
+            tmp_path,
+            {
+                "AAA": {"2026-12-17": 100.0, "2026-12-18": 103.0},
+                "HALTED": {"2026-12-10": 100.0, "2026-12-11": 150.0},
+            },
+        )
+        assert [m["ticker"] for m in result["top_gainers"]] == ["AAA"]
+
+    def test_no_data_has_no_date_and_is_not_stored(self, tmp_path):
+        result = self.scan(tmp_path, {"AAA": {}})
+        assert result["scan_date"] is None and result["top_gainers"] == []
+        assert list(tmp_path.iterdir()) == []
+
+    def test_sectors_that_could_not_be_read_are_not_stored(self, tmp_path):
+        with (
+            patch("volatility_scanner.CACHE_DIR", str(tmp_path)),
+            patch("volatility_scanner.yf.Ticker", side_effect=lambda t: _history({})),
+        ):
+            assert get_sector_performance() == []
+        assert list(tmp_path.iterdir()) == []

@@ -1,498 +1,260 @@
 "use client";
 
 /**
- * Today — the signed-in home. NOT a long report: a focused action center that
- * points at the single most useful next step (a DETERMINISTIC priority engine,
- * never the LLM), plus since-last-visit, up to two secondary items, a
- * continue-a-plan nudge, the onboarding journey (next step only), and a compact
- * market brief. Every CTA deep-links into the right Analyze stage / portfolio.
+ * Today, the signed-in home: what the account is worth, one plain price move to
+ * check it against, and the next thing to look at.
+ *
+ * The account value needs only the overview, so it is drawn as soon as that
+ * arrives. Everything else (score, alerts, plans, setup) loads and fails on its
+ * own, with a retry where it is. A missing answer is never read as "no risk".
  */
 
 import { useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import { ScoreGauge } from "@/components/score-gauge";
-import { WorkspaceIcon } from "@/components/ui/workspace-icon";
+import { AccountHeadline, HeadlineSkeleton } from "@/components/account/account-headline";
+import { LoadProblem } from "@/components/account/load-problem";
+import { ActionRow, NextStep, type StepStatus } from "@/components/account/next-step";
+import { ScenarioCheck, ScenarioSkeleton } from "@/components/account/scenario-check";
+import { useResyncOnChange } from "@/components/account/use-resync-on-change";
+import { ChartSkeleton, ValueChart } from "@/components/account/value-chart";
 import { MarketRegime } from "@/components/market-regime";
-import { track } from "@/lib/analytics";
+import { useAccountOverview, useAccountValueHistory } from "@/lib/account-queries";
+import { useAmounts } from "@/lib/account-session";
 import { analysisErrorGuidance } from "@/lib/analysis-error-guidance";
-import { useAuth } from "@/lib/auth-context";
+import { track } from "@/lib/analytics";
 import { usePortfolioContext } from "@/lib/portfolio-context";
-import { currentUsername } from "@/lib/user-display";
 import {
-  computePrimaryAction,
-  computeSecondary,
-  journeySteps,
-  type TodayInputs,
-} from "@/lib/today-priority";
-import {
+  type ScoreChangeReport,
   useActiveScore,
-  useCopilotPreferences,
   useCopilotInsights,
+  useCopilotPreferences,
   useJourney,
   useRiskPlans,
   useScoreChanges,
 } from "@/lib/queries";
-import type { ScoreChangeReport } from "@/lib/queries";
 import { isRiskFitConfirmed } from "@/lib/risk-fit";
 import { scoreChangeInput } from "@/lib/score-change-input";
+import {
+  computePrimaryAction,
+  computeSecondary,
+  journeySteps,
+  startAction,
+  type TodayAction,
+  type TodayInputs,
+} from "@/lib/today-priority";
 
 const SCORE_DROP_PTS = 25;
+const URGENT = new Set(["fix_data", "review_plan", "investigate_insight", "explain_change"]);
 
 function planDue(p: { review_at?: string | null; status: string }): boolean {
-  if (!p.review_at || p.status === "resolved" || p.status === "archived")
-    return false;
+  if (!p.review_at || p.status === "resolved" || p.status === "archived") return false;
   const t = new Date(p.review_at).getTime();
   return Number.isFinite(t) && t <= Date.now();
 }
 
+/** A loaded answer, or null while it is unknown. */
+function answer<T, R>(data: T | undefined, read: (data: T) => R): R | null {
+  return data === undefined ? null : read(data);
+}
+
 export function Today() {
-  const { user } = useAuth();
-  const {
-    hasPortfolios,
-    current,
-    activePortfolioId,
-    isLoading: pfLoading,
-  } = usePortfolioContext();
+  const { current, hasPortfolios, activePortfolioId, isLoading, loadFailed, reload } =
+    usePortfolioContext();
+  const hasHoldings = Object.keys(current?.holdings ?? {}).length > 0;
+
+  return (
+    <>
+      <h1 className="sr-only">Today</h1>
+      {loadFailed ? (
+        <LoadProblem text="We could not load your portfolios." onRetry={reload} />
+      ) : isLoading ? (
+        <CoreSkeleton />
+      ) : !hasPortfolios || !hasHoldings || !activePortfolioId ? (
+        <EmptyAccount portfolioId={activePortfolioId} />
+      ) : (
+        // A new book starts from scratch: nothing typed or picked carries over.
+        <AccountToday key={activePortfolioId} portfolioId={activePortfolioId} />
+      )}
+    </>
+  );
+}
+
+export function CoreSkeleton() {
+  return (
+    <div className="space-y-4 lg:max-w-[52rem]">
+      <HeadlineSkeleton />
+      <ChartSkeleton />
+      <ScenarioSkeleton />
+    </div>
+  );
+}
+
+function AccountToday({ portfolioId }: { portfolioId: string }) {
+  const overview = useAccountOverview(portfolioId);
+  const history = useAccountValueHistory(portfolioId);
   const score = useActiveScore();
   const journey = useJourney();
-  const plans = useRiskPlans(activePortfolioId);
+  const plans = useRiskPlans(portfolioId);
   const insights = useCopilotInsights();
   const riskFit = useCopilotPreferences();
   const changeBody = useMemo(
     () => (score.data ? scoreChangeInput(score.data, "previous") : null),
     [score.data],
   );
-  const scoreChanges = useScoreChanges(changeBody);
+  const changes = useScoreChanges(changeBody);
+  useResyncOnChange(overview.error);
 
-  // Never derive the greeting from the email address — the whole point of
-  // `displayName`/`currentUsername` is that the chrome shows the name the user
-  // chose on /settings, and nothing at all when they haven't chosen one.
-  const greeting = (user ? currentUsername(user) : "") || "there";
-
-  // ── deterministic inputs (no LLM) ──────────────────────────────────
-  const hasHoldings = current
-    ? Object.keys(
-        (current as { holdings?: Record<string, unknown> }).holdings ?? {},
-      ).length > 0
-    : false;
-  const conf = score.data?.metrics?.confidence;
-  const dataStale =
-    conf === "low" ||
-    (score.data?.data_confidence as { stale?: boolean } | undefined)?.stale ===
-      true;
-  const dueReviewCount = (plans.data?.plans ?? []).filter(planDue).length;
-  const hasMaterialInsight =
-    Boolean(insights.data?.portfolio_available) &&
-    (insights.data?.insights ?? []).some((i) => i.severity === "high");
-  const changeReport = scoreChanges.data;
-  const scoreDropped =
-    changeReport?.available === true &&
-    changeReport.comparable !== false &&
-    typeof changeReport.score_delta === "number" &&
-    changeReport.score_delta <= -SCORE_DROP_PTS;
-  const hasStressTest = Boolean(journey.data?.first_stress_test_at);
-  // Milestones are stamped server-side at the product event; the live plans
-  // list is the fallback for plans saved before stamping existed.
-  const hasPlan =
-    Boolean(journey.data?.first_plan_at) ||
-    (plans.data?.plans ?? []).length > 0;
-  // A calculated score is not the same as a score the user has reviewed.
-  // The Overview stage records this milestone only after it renders a real
-  // active-book score; Today's background query must not advance the journey.
-  const hasScore = Boolean(journey.data?.first_score_at);
-  const hasDriverView = Boolean(journey.data?.first_driver_viewed_at);
-  const hasPlanReviewed = Boolean(journey.data?.first_plan_reviewed_at);
-  const hasRiskFit = isRiskFitConfirmed(riskFit.data);
-
+  const valuation = overview.data?.valuation.status;
+  const partial = valuation === "partial" || valuation === "unavailable";
+  const alerts = insights.data?.portfolio_available ? insights.data.insights : undefined;
+  const savedPlans = plans.data?.plans;
+  const firstPlan = journey.data?.first_plan_at || savedPlans?.length;
   const inputs: TodayInputs = {
-    hasPortfolio: hasPortfolios,
-    hasHoldings,
-    dataStale: Boolean(dataStale),
-    dueReviewCount,
-    hasMaterialInsight,
-    scoreDropped,
-    hasRiskFit,
-    hasScore,
-    hasDriverView,
-    hasStressTest,
-    hasPlan,
-    activePortfolioId,
+    // Missing prices are already spelled out, with the fix, under the value.
+    dataStale: partial
+      ? false
+      : answer(
+          score.data,
+          (s) =>
+            s.metrics?.confidence === "low" ||
+            (s.data_confidence as { stale?: boolean } | undefined)?.stale === true,
+        ),
+    dueReviewCount: answer(savedPlans, (p) => p.filter(planDue).length),
+    highRisk: answer(alerts, (a) => a.find((i) => i.severity === "high")?.what_changed ?? false),
+    scoreDropped: answer(
+      changes.data,
+      (c) =>
+        c.available && c.comparable !== false && c.score_delta != null &&
+        c.score_delta <= -SCORE_DROP_PTS,
+    ),
+    hasRiskFit: answer(riskFit.data, isRiskFitConfirmed),
+    // Opening Today loads the score but does not count as having looked at it.
+    hasScore: answer(journey.data, (j) => Boolean(j.first_score_at)),
+    hasDriverView: answer(journey.data, (j) => Boolean(j.first_driver_viewed_at)),
+    hasStressTest: answer(journey.data, (j) => Boolean(j.first_stress_test_at)),
+    hasPlan: firstPlan ? true : journey.data && savedPlans ? false : null,
   };
   const primary = computePrimaryAction(inputs);
-  const secondary = computeSecondary(inputs, primary.kind);
-  const journeyState = journeySteps({
-    hasPortfolio: hasPortfolios,
-    hasRiskFit,
-    hasScore,
-    hasDriverView,
-    hasStressTest,
-    hasPlan,
-    hasPlanReviewed,
+  const secondary = computeSecondary(inputs, primary?.kind ?? null);
+
+  const tracked = useRef<string | null>(null);
+  const kind = primary?.kind;
+  useEffect(() => {
+    if (kind && tracked.current !== kind) {
+      tracked.current = kind;
+      track("today_primary_action", { kind });
+    }
+  }, [kind]);
+
+  const needed = [
+    { label: "your Health Score", query: score, known: score.data !== undefined },
+    { label: "your saved plans", query: plans, known: savedPlans !== undefined, urgent: true },
+    { label: "portfolio alerts", query: insights, known: alerts !== undefined, urgent: true },
+    { label: "what changed", query: changes, known: changes.data !== undefined || !score.data, urgent: true },
+    { label: "your setup", query: journey, known: journey.data !== undefined },
+    { label: "Risk Fit", query: riskFit, known: riskFit.data !== undefined },
+  ].filter((n) => !n.known);
+  const checkAgain = (checks: typeof needed) => ({
+    missing: checks.map((n) => n.label),
+    retry: () => checks.forEach((n) => void n.query.refetch()),
   });
-  const continuePlan = (plans.data?.plans ?? []).find(
-    (p) => p.status === "active" || p.status === "draft",
+  // Another urgent item may be hiding behind a check that failed.
+  const unchecked = needed.filter((n) => n.urgent && n.query.isError);
+
+  let status: StepStatus;
+  if (primary && primary.kind !== "review_changes") {
+    status = {
+      state: "action",
+      action: primary,
+      urgent: URGENT.has(primary.kind),
+      unchecked: unchecked.length > 0 ? checkAgain(unchecked) : undefined,
+    };
+  } else if (!primary && needed.some((n) => n.query.isLoading)) {
+    status = { state: "checking" };
+  } else if (!primary) {
+    status = { state: "failed", ...checkAgain(needed) };
+  } else if (!overview.data) {
+    // Without the account value there is nothing to call unchanged.
+    status = overview.isError
+      ? { state: "failed", missing: ["your account value"], retry: () => void overview.refetch() }
+      : { state: "checking" };
+  } else {
+    const compared = changes.data?.available && changes.data.comparable !== false;
+    status = { state: compared ? "quiet" : "first_record" };
+  }
+  // With prices missing, only a real problem earns the next line.
+  const showStep = !partial || (status.state === "action" && status.urgent);
+  const continuePlan = savedPlans?.find(
+    (p) => (p.status === "active" || p.status === "draft") && !planDue(p),
   );
 
-  // Only emit the analytics event ONCE the inputs have settled — otherwise the
-  // primary flips as queries hydrate and we'd fire a premature/duplicate kind.
-  const inputsReady =
-    !pfLoading &&
-    !score.isLoading &&
-    !journey.isLoading &&
-    !riskFit.isLoading &&
-    !plans.isLoading &&
-    !insights.isLoading &&
-    !scoreChanges.isLoading;
-  const tracked = useRef<string | null>(null);
-  useEffect(() => {
-    if (inputsReady && tracked.current !== primary.kind) {
-      tracked.current = primary.kind;
-      track("today_primary_action", { kind: primary.kind });
-    }
-  }, [inputsReady, primary.kind]);
-
-  if (pfLoading || (hasPortfolios && !inputsReady)) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-24 w-full" />
-      </div>
-    );
-  }
-
-  // A score failure is blocking: without the current score, Today cannot
-  // truthfully prioritize data quality, changes or the next analysis step.
-  // Do not reinterpret it as an empty portfolio or manufacture a CTA.
-  if (hasPortfolios && score.isError) {
-    const guidance = analysisErrorGuidance(score.error);
-    return (
-      <div className="space-y-6">
-        <TodayHeader greeting={greeting} />
-        <Card className="border-destructive/50" role="alert">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">
-              Today could not load your current score
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
-              <p className="text-sm font-medium">{guidance.headline}</p>
-              <p className="text-sm text-muted-foreground">{guidance.body}</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {guidance.action && (
-                <Link
-                  href={guidance.action.href}
-                  className="inline-flex min-h-10 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                >
-                  {guidance.action.label}
-                </Link>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void score.refetch()}
-              >
-                Retry score
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
-  const loadIssues: LoadIssue[] = [
-    ...(journey.isError
-      ? [
-          {
-            label: "setup progress",
-            retry: () => {
-              void journey.refetch();
-            },
-          },
-        ]
-      : []),
-    ...(riskFit.isError
-      ? [
-          {
-            label: "Risk Fit status",
-            retry: () => {
-              void riskFit.refetch();
-            },
-          },
-        ]
-      : []),
-    ...(plans.isError
-      ? [
-          {
-            label: "saved plans",
-            retry: () => {
-              void plans.refetch();
-            },
-          },
-        ]
-      : []),
-    ...(insights.isError
-      ? [
-          {
-            label: "portfolio insights",
-            retry: () => {
-              void insights.refetch();
-            },
-          },
-        ]
-      : []),
-    ...(scoreChanges.isError
-      ? [
-          {
-            label: "score changes",
-            retry: () => {
-              void scoreChanges.refetch();
-            },
-          },
-        ]
-      : []),
-  ];
-
-  // Every one of these queries participates in the deterministic priority
-  // order. If any is unavailable, fail closed instead of treating unknown as
-  // empty and manufacturing a normal-looking recommendation.
-  if (hasPortfolios && loadIssues.length > 0) {
-    return (
-      <div className="space-y-6">
-        <TodayHeader greeting={greeting} />
-        <LoadStatus issues={loadIssues} blocking />
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-6">
-      <TodayHeader greeting={greeting} />
-
-      {loadIssues.length > 0 && <LoadStatus issues={loadIssues} />}
-
-      {/* Since last visit — a one-line delta, only when we have both points AND
-          the primary isn't already the "explain the drop" card (no double message). */}
-      {primary.kind !== "explain_change" &&
-        changeReport?.available === true && (
-          <SinceLastVisit report={changeReport} />
+    <div className="grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="min-w-0 space-y-4">
+        {overview.data ? (
+          <AccountHeadline
+            overview={overview.data}
+            rechecking={overview.isFetching}
+            onRecheck={() => void overview.refetch()}
+          />
+        ) : overview.isError ? (
+          <LoadProblem
+            text="We could not load your account value."
+            busy={overview.isFetching}
+            onRetry={() => void overview.refetch()}
+          />
+        ) : (
+          <HeadlineSkeleton />
         )}
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        {/* The ONE primary action; retain the deterministic priority engine. */}
-        <Card className="flex flex-col justify-between border-primary/20 bg-primary/[0.04]">
-          <CardHeader className="pb-3 sm:p-8">
-            <p className="text-xs font-medium uppercase tracking-widest text-primary">
-              Do this next
-            </p>
-            <CardTitle className="max-w-lg text-2xl leading-tight sm:text-3xl">
-              {primary.title}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-5 sm:px-8 sm:pb-8">
-            <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
-              {primary.description}
-            </p>
-            <Link
-              href={primary.href}
-              className="inline-flex min-h-11 items-center justify-center gap-3 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-            >
-              {primary.cta}
-              <WorkspaceIcon name="arrow" className="h-4 w-4" />
-            </Link>
-          </CardContent>
-        </Card>
+        {showStep && <NextStep status={status} />}
 
-        {/* Compact score — hidden when the data is stale (the primary already says
-          "metrics can't be trusted yet", so don't headline a number). */}
-        {score.data && !inputs.dataStale && (
-          <Card>
-            <CardContent className="space-y-5 py-6 sm:p-8">
-              <p className="text-sm font-medium text-muted-foreground">
-                Portfolio health · {current?.name ?? "Active portfolio"}
-              </p>
-              <div className="flex items-baseline gap-2">
-                <span
-                  data-testid="dashboard-active-score"
-                  className="text-6xl font-semibold tracking-tight text-foreground tabular-nums"
-                >
-                  {Math.round(score.data.overall_score)}
-                </span>
-                <span className="text-sm text-muted-foreground">/ 1,000</span>
-              </div>
-              <ScoreGauge score={score.data.overall_score} />
-              <div className="text-sm text-muted-foreground">
-                <Link
-                  href="/analyze?view=overview"
-                  className="font-medium text-primary hover:underline"
-                >
-                  Open the full workspace →
-                </Link>
-              </div>
-            </CardContent>
-          </Card>
+        {history.data ? (
+          <ValueChart history={history.data} />
+        ) : history.isError ? (
+          <LoadProblem
+            text="We could not load your account history."
+            busy={history.isFetching}
+            onRetry={() => void history.refetch()}
+          />
+        ) : (
+          <ChartSkeleton />
         )}
-        {(!score.data || inputs.dataStale) && (
-          <Card className="flex items-center">
-            <CardContent className="space-y-3 py-6 sm:p-8">
-              <p className="text-sm font-medium">
-                A clear picture starts with your holdings.
-              </p>
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                {inputs.dataStale
-                  ? "Current data needs attention. Review coverage before relying on a headline risk score."
-                  : "Add a portfolio, review its risk, then test a change without changing your actual positions."}
-              </p>
-              <Link
-                href="/portfolios"
-                className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary"
-              >
-                Review holdings{" "}
-                <WorkspaceIcon name="arrow" className="h-4 w-4" />
-              </Link>
-            </CardContent>
-          </Card>
-        )}
+
+        {!overview.isError &&
+          (overview.data ? <ScenarioCheck portfolioId={portfolioId} /> : <ScenarioSkeleton />)}
       </div>
 
-      {/* Up to two secondary items. */}
-      {secondary.length > 0 && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {secondary.map((a) => (
-            <Link key={a.kind + a.href} href={a.href} className="block">
-              <Card className="h-full transition-colors hover:border-primary/40">
-                <CardContent className="flex items-start justify-between gap-4 py-5">
-                  <div className="space-y-1">
-                    <p className="text-sm font-medium">{a.title}</p>
-                    <p className="text-sm leading-relaxed text-muted-foreground">
-                      {a.description}
-                    </p>
-                  </div>
-                  <WorkspaceIcon
-                    name="arrow"
-                    className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
-                  />
-                </CardContent>
-              </Card>
-            </Link>
-          ))}
-        </div>
-      )}
+      <aside aria-label="Account details" className="min-w-0 space-y-6">
+        <AccountFacts
+          overview={overview.data}
+          score={score}
+          partial={partial}
+          changes={primary?.kind === "explain_change" ? undefined : changes.data}
+          riskFitSet={inputs.hasRiskFit}
+        />
+        <AlsoWorthALook actions={secondary} continueTitle={continuePlan?.title} />
+        {journey.data && riskFit.data && (
+          <SetupSteps
+            done={{
+              hasPortfolio: true,
+              hasRiskFit: inputs.hasRiskFit === true,
+              hasScore: inputs.hasScore === true,
+              hasDriverView: inputs.hasDriverView === true,
+              hasStressTest: inputs.hasStressTest === true,
+              hasPlan: inputs.hasPlan === true,
+              hasPlanReviewed: Boolean(journey.data.first_plan_reviewed_at),
+            }}
+          />
+        )}
+      </aside>
 
-      {/* Continue a plan you left in progress. */}
-      {continuePlan && (
-        <Card>
-          <CardContent className="flex flex-wrap items-center justify-between gap-2 py-3">
-            <div className="min-w-0">
-              <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                Continue where you left off
-              </p>
-              <p className="truncate text-sm font-medium">
-                {continuePlan.title}
-              </p>
-            </div>
-            <Link href="/analyze?view=plan">
-              <Button variant="outline" size="sm">
-                Open plan
-              </Button>
-            </Link>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Onboarding journey — only while not complete; highlight the NEXT step,
-          collapse the rest. No streaks/points/badges. */}
-      {!journey.isError && !riskFit.isError && !journeyState.allDone && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">Getting started</CardTitle>
-            <p className="text-xs text-muted-foreground">
-              Account-level milestones — the &quot;do this next&quot; card above
-              always applies to your active portfolio.
-            </p>
-          </CardHeader>
-          <CardContent>
-            <details>
-              <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">
-                View setup checklist{" "}
-                <span className="ml-2 font-normal text-muted-foreground">
-                  {journeyState.steps.filter((step) => step.done).length} /{" "}
-                  {journeyState.steps.length} completed
-                </span>
-              </summary>
-              <ol
-                className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3"
-                aria-label="Getting started progress"
-              >
-                {journeyState.steps.map((s, idx) => {
-                  const isNext = idx === journeyState.nextIndex;
-                  return (
-                    <li
-                      key={s.key}
-                      className={`flex min-h-12 items-center gap-3 rounded-xl p-3 ${isNext ? "bg-primary/5 ring-1 ring-primary/20" : "bg-muted/30"}`}
-                    >
-                      <span
-                        aria-hidden
-                        className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] ${
-                          s.done
-                            ? "bg-emerald-500 text-white"
-                            : isNext
-                              ? "bg-primary text-primary-foreground"
-                              : "bg-muted text-muted-foreground"
-                        }`}
-                      >
-                        {s.done ? "✓" : idx + 1}
-                      </span>
-                      <span className="sr-only">
-                        {s.done
-                          ? "Completed: "
-                          : isNext
-                            ? "Next: "
-                            : "Not completed: "}
-                      </span>
-                      {isNext ? (
-                        <Link
-                          href={s.href}
-                          className="font-medium text-primary hover:underline"
-                        >
-                          {s.label} →
-                        </Link>
-                      ) : (
-                        <span
-                          className={
-                            s.done
-                              ? "text-muted-foreground line-through"
-                              : "text-muted-foreground"
-                          }
-                        >
-                          {s.label}
-                        </span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
-            </details>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Market context is secondary to the user's portfolio, available on demand. */}
-      <details className="group rounded-2xl border border-border bg-card p-5">
-        <summary className="cursor-pointer text-sm font-medium">
+      <details className="border-t border-border lg:col-span-2">
+        <summary className="min-h-11 cursor-pointer py-3 text-[0.9375rem] font-medium">
           Market context{" "}
-          <span className="ml-2 font-normal text-muted-foreground">
-            VIX, sentiment &amp; rates
-          </span>
+          <span className="font-normal text-muted-foreground">VIX, sentiment and rates</span>
         </summary>
-        <div className="pt-5">
+        <div className="pb-2 pt-3">
           <MarketRegime />
         </div>
       </details>
@@ -500,102 +262,202 @@ export function Today() {
   );
 }
 
-function TodayHeader({ greeting }: { greeting: string }) {
-  return (
-    <header className="flex flex-wrap items-end justify-between gap-4">
-      <div className="space-y-2">
-        <p className="text-xs font-medium uppercase tracking-widest text-primary">
-          Your daily risk check
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">
-          Hi, <span className="capitalize">{greeting}</span>
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Here&apos;s what to look at today.
-        </p>
-      </div>
-      <Link
-        href="/analyze?view=overview"
-        className="workspace-nav-link gap-2 border border-border bg-card"
-      >
-        Analyze portfolio <WorkspaceIcon name="arrow" className="h-4 w-4" />
-      </Link>
-    </header>
-  );
-}
-
-type LoadIssue = { label: string; retry: () => void };
-
-function LoadStatus({
-  issues,
-  blocking = false,
+function AccountFacts({
+  overview,
+  score,
+  partial,
+  changes,
+  riskFitSet,
 }: {
-  issues: LoadIssue[];
-  blocking?: boolean;
+  overview: ReturnType<typeof useAccountOverview>["data"];
+  score: ReturnType<typeof useActiveScore>;
+  partial: boolean;
+  changes: ScoreChangeReport | undefined;
+  riskFitSet: boolean | null;
 }) {
+  const { usd } = useAmounts();
+  const weak =
+    score.data?.metrics?.confidence === "low" ||
+    (score.data?.data_confidence as { stale?: boolean } | undefined)?.stale === true;
   return (
-    <Card
-      className="border-amber-400/40"
-      role={blocking ? "alert" : "status"}
-      aria-live="polite"
-    >
-      <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3">
-        <p className="text-sm text-muted-foreground">
-          Today can&apos;t rank your next action because some context is
-          unavailable ({issues.map((i) => i.label).join(", ")}). Reload it
-          before relying on a suggestion.
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => issues.forEach((issue) => issue.retry())}
-        >
-          Reload Today context
-        </Button>
-      </CardContent>
-    </Card>
+    <section aria-labelledby="account-facts">
+      <h2 id="account-facts" className="text-[0.9375rem] font-medium">
+        Your account
+      </h2>
+      <div className="mt-1 divide-y divide-border text-[0.9375rem]">
+        {overview && (
+          <>
+            <Fact label="Cash" value={usd(overview.valuation.cash)} />
+            <Fact label="Loan" value={usd(overview.valuation.margin_loan)} />
+          </>
+        )}
+        {score.isError ? (
+          <LoadProblem
+            text={`Health Score: ${analysisErrorGuidance(score.error).headline}.`}
+            busy={score.isFetching}
+            onRetry={() => void score.refetch()}
+          />
+        ) : (
+          <div>
+            <Fact
+              label="Health Score"
+              href="/analyze?view=overview"
+              value={
+                !score.data ? (
+                  "Loading…"
+                ) : weak ? (
+                  "Not enough data"
+                ) : (
+                  <>
+                    <span data-testid="dashboard-active-score">
+                      {Math.round(score.data.overall_score)}
+                    </span>
+                    <span className="text-muted-foreground"> of 1,000</span>
+                    {partial && (
+                      <span className="block text-[0.8125rem] font-normal text-muted-foreground">
+                        known part only
+                      </span>
+                    )}
+                  </>
+                )
+              }
+            />
+            {!weak && !partial && <ScoreMove report={changes} />}
+          </div>
+        )}
+        <Fact
+          label="Risk Fit"
+          href="/analyze?view=overview#risk-fit"
+          value={riskFitSet === null ? "Open" : riskFitSet ? "Set" : "Not set yet"}
+        />
+      </div>
+    </section>
   );
 }
 
-function SinceLastVisit({ report }: { report: ScoreChangeReport }) {
-  const delta =
-    report.score_delta == null ? null : Math.round(report.score_delta);
-  const driver =
-    delta != null && delta >= 0
-      ? report.top_positive_contributor
-      : report.top_negative_contributor;
-  if (!report.summary) return null;
-  if (report.comparable === false || delta == null) {
-    return (
-      <div className="text-sm text-muted-foreground" role="status">
-        {report.summary}{" "}
-        <Link
-          href="/analyze?view=history"
-          className="font-medium text-primary hover:underline"
-        >
-          Review history →
-        </Link>
-      </div>
-    );
-  }
-  if (delta === 0 && !driver) return null;
-  const up = delta > 0;
+function Fact({ label, value, href }: { label: string; value: React.ReactNode; href?: string }) {
+  const row = (
+    <>
+      <span className="text-muted-foreground">{label}</span>
+      <span className="text-right font-medium">{value}</span>
+    </>
+  );
+  const layout = "flex min-h-11 items-center justify-between gap-4";
+  return href ? (
+    <Link href={href} className={`${layout} hover:underline`}>
+      {row}
+    </Link>
+  ) : (
+    <div className={layout}>{row}</div>
+  );
+}
+
+/** The score's own move, in points. Not a return and not a price change. */
+function ScoreMove({ report }: { report: ScoreChangeReport | undefined }) {
+  if (!report?.available || report.comparable === false || report.score_delta == null) return null;
+  const points = Math.round(report.score_delta);
+  if (points === 0) return null;
+  const cause = points > 0 ? report.top_positive_contributor : report.top_negative_contributor;
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
-      <Badge tone={up ? "success" : "danger"}>
-        {up ? "▲" : "▼"} {Math.abs(delta)} pts
-      </Badge>
-      <span className="text-muted-foreground">
-        {report.summary}
-        {driver ? ` Top driver: ${driver.label}.` : ""}{" "}
+    <p className="pb-3 text-[0.8125rem] text-muted-foreground">
+      {points > 0 ? "Up" : "Down"} {Math.abs(points)} points since your last visit
+      {cause ? `, most from ${cause.label}` : ""}.{" "}
+      <Link href="/analyze?view=history" className="font-medium text-primary hover:underline">
+        See what changed
+      </Link>
+    </p>
+  );
+}
+
+function AlsoWorthALook({
+  actions,
+  continueTitle,
+}: {
+  actions: TodayAction[];
+  continueTitle: string | undefined;
+}) {
+  const amounts = useAmounts();
+  if (actions.length === 0 && !continueTitle) return null;
+  return (
+    <section aria-labelledby="also-look">
+      <h2 id="also-look" className="text-[0.9375rem] font-medium">
+        Also worth a look
+      </h2>
+      <div className="mt-1 divide-y divide-border">
+        {actions.map((a) => (
+          <ActionRow key={a.kind} action={a} />
+        ))}
+        {continueTitle && (
+          <ActionRow
+            action={{
+              kind: "review_plan",
+              title: amounts.text(continueTitle),
+              description: "Continue this saved plan.",
+              href: "/analyze?view=plan",
+            }}
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function SetupSteps({ done }: { done: Parameters<typeof journeySteps>[0] }) {
+  const { steps, nextIndex, allDone } = journeySteps(done);
+  if (allDone) return null;
+  return (
+    <details className="border-t border-border">
+      <summary className="min-h-11 cursor-pointer py-3 text-[0.9375rem] font-medium">
+        Getting started{" "}
+        <span className="font-normal text-muted-foreground">
+          {steps.filter((s) => s.done).length} of {steps.length} done
+        </span>
+      </summary>
+      <ol aria-label="Getting started progress" className="divide-y divide-border text-sm">
+        {steps.map((s, i) => (
+          <li key={s.key} className="flex min-h-11 items-center justify-between gap-3">
+            {i === nextIndex ? (
+              <Link
+                href={s.href}
+                className="flex min-h-11 items-center font-medium text-primary hover:underline"
+              >
+                {s.label}
+              </Link>
+            ) : (
+              <span className="text-muted-foreground">{s.label}</span>
+            )}
+            <span className="shrink-0 text-muted-foreground">
+              {s.done ? "Done" : i === nextIndex ? "Next" : "To do"}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function EmptyAccount({ portfolioId }: { portfolioId: string | null }) {
+  const action = startAction(portfolioId);
+  const { kind } = action;
+  useEffect(() => track("today_primary_action", { kind }), [kind]);
+  return (
+    <section aria-labelledby="empty-title" className="max-w-xl py-4 sm:py-10">
+      <h2 id="empty-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">
+        {action.title}
+      </h2>
+      <p className="mt-3 text-base text-muted-foreground">{action.description}</p>
+      <Link href={action.href} className="workspace-primary mt-6 w-full sm:w-auto">
+        {kind === "create_portfolio" ? "Create a portfolio" : "Add holdings"}
+      </Link>
+      <p className="mt-4 text-sm text-muted-foreground">
+        Just looking?{" "}
         <Link
-          href="/analyze?view=history"
-          className="font-medium text-primary hover:underline"
+          href="/demo-risk-check"
+          className="inline-flex min-h-11 items-center font-medium text-primary hover:underline"
         >
-          See what changed →
+          Open an example with made-up holdings
         </Link>
-      </span>
-    </div>
+      </p>
+    </section>
   );
 }

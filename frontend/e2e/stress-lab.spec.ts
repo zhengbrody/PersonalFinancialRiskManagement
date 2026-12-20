@@ -93,7 +93,7 @@ test.describe("stress lab", () => {
     await page.getByRole("button", { name: /Factor stress lab/ }).click();
     await expect(page.getByTestId("stress-lab")).toBeVisible();
     await page.getByRole("button", { name: /COVID-19 crash/ }).click();
-    await page.waitForTimeout(400);
+    await expect(page.getByTestId("stress-episode-path")).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );

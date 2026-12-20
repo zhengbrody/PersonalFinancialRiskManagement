@@ -1,18 +1,17 @@
-"""Ticker Research 2.0 — the compact **FactPack** + LLM **Verdict** contracts.
+"""Ticker Research: the compact **FactPack** and how a company **screens** on it.
 
 The FactPack is the deterministic, source-attributed projection of all the
 provider/free data for one ticker. It is intentionally SMALL: top-K drivers,
 key ratios, a peer-relative valuation band, risk flags, analyst implied upside,
-and per-source provenance. This — never raw provider JSON — is what the verdict
-LLM receives, so the model explains/ranks/concludes over vetted numbers and
-cannot invent them.
+and per-source provenance. The screen is computed from it by fixed rules; no
+model takes part.
 """
 
 from __future__ import annotations
 
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from .confidence import DataConfidence, FieldAgreement
 
@@ -111,8 +110,7 @@ class PeerCompareRow(BaseModel):
 
 
 class NewsHeadline(BaseModel):
-    """Metadata ONLY — title/site/published/url. No article body is ever
-    forwarded to the LLM (principle: no raw blobs)."""
+    """Metadata ONLY — title/site/published/url, never the article body."""
 
     title: str
     site: Optional[str] = None
@@ -173,27 +171,28 @@ class FactPack(BaseModel):
     cache: Optional[CacheProvenance] = None
 
 
-# ── Verdict (LLM over the FactPack) ─────────────────────────────────
+# ── How the company screens (fixed rules over the FactPack) ──────────
 
 
 class DimensionScore(BaseModel):
     name: str  # valuation | growth | quality | momentum | risk
-    score: int = Field(ge=0, le=100)
-    note: str = ""
+    score: Optional[int] = Field(default=None, ge=0, le=100)  # None = no data for it
+    note: str = ""  # the figures behind the score, or what is missing
 
 
 class ResearchVerdict(BaseModel):
-    """The LLM's ranked judgment over the FactPack. The model phrases + ranks;
-    every number it cites already lives in the FactPack."""
+    """How the company screens: fixed rules over the FactPack, no model."""
 
-    rating: str  # data screen: "Strong"|"Favorable"|"Mixed"|"Weak"|"Very Weak" (never buy/sell)
-    conviction: str = "medium"  # low | medium | high
+    # "Strong"|"Favorable"|"Mixed"|"Weak"|"Very Weak" (never buy/sell), from the
+    # areas that have a score, or "Insufficient data".
+    rating: str
+    conviction: str = "medium"  # none | low | medium | high
     summary: str
     dimensions: list[DimensionScore] = Field(default_factory=list)
     catalysts: list[str] = Field(default_factory=list)
     risks: list[str] = Field(default_factory=list)
     what_would_change_my_mind: list[str] = Field(default_factory=list)
-    data_only: bool = False  # True when no LLM key → deterministic placeholder
+    data_only: bool = True  # no model wrote any of this
     # Unified data-confidence block. When ``data_confidence.directional_allowed``
     # is False (critical coverage < 40%) the rating is "Insufficient data" and
     # conviction is "none" — no directional verdict on thin data (rule #3).
@@ -209,7 +208,7 @@ class VerdictRequest(BaseModel):
         default=None,
         description=(
             "The FactPack already fetched from GET /research/fact_pack/{ticker}. "
-            "When supplied the verdict REUSES it (no second network fetch)."
+            "When supplied it is reused (no second network fetch)."
         ),
     )
 
@@ -217,10 +216,46 @@ class VerdictRequest(BaseModel):
 # ════════════════════════════════════════════════════════════════════
 # Institutional Research FactPack (Phase 1) — financial statements +
 # deterministic trend engine. ADDITIVE: this is a separate, richer contract
-# from the compact FactPack above (which the verdict LLM consumes). Every
-# number below is computed in backend code; the LLM never produces any of them.
+# from the compact FactPack above. Every number below is computed in backend code.
 # Missing data is explicit (never hidden); provenance is per-dataset.
 # ════════════════════════════════════════════════════════════════════
+
+
+# What the page and the report call each dataset, and why one can be absent.
+_DATASET_WORDS = {
+    "profile": "Company profile",
+    "income_quarterly": "Quarterly results",
+    "income_annual": "Annual results",
+    "financials": "Financial statements",
+    "earnings_estimates": "Analyst estimates",
+    "transcript": "Earnings call transcript",
+    "peers": "Similar companies",
+    "return_1y": "One-year returns",
+    "base_revenue": "Latest revenue",
+    "equity_market_value": "Market value",
+    "diluted_shares": "Share count",
+    "wacc": "Discount rate",
+    "terminal_growth": "Long-run growth",
+    "subject.pe": "P/E",
+    "subject.forward_pe": "Forward P/E",
+    "subject.ps": "P/S",
+    "subject.roe": "Return on equity",
+    "subject.roic": "Return on invested capital",
+    "subject.fcf_margin": "Free cash flow margin",
+    "subject.ev_sales": "EV/Sales",
+    "subject.ev_ebitda": "EV/EBITDA",
+}
+_REASON_WORDS = {
+    "insufficient_history": "shorter history than usual",
+    "provider_error": "could not be loaded, try again later",
+    "actuals_only": "past results only",
+    "default_used": "not reported, so a typical value is used",
+}
+
+
+def dataset_words(dataset: str) -> str:
+    name = dataset.removeprefix("subject.").replace("_", " ")
+    return _DATASET_WORDS.get(dataset, name[:1].upper() + name[1:])
 
 
 class DataProvenanceItem(BaseModel):
@@ -241,6 +276,11 @@ class MissingDataItem(BaseModel):
 
     dataset: str
     reason: str  # "provider_error" | "no_key" | "empty" | "insufficient_history" | "unsupported"
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def text(self) -> str:
+        return f"{dataset_words(self.dataset)}: {_REASON_WORDS.get(self.reason, 'not available')}"
 
 
 class CompanySnapshot(BaseModel):
@@ -340,7 +380,6 @@ class ResearchFactPack(BaseModel):
     data_confidence: float = 0.0  # 0..1, deterministic
     confidence_label: str = "low"  # "high" | "medium" | "low"
     disclaimer: str = (
-        "Educational and research use only — not investment advice. All figures "
-        "are computed deterministically from provider data; missing data is listed "
-        "explicitly and never inferred by an AI model."
+        "For education and research only, not investment advice. Figures come from "
+        "company reports. What is missing is listed, never guessed."
     )

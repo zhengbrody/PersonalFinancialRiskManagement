@@ -396,12 +396,13 @@ def test_dispatch_is_fair_per_owner_and_bounded_globally():
     )
     assert dispatcher.submit(a, "a1")
     assert dispatcher.submit(a, "a1"), "re-submitting the same job is idempotent"
-    assert not dispatcher.has_capacity(a) and not dispatcher.submit(a, "a2")
-    assert dispatcher.has_capacity(b) and dispatcher.submit(b, "b1")
+    assert dispatcher.has_capacity(a, "a1"), "a repeat of the running job is not a second one"
+    assert not dispatcher.has_capacity(a, "a2") and not dispatcher.submit(a, "a2")
+    assert dispatcher.has_capacity(b, "b1") and dispatcher.submit(b, "b1")
     for owner in ("c", "d"):
         assert dispatcher.submit(SimpleNamespace(id=owner, access_token="t"), owner + "1")
     late = SimpleNamespace(id="e", access_token="t")
-    assert not dispatcher.has_capacity(late) and not dispatcher.submit(late, "e1")
+    assert not dispatcher.has_capacity(late, "e1") and not dispatcher.submit(late, "e1")
     dispatcher.shutdown()
 
 
@@ -513,7 +514,7 @@ def test_start_never_reports_queued_when_nothing_will_run_it(start_api, monkeypa
     log, existing, dispatcher, post = start_api
     log.cancel(existing)  # free the owner's active slot
     # Queue full before reserving: nothing is written.
-    monkeypatch.setattr(dispatcher, "has_capacity", lambda user: False)
+    monkeypatch.setattr(dispatcher, "has_capacity", lambda user, id: False)
     new_id = str(uuid4())
     response = post(new_id)
     assert response.status_code == 429
@@ -522,7 +523,7 @@ def test_start_never_reports_queued_when_nothing_will_run_it(start_api, monkeypa
     assert error["details"] == {"saved": False}
     assert new_id not in log.store.rows
     # Capacity looked free, but the slot was taken before submit: saved, not started.
-    monkeypatch.setattr(dispatcher, "has_capacity", lambda user: True)
+    monkeypatch.setattr(dispatcher, "has_capacity", lambda user, id: True)
     monkeypatch.setattr(dispatcher, "submit", lambda user, id: False)
     response = post(new_id)
     assert response.status_code == 429

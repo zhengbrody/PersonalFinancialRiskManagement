@@ -1,28 +1,17 @@
 "use client";
 
 /**
- * Deterministic earnings comparison (Phase 3). Quarter actuals vs prior-quarter /
- * prior-year, beat/miss ONLY when an estimate exists, transcript availability, and
- * explicit missing states. Every number is from the backend. Educational only.
+ * Each reported quarter against the year before and the quarter before. A
+ * quarter is called a beat or a miss only where there was an estimate.
  */
 
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { MissingData, missingText } from "@/components/research-missing";
+import { signedPct } from "@/lib/account-format";
 import { useEarnings, type EarningsOutput } from "@/lib/queries";
-
-const usd = (v: number | null | undefined) => {
-  if (v == null || !Number.isFinite(v)) return "—";
-  const a = Math.abs(v);
-  if (a >= 1e12) return `$${(v / 1e12).toFixed(2)}T`;
-  if (a >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
-  if (a >= 1e6) return `$${(v / 1e6).toFixed(0)}M`;
-  return `$${v.toFixed(2)}`;
-};
-const sp = (v: number | null | undefined) =>
-  v == null || !Number.isFinite(v) ? "—" : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
-const num = (v: number | null | undefined) =>
-  v == null || !Number.isFinite(v) ? "—" : v.toFixed(2);
+import { axisMoney, money } from "@/lib/research-format";
 
 export function EarningsComparison({
   ticker,
@@ -37,22 +26,19 @@ export function EarningsComparison({
     if (q.isLoading) return <EarnSkeleton />;
     if (q.isError || !q.data) {
       return (
-        <Card>
-          <CardContent className="py-6 text-sm text-muted-foreground">
-            Couldn&apos;t load earnings right now — please try again shortly.
-          </CardContent>
-        </Card>
+        <p className="text-sm text-muted-foreground">
+          Earnings could not be loaded. Try again in a moment.
+        </p>
       );
     }
   }
   const e = data ?? q.data!.earnings;
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Timeline e={e} />
       <QuarterTable e={e} />
       <Transcript e={e} />
-      {e.missing_data.length > 0 && <Missing e={e} />}
-      <p className="text-xs leading-relaxed text-muted-foreground">{e.disclaimer}</p>
+      <MissingData items={e.missing_data.map(missingText)} />
     </div>
   );
 }
@@ -62,22 +48,27 @@ function Timeline({ e }: { e: EarningsOutput }) {
     .filter((p) => p.revenue != null)
     .slice()
     .reverse()
-    .map((p) => ({ period: p.period, rev: Math.round((p.revenue as number) / 1e9), beat: p.revenue_beat }));
+    .map((p) => ({ period: p.period, revenue: p.revenue, beat: p.revenue_beat }));
+  const judged = data.some((d) => d.beat != null);
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">Earnings timeline</CardTitle>
+        <CardTitle className="text-base">Revenue by quarter</CardTitle>
         <CardDescription>
-          {e.summary.headline ?? "Quarterly revenue ($B)"} · oldest → newest
+          Oldest first.{judged && " Green beat the analyst estimate, red missed it."}
         </CardDescription>
       </CardHeader>
       <CardContent>
         {data.length >= 2 ? (
           <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: -8 }}>
+              <BarChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
                 <XAxis dataKey="period" tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
-                <YAxis tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }} />
+                <YAxis
+                  tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+                  tickFormatter={axisMoney}
+                  width={48}
+                />
                 <Tooltip
                   contentStyle={{
                     background: "hsl(var(--card))",
@@ -85,9 +76,9 @@ function Timeline({ e }: { e: EarningsOutput }) {
                     borderRadius: 8,
                     fontSize: 12,
                   }}
-                  formatter={(value) => [`$${Number(value)}B`, "Revenue"]}
+                  formatter={(value) => [money(Number(value)), "Revenue"]}
                 />
-                <Bar dataKey="rev" radius={[3, 3, 0, 0]}>
+                <Bar dataKey="revenue" radius={[3, 3, 0, 0]}>
                   {data.map((d, i) => (
                     <Cell
                       key={i}
@@ -105,7 +96,7 @@ function Timeline({ e }: { e: EarningsOutput }) {
             </ResponsiveContainer>
           </div>
         ) : (
-          <p className="py-4 text-sm text-muted-foreground">Not enough quarters to chart.</p>
+          <p className="py-4 text-sm text-muted-foreground">Not enough quarters to draw.</p>
         )}
       </CardContent>
     </Card>
@@ -116,7 +107,7 @@ function Beat({ beat }: { beat: boolean | null | undefined }) {
   if (beat == null) return <span className="text-muted-foreground">—</span>;
   return (
     <span
-      className={`rounded px-1.5 py-px text-[10px] font-semibold ${beat ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-red-500/15 text-red-700 dark:text-red-300"}`}
+      className={`rounded px-1.5 py-px text-xs font-semibold ${beat ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-red-500/15 text-red-700 dark:text-red-300"}`}
     >
       {beat ? "Beat" : "Miss"}
     </span>
@@ -125,46 +116,40 @@ function Beat({ beat }: { beat: boolean | null | undefined }) {
 
 function QuarterTable({ e }: { e: EarningsOutput }) {
   if (e.periods.length === 0) {
-    return (
-      <Card>
-        <CardContent className="py-6 text-sm text-muted-foreground">
-          No quarterly earnings data available.
-        </CardContent>
-      </Card>
-    );
+    return <p className="text-sm text-muted-foreground">No reported quarter was found.</p>;
   }
   return (
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="text-base">Quarter comparison</CardTitle>
-        <CardDescription>Beat/miss shown only where an estimate exists.</CardDescription>
+        <CardDescription>A dash under an estimate means none was published.</CardDescription>
       </CardHeader>
       <CardContent className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-right text-sm tabular-nums">
+        <table className="w-full min-w-[680px] text-right text-sm tabular-nums">
           <thead>
-            <tr className="border-b border-border text-[10px] uppercase tracking-wide text-muted-foreground">
-              <th className="py-1.5 text-left">Period</th>
-              <th>Revenue</th>
-              <th>Rev YoY</th>
-              <th>Rev QoQ</th>
-              <th>Rev vs est</th>
-              <th>EPS</th>
-              <th>EPS YoY</th>
-              <th>EPS vs est</th>
+            <tr className="border-b border-border text-xs text-muted-foreground">
+              <th scope="col" className="py-1.5 text-left font-medium">Quarter</th>
+              <th scope="col" className="font-medium">Revenue</th>
+              <th scope="col" className="font-medium">In a year</th>
+              <th scope="col" className="font-medium">In a quarter</th>
+              <th scope="col" className="font-medium">Revenue estimate</th>
+              <th scope="col" className="font-medium">EPS</th>
+              <th scope="col" className="font-medium">In a year</th>
+              <th scope="col" className="font-medium">EPS estimate</th>
             </tr>
           </thead>
           <tbody>
             {e.periods.map((p) => (
               <tr key={p.period} className="border-b border-border/40">
                 <td className="py-1.5 text-left font-medium">{p.period}</td>
-                <td>{usd(p.revenue)}</td>
-                <td>{sp(p.revenue_yoy)}</td>
-                <td>{sp(p.revenue_qoq)}</td>
+                <td>{money(p.revenue)}</td>
+                <td>{signedPct(p.revenue_yoy)}</td>
+                <td>{signedPct(p.revenue_qoq)}</td>
                 <td>
                   <Beat beat={p.revenue_beat} />
                 </td>
-                <td>{num(p.eps)}</td>
-                <td>{sp(p.eps_yoy)}</td>
+                <td>{money(p.eps)}</td>
+                <td>{signedPct(p.eps_yoy)}</td>
                 <td>
                   <Beat beat={p.eps_beat} />
                 </td>
@@ -179,44 +164,13 @@ function QuarterTable({ e }: { e: EarningsOutput }) {
 
 function Transcript({ e }: { e: EarningsOutput }) {
   const t = e.transcript;
+  if (!t.available) return null; // listed under what is missing
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Earnings call transcript</CardTitle>
-      </CardHeader>
-      <CardContent className="text-sm">
-        {t.available ? (
-          <p>
-            Latest transcript available
-            {t.fiscal_year ? ` — FY${t.fiscal_year} Q${t.quarter}` : ""}
-            {t.date ? `, ${t.date}` : ""} ({t.source}). The AI thesis (Overview tab) summarizes
-            management tone &amp; guidance from it.
-          </p>
-        ) : (
-          <p className="text-muted-foreground">
-            No transcript available for this ticker (or not included in the current data plan).
-            Earnings comparisons above are unaffected.
-          </p>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function Missing({ e }: { e: EarningsOutput }) {
-  return (
-    <div className="rounded-md bg-amber-500/10 px-3 py-2">
-      <p className="text-[11px] font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
-        Missing data
-      </p>
-      <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
-        {e.missing_data.map((m) => (
-          <li key={`${m.dataset}:${m.reason}`}>
-            {m.dataset} — {m.reason.replace(/_/g, " ")}
-          </li>
-        ))}
-      </ul>
-    </div>
+    <p className="text-sm text-muted-foreground">
+      There is a transcript of the latest earnings call
+      {t.fiscal_year ? ` (${t.fiscal_year} Q${t.quarter}${t.date ? `, ${t.date}` : ""})` : ""}. It is
+      not shown here.
+    </p>
   );
 }
 

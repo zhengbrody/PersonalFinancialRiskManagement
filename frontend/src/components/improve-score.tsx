@@ -1,11 +1,10 @@
 "use client";
 
 /**
- * "How to improve this score" — deterministic, biggest-lever-first guidance,
- * computed ENTIRELY from the score response the page already holds (dimensions,
- * metrics, risk_target, concentration, options, leverage). No recompute, no LLM,
- * no invented numbers — each lever quotes a real gap and links to Copilot (a
- * tailored, prefilled question) or Holdings. Educational, never buy/sell advice.
+ * What weighs on the score, taken from the score response the page already
+ * holds. No model and no new numbers: each row quotes a real gap and links to
+ * Copilot (question ready, not sent), Holdings or the stress test. The rows are
+ * ranked only when the data is good enough to rank them.
  */
 
 import Link from "next/link";
@@ -39,53 +38,53 @@ export function buildLevers(score: ScoreResponse): Lever[] {
     levers.push({
       key: "concentration",
       sev: topName > 0.45 ? 3 : topName > 0.35 ? 2 : 1,
-      title: "Reduce single-name concentration",
-      detail: `${c.top_holding_ticker} is ${pct0(topName)} of your book — a shock to one name swings the whole portfolio. Compare downside in the What-if lab with that position scaled down.`,
-      q: `How can I reduce my concentration in ${c.top_holding_ticker}?`,
+      title: "One holding is a large share",
+      detail: `${c.top_holding_ticker} is ${pct0(topName)} of your holdings, so a bad day for it is a bad day for the whole account. Test a change of your own to see how much holding less would matter.`,
+      q: `How does holding this much ${c.top_holding_ticker} affect my risk?`,
     });
   }
   if (c?.top_sector && topSector > 0.5) {
     levers.push({
       key: "sector",
       sev: topSector > 0.65 ? 3 : 2,
-      title: `Diversify beyond ${c.top_sector}`,
-      detail: `${c.top_sector} is ${pct0(topSector)} of your book — spreading across sectors lowers single-theme risk.`,
-      q: `How do I diversify away from ${c.top_sector}?`,
+      title: "One sector is more than half",
+      detail: `${c.top_sector} is ${pct0(topSector)} of your holdings. Stocks in one sector often fall together.`,
+      q: `How does having this much in ${c.top_sector} affect my risk?`,
     });
   }
   if (vol != null && targetVol && vol > targetVol * 1.15) {
     levers.push({
       key: "vol",
       sev: vol > targetVol * 1.5 ? 3 : 2,
-      title: "Bring volatility toward your target",
-      detail: `Your ${pct0(vol)} volatility is above your ${pct0(targetVol)} "${profile}" target — a bond or cash sleeve lowers it.`,
-      q: "How can I lower my portfolio's volatility?",
+      title: "Your account swings more than you planned",
+      detail: `Yearly swings of about ${pct0(vol)} (volatility) are above the ${pct0(targetVol)} target for "${profile}".`,
+      q: "What makes my portfolio swing so much?",
     });
   }
   if (beta != null && targetBeta && beta > targetBeta * 1.2) {
     levers.push({
       key: "beta",
       sev: 1,
-      title: "Reduce market sensitivity",
-      detail: `Beta ${beta.toFixed(2)} vs your ${targetBeta.toFixed(2)} target — lower-beta or defensive names cut how hard the market drags you.`,
-      q: "How do I lower my portfolio beta?",
+      title: "It moves more with the market than you planned",
+      detail: `A beta of ${beta.toFixed(2)} against your ${targetBeta.toFixed(2)} target: when the market moves 1%, your holdings have moved about ${beta.toFixed(2)}%.`,
+      q: "What does my portfolio's beta mean for me?",
     });
   }
   if (sharpe != null && sharpe < 0.5) {
     levers.push({
       key: "sharpe",
       sev: sharpe < 0 ? 2 : 1,
-      title: "You're not paid for the risk",
-      detail: `A Sharpe of ${sharpe.toFixed(2)} means the return hasn't justified the volatility — review whether the risk is earning its keep.`,
-      q: "Why is my Sharpe ratio low and how do I improve it?",
+      title: "Little return for the risk",
+      detail: `Today's mix has a Sharpe ratio of ${sharpe.toFixed(2)} over the past prices we used: it swung a lot for what it returned.`,
+      q: "Why is my Sharpe ratio low?",
     });
   }
   if (leverage != null && leverage > 1.05) {
     levers.push({
       key: "margin",
       sev: leverage > 1.5 ? 3 : 2,
-      title: "Margin is amplifying your risk",
-      detail: `${leverage.toFixed(2)}× leverage magnifies every move and adds borrow drag — a drawdown hits your equity harder.`,
+      title: "Your loan makes every move bigger",
+      detail: `You hold ${leverage.toFixed(2)} times your own money, so each 1% move in your holdings is about ${leverage.toFixed(2)}% of what is yours. The loan also costs interest.`,
       q: "How does my margin affect my risk?",
     });
   }
@@ -93,8 +92,8 @@ export function buildLevers(score: ScoreResponse): Lever[] {
     levers.push({
       key: "options",
       sev: 2,
-      title: "Review your option exposure",
-      detail: `Your options carry risk flags (e.g. ${score.options.flags[0].code.replaceAll("_", " ")}) — check coverage and collateral before they bite.`,
+      title: "Your options carry a warning",
+      detail: `For example: ${score.options.flags[0].code.replaceAll("_", " ")}. Check the shares or cash behind what you sold.`,
       q: "What are the risks in my current option positions?",
     });
   }
@@ -105,41 +104,47 @@ export function buildLevers(score: ScoreResponse): Lever[] {
 export function ImproveScore({ score }: { score: ScoreResponse }) {
   const levers = buildLevers(score);
   if (levers.length === 0) return null;
+  // No confidence block means unknown, and unknown is not good enough to rank.
+  const ranked = score.data_confidence?.directional_allowed === true;
 
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">How to improve this score</CardTitle>
+        <CardTitle className="text-base">What weighs on this score</CardTitle>
         <CardDescription>
-          Biggest lever first — computed from your own numbers. Educational, not advice.
+          {ranked
+            ? "Biggest first, calculated from your own numbers."
+            : "Not ranked: some data is missing, so we cannot say which matters most. Check your holdings first."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {levers.map((l, i) => (
           <div key={l.key} className="rounded-lg border border-border bg-muted/20 p-3">
             <div className="flex items-baseline gap-2">
-              <span className="font-mono text-xs text-muted-foreground">{i + 1}</span>
+              {ranked && (
+                <span className="font-mono text-xs text-muted-foreground">{i + 1}</span>
+              )}
               <p className="font-medium">{l.title}</p>
             </div>
             <p className="mt-1 text-sm text-muted-foreground">{l.detail}</p>
             <div className="mt-2 flex flex-wrap gap-3 text-sm">
               <Link
                 href={`/copilot?q=${encodeURIComponent(l.q)}`}
-                className="text-primary hover:underline"
+                className="ui-link text-primary hover:underline"
               >
-                Ask Copilot →
+                Ask Copilot
               </Link>
-              <Link href="/portfolios" className="text-muted-foreground hover:underline">
+              <Link href="/portfolios" className="ui-link text-muted-foreground hover:underline">
                 Edit holdings
               </Link>
-              <Link href="/analyze?view=stress" className="text-muted-foreground hover:underline">
-                Try it in the What-if lab
+              <Link href="/analyze?view=stress#test-a-change" className="ui-link text-muted-foreground hover:underline">
+                Test a change
               </Link>
             </div>
           </div>
         ))}
         <p className="text-xs text-muted-foreground">
-          Educational — not a recommendation to buy or sell. Figures are your computed metrics.
+          Educational, not a recommendation to buy or sell.
         </p>
       </CardContent>
     </Card>

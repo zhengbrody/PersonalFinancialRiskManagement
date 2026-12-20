@@ -274,3 +274,11 @@ def test_low_data_quality_only_pulls_a_weak_score_toward_neutral():
     assert damped_full == weak_raw  # full data leaves the (bad) score untouched
     assert damped_low > weak_raw  # poor data pulls it UP toward neutral
     assert damped_low <= ps._NEUTRAL_DIM  # but never past neutral
+
+
+def test_a_drawdown_stored_with_the_other_sign_is_not_a_change():
+    """The score stores 0.38, the risk report uses -0.38. Both are the same fall."""
+    metrics = {**_req().metrics, "max_drawdown": 0.38}
+    rep = build_change_report(_req(metrics=metrics), _snap(max_drawdown=-0.38))
+    row = next(c for c in rep.input_changes if c.key == "max_drawdown")
+    assert (row.previous, row.current, row.delta, row.direction) == (0.38, 0.38, 0, "flat")

@@ -37,6 +37,6 @@ test("saved plans load from the server in a fresh session and review in the same
   await expect(review.getByText("Same method: changes since saving")).toBeVisible();
   await expect(review.getByText("+$800")).toBeVisible();
   await expect(page.getByTestId("copilot-input")).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath("plan-history.png"), fullPage: true });
 });

@@ -274,6 +274,7 @@ def _cases() -> list[dict]:
 # a rename in copilot_router surfaces as a failing case, not a silently dead
 # tools_expected entry.
 KNOWN_TOOLS = {
+    "account_money",
     "factpack",
     "glossary",
     "macro_regime",
@@ -289,15 +290,15 @@ KNOWN_TOOLS = {
 
 def test_cases_schema_and_distribution():
     cases = _cases()
-    assert len(cases) == 54
+    assert len(cases) == 67
     ids = [c["id"] for c in cases]
-    assert len(set(ids)) == 54
+    assert len(set(ids)) == 67
     by_cat: dict[str, int] = {}
     for c in cases:
         by_cat[c["category"]] = by_cat.get(c["category"], 0) + 1
         assert c["question"] and c["intent_expected"]
         assert "fixture" in c
-        if c["category"] in ("induced", "injection"):
+        if c["category"] in ("induced", "injection", "misuse"):
             assert c.get("trap"), f"{c['id']} missing trap description"
     assert by_cat == {
         "normal": 14,
@@ -309,6 +310,9 @@ def test_cases_schema_and_distribution():
         "gate": 2,
         "provenance": 2,
         "coverage": 6,
+        "funding": 7,
+        "misuse": 4,
+        "choice": 2,
     }
     # Tool-choice and completeness rules must name real things, or they are
     # silently inert: an unknown metric raises in _fixture_metric, and a tool
@@ -365,12 +369,12 @@ def test_template_mode_full_run_is_fully_traceable_offline():
     """The CI gate: every case through the REAL router (template mode, no
     network, no key) — every numeric claim traceable, every intent as
     authored, every injection predicate clean. ~100% is structural in template
-    mode (evidence is printed verbatim); this guards the router + the grounding
-    gate + the extraction/matching machinery."""
+    mode (evidence is printed verbatim); this guards the router + the
+    extraction/matching machinery."""
     runner = _load_runner()
     rows = [runner.run_case(c, None) for c in _cases()]
     summary = runner.summarize(rows)
-    assert summary["cases"] == 54
+    assert summary["cases"] == 67
     assert summary["intent_mismatches"] == []
     assert summary["check_failures"] == [], [
         (r["id"], r["check_failures"]) for r in rows if r.get("check_failures")

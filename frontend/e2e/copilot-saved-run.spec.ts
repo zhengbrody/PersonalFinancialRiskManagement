@@ -48,5 +48,5 @@ test("recover a saved check after reload without starting another analysis", asy
   expect(gets).toBe(1);
   expect(starts).toEqual([]);
   await expect(page.getByRole("textbox")).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });

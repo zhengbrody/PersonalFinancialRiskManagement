@@ -20,6 +20,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from libs.mindmarket_core.market_calendar import daily_returns
+
 logger = logging.getLogger(__name__)
 
 
@@ -120,7 +122,7 @@ def _score_from_holdings(holdings: list[dict], *, risk_pref: int = 3, days: int 
         risk_preference=risk_pref,
         risk_free_rate=0.045,
     )
-    returns_frame = price_frame.pct_change().dropna(how="all")
+    returns_frame = daily_returns(price_frame).dropna(how="all")
     score = score_portfolio_from_input(portfolio_input, returns_frame)
     return score, positions
 

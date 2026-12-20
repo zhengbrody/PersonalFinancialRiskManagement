@@ -34,27 +34,9 @@ router = APIRouter(prefix="/api/v1/market", tags=["market"])
 _logger = logging.getLogger(__name__)
 
 
-def _record_sentiment_cost(user_id: str, sentiments: list, llm: object) -> None:
-    """Log the token cost of a sentiment scan (one short call per scored
-    ticker). Never raises."""
-    try:
-        import json
-
-        from libs.billing.costs import estimate_tokens
-
-        from ...services.ai_telemetry import record_ai_call
-
-        # Rough: a short prompt+verdict per scored ticker.
-        scored = [s for s in sentiments if s.get("headline_count")]
-        record_ai_call(
-            user_id,
-            "analysis",
-            llm=llm,
-            tokens_in=300 * max(1, len(scored)),
-            tokens_out=estimate_tokens(json.dumps(sentiments, default=str)),
-        )
-    except Exception:  # noqa: BLE001
-        _logger.warning("market.sentiment.cost_record_failed")
+# One scan asks one short question per holding and gets one number back.
+_SENTIMENT_TOKENS_IN = 300
+_SENTIMENT_TOKENS_OUT = 10
 
 
 @router.get(
@@ -132,8 +114,8 @@ def get_prices(
 def portfolio_sentiment(request: Request, user: AuthedUser = Depends(require_user)):
     """Per-holding AI sentiment over recent headlines for the caller's ACTIVE
     portfolio. Credit-gated (it's an LLM call per ticker); fail-open on a
-    metering blip; degrades to neutral/data-only without an LLM key, so it never
-    500s. Cached per ticker-set in the service."""
+    metering blip. A holding without a usable answer has no score, with the
+    reason. Cached per ticker in the service."""
     started = time.perf_counter()
 
     # Active tickers (fail-soft — empty portfolio → no work, not a 422).
@@ -158,15 +140,23 @@ def portfolio_sentiment(request: Request, user: AuthedUser = Depends(require_use
         _logger.warning("market.sentiment.credit_check_failed reason=%s", type(exc).__name__)
 
     from ...services import market_sentiment
-    from ...services.llm_client import get_llm_callable
+    from ...services.ai_telemetry import record_ai_call
+    from ...services.llm_client import get_llm_callable, served_by
 
-    llm = get_llm_callable(with_tools=False)
+    llm = get_llm_callable()
     rows = market_sentiment.score_portfolio_sentiment(tickers, llm_callable=llm)
-    if llm is not None:
-        _record_sentiment_cost(user.id, rows, llm)
+    if served_by(llm):
+        calls = len(llm.models_used)
+        record_ai_call(
+            user.id,
+            "analysis",
+            llm=llm,
+            tokens_in=calls * _SENTIMENT_TOKENS_IN,
+            tokens_out=calls * _SENTIMENT_TOKENS_OUT,
+        )
 
     payload = SentimentResponse(
         sentiments=[SentimentRow(**r) for r in rows],
-        ai_generated=llm is not None,
+        ai_generated=any(r["score"] is not None for r in rows),
     )
     return ok(payload.model_dump(), request=request, started_at=started)

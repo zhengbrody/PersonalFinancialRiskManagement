@@ -94,7 +94,7 @@ export function ScoreMetricsCard({ result }: { result: ScoreResponse }) {
             value={fmtUSD(result.metrics.net_equity ?? result.metrics.total_value)}
           />
           <MetricRow
-            label="Today"
+            label="Today, % of net equity"
             value={fmtMoneyPct(result.metrics.daily_pnl, result.metrics.daily_return)}
           />
           <MetricRow

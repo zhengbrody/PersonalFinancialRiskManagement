@@ -15,31 +15,41 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { day } from "@/lib/account-format";
 import { useMlRegime } from "@/lib/queries";
 import type { MlRegime } from "@/lib/queries";
 
-const STATE: Record<string, { label: string; blurb: string; tone: string; dot: string }> = {
+/** `expected` is the trained model's; `now` is all today's volatility can say.
+ * Kept in lockstep with _LABELS in backend services/regime_summary.py. */
+const STATE: Record<
+  string,
+  { label: string; expected: string; now: string; tone: string; dot: string }
+> = {
   risk_on: {
     label: "Calm",
-    blurb: "Volatility is expected to stay low over the next ~2 weeks.",
+    expected: "Volatility is expected to stay low over the next two weeks.",
+    now: "Volatility is low right now.",
     tone: "border-emerald-300/60 bg-emerald-50 text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-950/30 dark:text-emerald-200",
     dot: "bg-emerald-500",
   },
   neutral: {
     label: "Normal",
-    blurb: "Volatility is near its typical range.",
+    expected: "Volatility is expected to stay near its usual range over the next two weeks.",
+    now: "Volatility is near its usual range right now.",
     tone: "border-sky-300/60 bg-sky-50 text-sky-900 dark:border-sky-500/30 dark:bg-sky-950/30 dark:text-sky-200",
     dot: "bg-sky-500",
   },
   volatile: {
     label: "Elevated",
-    blurb: "Choppier, higher-volatility conditions look more likely.",
+    expected: "Choppier markets look more likely over the next two weeks.",
+    now: "Volatility is above its usual range right now.",
     tone: "border-amber-300/60 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/30 dark:text-amber-200",
     dot: "bg-amber-500",
   },
   stress: {
     label: "Stressed",
-    blurb: "A high-volatility, risk-off environment.",
+    expected: "Very choppy markets look more likely over the next two weeks.",
+    now: "Volatility is very high right now.",
     tone: "border-red-300/60 bg-red-50 text-red-900 dark:border-red-500/30 dark:bg-red-950/30 dark:text-red-200",
     dot: "bg-red-500",
   },
@@ -48,15 +58,15 @@ const STATE: Record<string, { label: string; blurb: string; tone: string; dot: s
 function provenance(r: MlRegime): string {
   if (r.source === "unavailable") return "market data unavailable";
   if (r.source === "heuristic_fallback")
-    return `current-vol estimate · model unavailable${r.last_updated ? ` · as of ${r.last_updated}` : ""}`;
-  return `model ${r.model_version ?? "regime"}${r.last_updated ? ` · as of ${r.last_updated}` : ""}`;
+    return `today's volatility${r.last_updated ? ` · ${day(r.last_updated)}` : ""}`;
+  return `model ${r.model_version ?? "regime"}${r.last_updated ? ` · ${day(r.last_updated)}` : ""}`;
 }
 
 // One source of truth for the compliance caveat — it lived in three surfaces
 // with drifting wording. Centralized so the "not advice / not your score"
 // invariant can't be weakened in just one of them.
 const REGIME_CAVEAT =
-  "Risk-state only — not a price forecast, not investment advice, and it does not change your Health Score.";
+  "Not a price forecast, not investment advice, and it does not change your Health Score.";
 
 type RegimeView = { r: MlRegime; s: (typeof STATE)[string] };
 
@@ -82,7 +92,9 @@ export function RegimeContext() {
       <CardHeader className="pb-2">
         <CardTitle>Risk-state model</CardTitle>
         <CardDescription>
-          A trained classifier&apos;s read of the near-term volatility regime — context, not advice.
+          {r.source === "model"
+            ? "How choppy a trained model expects the next two weeks to be."
+            : "The trained model is not available. This reads today's volatility instead."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -90,11 +102,10 @@ export function RegimeContext() {
           <div className="flex items-center gap-2">
             <span className={`inline-block h-2.5 w-2.5 rounded-full ${s.dot}`} />
             <span className="text-base font-semibold">{s.label}</span>
-            <span className="text-xs uppercase tracking-wide opacity-70">{r.regime}</span>
           </div>
           {conf && <span className="font-mono text-sm tabular-nums">{conf} confidence</span>}
         </div>
-        <p className="text-sm text-muted-foreground">{s.blurb}</p>
+        <p className="text-sm text-muted-foreground">{r.source === "model" ? s.expected : s.now}</p>
 
         {r.top_drivers.length > 0 && (
           <div className="space-y-1">

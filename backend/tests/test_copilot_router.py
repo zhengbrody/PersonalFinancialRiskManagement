@@ -188,16 +188,13 @@ def test_answer_with_llm(monkeypatch):
     def fake_llm(prompt, system, max_tokens, temperature):
         seen["prompt"] = prompt
         seen["system"] = system
-        return (
-            "**Direct answer**\nBoth trade at $100 per the FMP data.\n"
-            "**Why this matters for your portfolio**\nGeneral context, not personalized.\n"
-            "**What would change this conclusion**\nNew price data."
-        )
+        return '{"direct_answer": ["E1", "E2"], "what_would_change": ["company"]}'
 
     ans = cr.answer("compare AAPL vs MSFT", user=object(), llm_callable=fake_llm)
     assert ans.intent == "compare_tickers" and ans.data_only is False
     assert ans.tickers == ["AAPL", "MSFT"]
-    assert "ONLY" in seen["system"]  # no-invented-numbers rule reaches the model
+    assert "AAPL: The last price we have is $100." in ans.answer_markdown
+    assert "You write no text" in seen["system"]
     assert "EVIDENCE" in seen["prompt"]
     assert "<user_question>" in seen["prompt"]  # message rides inside the data boundary
 
@@ -228,31 +225,20 @@ def test_gather_portfolio_includes_risk_reference(monkeypatch):
     assert "0.67" in sharpe.value and "below it" in sharpe.value
 
 
-def test_answer_chinese_question_forces_chinese_reply(monkeypatch):
+@pytest.mark.parametrize(
+    "question, language, sentence",
+    [
+        ("how risky is my portfolio", "en", "You change what you hold, or how much."),
+        ("我的组合风险高吗？", "zh", "您的持仓或数量发生变化。"),
+    ],
+)
+def test_the_answer_is_in_the_language_of_the_question(monkeypatch, question, language, sentence):
     monkeypatch.setattr(cr, "_load_score_positions", lambda user: ([], _Score()))
-    seen = {}
-
-    def fake_llm(prompt, system, max_tokens, temperature):
-        seen["system"] = system
-        return "**直接回答**\n风险偏高。"
-
-    ans = cr.answer("我的组合风险高吗？", user=object(), llm_callable=fake_llm)
+    reply = '{"direct_answer": ["E1"], "what_would_change": ["holdings"]}'
+    ans = cr.answer(question, user=object(), llm_callable=lambda **_: reply)
     assert ans.data_only is False
-    assert ans.language == "zh"
-    assert "简体中文" in seen["system"]
-    assert "直接回答" in seen["system"]  # translated section headers instructed
-
-
-def test_answer_english_question_keeps_default_system(monkeypatch):
-    monkeypatch.setattr(cr, "_load_score_positions", lambda user: ([], _Score()))
-    seen = {}
-
-    def fake_llm(prompt, system, max_tokens, temperature):
-        seen["system"] = system
-        return "**Conclusion**\nFine."
-
-    cr.answer("how risky is my portfolio", user=object(), llm_callable=fake_llm)
-    assert "简体中文" not in seen["system"]
+    assert ans.language == language
+    assert sentence in ans.answer_markdown
 
 
 def test_answer_chinese_deterministic_without_llm(monkeypatch):
@@ -425,12 +411,6 @@ def test_evidence_block_cites_human_source_labels():
     assert "[source: MindMarket engine]" in block
     assert "[source: FMP]" in block
     assert "[source: Macro]" in block
-
-
-def test_system_prompt_instructs_source_attribution_and_missing():
-    # The LLM must attribute figures + admit missing sources, not invent confidence.
-    assert "ATTRIBUTE" in cr._SYSTEM
-    assert "missing" in cr._SYSTEM.lower()
 
 
 # ── PR1: page/route awareness + score-change + ticker-exposure tools ───────────
@@ -865,17 +845,11 @@ def test_f3_chinese_question_with_latin_ticker(monkeypatch):
         SimpleNamespace(ticker="AAPL", market_value=50000.0),
     ]
     monkeypatch.setattr(cr, "_load_score_positions", lambda user: (positions, _ScoreFull()))
-    seen = {}
-
-    def fake(prompt, system, max_tokens, temperature):
-        seen["system"] = system
-        return "**结论** 好"
-
-    ans = cr.answer("NVDA 在我的组合里贡献了多少风险？", user=object(), llm_callable=fake)
+    ans = cr.answer("NVDA 在我的组合里贡献了多少风险？", user=object(), llm_callable=None)
     assert "NVDA" in ans.tickers  # Latin ticker extracted from Chinese prose
     labels = {e.label for e in ans.evidence}
     assert "NVDA weight in your book" in labels  # portfolio-aware exposure fired
-    assert "Chinese" in seen["system"]  # reply language forced to Chinese
+    assert ans.language == "zh"
 
 
 # ── tool budget ───────────────────────────────────────────────────────────

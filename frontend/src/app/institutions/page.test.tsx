@@ -40,11 +40,13 @@ const SMART_MONEY = {
       {
         ticker: "NVDA",
         num_institutions: 18,
-        crowding_score: 0.9,
+        funds_checked: 30,
         top_holders: ["Berkshire", "Bridgewater"],
         signal: "HIGH_CONVICTION",
       },
+      { ticker: "SPY", num_institutions: null, funds_checked: 30, top_holders: [], signal: "UNKNOWN" },
     ],
+    filings_read: true,
   },
   error: null,
   meta: { request_id: "r" },
@@ -69,20 +71,25 @@ describe("InstitutionsPage", () => {
 
     expect(await screen.findByText("NVDA")).toBeInTheDocument();
     expect(screen.getByText(/high conviction/i)).toBeInTheDocument();
-    expect(screen.getByText(/18 funds hold it/i)).toBeInTheDocument();
+    expect(screen.getByText("18 of 30 funds checked hold it")).toBeInTheDocument();
+    expect(screen.getByText("SPY").parentElement).toHaveTextContent(/^SPY$/); // no rating
+    expect(screen.getByText("Cannot be matched to fund filings yet")).toBeInTheDocument();
     // Fund picker option from /top.
     expect(await screen.findByRole("option", { name: "Berkshire Hathaway" })).toBeInTheDocument();
   });
 
-  it("shows a friendly empty state when there are no signals", async () => {
+  it.each([
+    [null, /add holdings to see/i],
+    [false, /could not be read just now, so we cannot say/i],
+  ])("tells an empty portfolio from filings we could not read (%s)", async (filings_read, text) => {
     vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("/institutions/smart_money"))
-        return Promise.resolve(mockJson({ data: { signals: [] }, error: null, meta: { request_id: "r" } }));
+        return Promise.resolve(mockJson({ data: { signals: [], filings_read }, error: null, meta: { request_id: "r" } }));
       return Promise.resolve(mockJson(TOP));
     });
 
     renderWithQuery(<InstitutionsPage />);
-    expect(await screen.findByText(/no institutional signals yet/i)).toBeInTheDocument();
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 });

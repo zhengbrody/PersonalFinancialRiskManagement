@@ -54,6 +54,16 @@ describe("ScorePage", () => {
     expect(screen.queryByRole("button", { name: /run score/i })).not.toBeInTheDocument();
   });
 
+  it("asks for a missing amount instead of scoring it as $0", async () => {
+    const user = userEvent.setup();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    renderWithQuery(<ScorePage />);
+    await user.clear(screen.getAllByLabelText("Market value")[0]);
+    await user.click(screen.getByRole("button", { name: /run score/i }));
+    expect(screen.getByRole("alert")).toHaveTextContent("SPY: Enter an amount.");
+    expect(fetchSpy.mock.calls.some(([url]) => String(url).includes("/risk/score"))).toBe(false);
+  });
+
   it("keeps the sandbox on a build without accounts", () => {
     Object.assign(auth, { user: { id: "u1" }, configured: false });
     renderWithQuery(<ScorePage />);

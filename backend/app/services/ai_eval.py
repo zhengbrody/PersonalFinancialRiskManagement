@@ -58,15 +58,15 @@ def detect_invented_number(text: str | None, evidence_count: int) -> bool:
 
 # ── numeric-claim extraction + kind-aware matching (grounding evals) ──
 #
-# Used by evals/run_grounding_eval.py AND the runtime grounding gate to score
-# answers against the evidence packet. HONEST SCOPE: this measures numeric
+# Used by evals/run_grounding_eval.py to score answers against the evidence
+# packet. HONEST SCOPE: this measures numeric
 # TRACEABILITY (every figure the answer asserts IS an evidence value, a unit
 # conversion of one, or a display rounding of one — or an explicitly-framed
 # user assumption), not semantic correctness — an answer that cites an
-# evidence number for the wrong metric still counts as traceable. The
-# deterministic template prints evidence verbatim, so template-mode
-# faithfulness ≈ 100% by construction; a live-LLM run (--llm) is what
-# produces a meaningful number.
+# evidence number for the wrong metric still counts as traceable here. That is
+# why Copilot answers never carry model-written text (see copilot_router): every
+# sentence comes from the server, so a figure can only stand next to its own
+# metric. A drop below 100% means a server sentence is wrong.
 
 _SUFFIX_MULT = {
     "k": 1e3,
@@ -245,8 +245,8 @@ def _sig_roundings(e: float, sigs: tuple[int, ...] = (2, 3)) -> list[float]:
 def _match_kinded(c: float, kind: str, e: float, e_kind: str | None) -> bool:
     """Kind-compatibility + unit normalization + display rounding for ONE
     (claim, evidence) pair. ``e_kind`` None = legacy untyped evidence
-    (permissive across kinds — unit-test convenience only; the runtime gate
-    and the eval harness always pass TYPED evidence)."""
+    (permissive across kinds — unit-test convenience only; the eval harness
+    always passes TYPED evidence)."""
     if kind == "money":
         # Currency only ever matches currency ("$720" must not be satisfied
         # by a score/count of 720). Cents/dollars display rounding + 2–3
@@ -305,8 +305,8 @@ def _norm_typed(values) -> list[tuple[float, str | None]]:
 
 
 def typed_numeric_values(text: str | None) -> list[tuple[float, str]]:
-    """(value, kind) pairs — the TYPED form the runtime gate and the eval
-    harness feed to ``match_claims`` so kind compatibility is enforced."""
+    """(value, kind) pairs — the TYPED form the eval harness feeds to
+    ``match_claims`` so kind compatibility is enforced."""
     return [(c["value"], c["kind"]) for c in extract_numeric_claims(text)]
 
 
@@ -442,7 +442,7 @@ def eval_signals(
     if fallback_used is not None:
         out["fallback_used"] = fallback_used
     if sections_failed_grounding is not None:
-        # How many LLM-phrased sections the grounding gate replaced with the
-        # deterministic fallback this answer (0 = clean pass).
+        # How many of the three model-chosen sections kept the standard text
+        # (0 = the model's choice was used everywhere).
         out["sections_failed_grounding"] = sections_failed_grounding
     return out

@@ -48,7 +48,7 @@ test("clarify, reload, compare and revise inside the same Copilot window", async
   await expect(page.getByLabel("Amount to reduce (USD)")).toHaveValue("1000");
   expect(calls).toBe(1);
   await expect(page).toHaveURL(/\/copilot$/);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
 test("unsupported asset response keeps the form and does not fabricate a comparison", async ({ page }) => {
@@ -90,7 +90,7 @@ test("mixed option book separates account stress from expiry boundaries in the s
   await expect(page.getByText(/Max loss: \$428/)).toBeVisible();
   await expect(page.getByText(/Unbounded in option-only expiry model/)).toHaveCount(0);
   await expect(page.getByTestId("copilot-input")).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.getByRole("region", { name: "Change comparison" }).screenshot({ path: test.info().outputPath("mixed-comparison.png") });
 });
 
@@ -125,7 +125,7 @@ test("explicit historical verification survives reload without fetching a new co
   await expect(page.getByText(/older than 15 minutes/)).toBeVisible();
   expect(comparisons).toBe(1); expect(verifications).toBe(1);
   await expect(page.getByTestId("copilot-input")).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
 test("explicit draft confirmation stays in one window and reload does not save twice", async ({ page }) => {
@@ -164,7 +164,7 @@ test("explicit draft confirmation stays in one window and reload does not save t
   await expect(page.getByText(/Draft saved/)).toBeVisible();
   expect(saves).toBe(1);
   await expect(page.getByTestId("copilot-input")).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   // Capture the confirmation itself, not a tall element stitched through the
   // existing sticky header/composer (which produces misleading screenshots).
   await page.getByRole("status").filter({ hasText: "Draft saved" }).screenshot({ path: test.info().outputPath("confirmed-comparison.png") });

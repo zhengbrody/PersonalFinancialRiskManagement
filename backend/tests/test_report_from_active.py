@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from types import SimpleNamespace
 from typing import Any, Optional
 
 import pandas as pd
 import pytest
+
+from backend.app.api.v1 import risk
+from backend.tests.market_rows import LAST_CLOSE, Clock, latest_rows
 
 
 @pytest.fixture(autouse=True)
@@ -92,28 +94,15 @@ def fake_price_history(monkeypatch):
                 provenance["missing"] = [t for t in tickers if t not in cols]
             return self.frame[cols] if cols else pd.DataFrame()
 
-        def latest(self, tickers, *, cache_provider=None, provenance=None):
-            rows = []
-            for t in tickers:
-                if t not in self.frame.columns:
-                    continue
-                series = self.frame[t].dropna()
-                if series.empty:
-                    continue
-                rows.append(
-                    SimpleNamespace(
-                        ticker=t,
-                        price=float(self.current_prices.get(t, series.iloc[-1])),
-                        as_of=pd.Timestamp(series.index[-1]).strftime("%Y-%m-%d"),
-                    )
-                )
-            return rows
+        def latest(self, tickers, **_):
+            return latest_rows(self.frame, tickers, self.current_prices)
 
     stub = _Stub()
     from backend.app.services import market_data as md
 
     monkeypatch.setattr(md, "get_price_history", stub)
     monkeypatch.setattr(md, "get_latest_prices", stub.latest)
+    monkeypatch.setattr(risk, "datetime", Clock)
     return stub
 
 
@@ -197,7 +186,7 @@ def _make_history(tickers: list[str], days: int = 260) -> pd.DataFrame:
     import numpy as np
 
     rng = np.random.default_rng(13)
-    idx = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=days)
+    idx = pd.bdate_range(end=LAST_CLOSE, periods=days)
     data = {tk: 100.0 + rng.normal(0.0, 1.0, days).cumsum() for tk in tickers}
     return pd.DataFrame(data, index=idx)
 
@@ -945,6 +934,16 @@ def test_concentration_sector_rollup(
     assert conc["top_sector_weight"] == pytest.approx(max(sectors.values()))
 
 
+def test_unknown_sectors_are_never_called_a_shared_sector():
+    from backend.app.api.v1.risk import _concentration_from_values as concentration
+
+    nothing_known = concentration({"AAA": 10_000, "BBB": 6_000, "CCC": 4_000})
+    assert [(s.sector, s.weight) for s in nothing_known.sectors] == [("Unclassified", 1.0)]
+    assert nothing_known.top_sector is None and nothing_known.top_sector_weight is None
+    some_known = concentration({"AAA": 6_000, "BBB": 4_000}, {"BBB": {"sector": "Energy"}})
+    assert (some_known.top_sector, some_known.top_sector_weight) == ("Energy", 0.4)
+
+
 def test_option_overlay_folds_into_engine_weights_and_notes(
     test_client,
     mint_token,
@@ -1192,7 +1191,7 @@ def test_diversification_ratio_hand_pinned(
     n = 48  # multiple of 4 so the ±1% patterns are exactly uncorrelated
     r_a = np.tile([0.01, -0.01], n // 2)  # period 2
     r_b = np.tile([0.01, 0.01, -0.01, -0.01], n // 4)  # period 4, ρ(a,b)=0
-    idx = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=n + 1)
+    idx = pd.bdate_range(end=LAST_CLOSE, periods=n + 1)
     frame = pd.DataFrame(
         {
             "AAA": 100.0 * np.cumprod(np.concatenate([[1.0], 1 + r_a])),
@@ -1210,3 +1209,13 @@ def test_diversification_ratio_hand_pinned(
     corr = _report_data(test_client, mint_token)["correlation"]
     # Weights aren't exactly 50/50 (prices drift slightly), so allow ~1%.
     assert corr["diversification_ratio"] == pytest.approx(math.sqrt(2.0), rel=0.015)
+
+
+def test_a_loan_larger_than_the_account_is_not_calm_leverage():
+    from backend.app.api.v1.risk import _account_leverage
+
+    assert _account_leverage(gross_assets=25_000, margin_loan=0) == 1.0
+    assert _account_leverage(gross_assets=25_000, margin_loan=3_000) == pytest.approx(25 / 22)
+    assert _account_leverage(gross_assets=25_000, margin_loan=26_000) == 10.0  # was 1.0
+    assert _account_leverage(gross_assets=None, margin_loan=3_000) is None
+    assert _account_leverage(gross_assets=None, margin_loan=0) == 1.0

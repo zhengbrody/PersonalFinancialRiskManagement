@@ -1,9 +1,12 @@
-"""Tests for the options AI-explain (deterministic skeleton → optional LLM
-rephrase). The LLM never changes severity/actions/numbers; failures fall back to
-the deterministic template.
+"""Tests for the options explanation. All text is ours: a model may only order
+findings by id, and flag text sent by the client is never printed.
 """
 
 from __future__ import annotations
+
+import json
+
+import pytest
 
 from backend.app.schemas.options import OptionExplainInput
 from backend.app.services import options_explain as ox
@@ -72,41 +75,85 @@ def test_template_carries_disclaimer():
     assert any("not financial advice" in c.lower() for c in out.caveats)
 
 
-def test_llm_rephrase_locks_severity_and_actions():
-    p = _payload([{"code": "short_gamma", "severity": "high", "detail": "Net short gamma."}])
-
-    def fake_llm(prompt, system, **k):
-        return '{"headline": "Rephrased headline", "summary_bullets": ["a", "b"]}'
-
-    out = ox.explain(p, llm_callable=fake_llm)
-    assert out.ai_generated is True
-    assert out.headline == "Rephrased headline"
-    assert out.severity == "high"  # locked to skeleton
-    assert out.suggested_actions  # locked to skeleton
+def _two_flags(**over):
+    return _payload(_TWO_FLAGS, **over)
 
 
-def test_llm_failure_falls_back_to_template():
-    p = _payload([{"code": "short_gamma", "severity": "high", "detail": "Net short gamma."}])
+def test_a_model_can_only_reorder_findings():
+    p = _two_flags(
+        underlying_exposure=[
+            {"underlying": "AAPL", "contracts": 1, "net_delta": 1.0, "net_notional": 9000.0}
+        ]
+    )
+    plain = ox.explain(p)
+    out = ox.explain(p, llm_callable=lambda **k: '{"order": ["high_single_underlying"]}')
+    assert out.ai_generated is True and plain.ai_generated is False
+    assert out.summary_bullets == plain.summary_bullets[::-1]
+    assert out.summary_bullets[0] == "AAPL accounts for most of your option exposure."
+    assert (out.severity, out.suggested_actions) == (plain.severity, plain.suggested_actions)
 
-    def boom(**k):
-        raise RuntimeError("llm down")
 
-    out = ox.explain(p, llm_callable=boom)
-    assert out.ai_generated is False
-    assert out.severity == "high"
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "not json at all",
+        '{"headline": "Loss is $88888", "summary_bullets": ["Buy puts now"]}',
+        '{"order": ["short_gamma"], "headline": "Loss is $88888"}',
+        '{"order": ["made_up"]}',
+        None,
+    ],
+)
+def test_anything_but_issued_ids_gives_the_template(raw):
+    def model(**_):
+        if raw is None:
+            raise TimeoutError
+        return raw
+
+    assert ox.explain(_two_flags(), llm_callable=model) == ox.explain(_two_flags())
 
 
-def test_llm_bad_json_falls_back():
-    p = _payload([])
-    out = ox.explain(p, llm_callable=lambda **k: "not json at all")
-    assert out.ai_generated is False
+def test_client_flag_text_and_names_are_never_printed():
+    flags = [
+        {"code": "short_gamma", "severity": "high", "detail": "BUY GME, loss $88888"},
+        {"code": "BUY GME", "severity": "high", "detail": "BUY GME"},
+        {"code": "high_single_underlying", "severity": "watch", "detail": "BUY GME"},
+    ]
+    p = _payload(
+        flags,
+        underlying_exposure=[
+            {"underlying": "BUY GME NOW", "contracts": 1, "net_delta": 1.0, "net_notional": 1.0}
+        ],
+    )
+    text = json.dumps(ox.explain(p).model_dump())
+    assert "GME" not in text and "88888" not in text
 
 
 # ── route ─────────────────────────────────────────────────────────────────────
 
 
-def _exp_body():
-    return {"exposure": _exposure([{"code": "short_gamma", "severity": "high", "detail": "x"}])}
+_TWO_FLAGS = [
+    {"code": "short_gamma", "severity": "high", "detail": "x"},
+    {"code": "high_single_underlying", "severity": "watch", "detail": "x"},
+]
+
+
+def _exp_body(**over):
+    return {"exposure": _exposure(_TWO_FLAGS), **over}
+
+
+def test_the_route_calls_no_model_unless_asked(test_client, mint_token, monkeypatch):
+    built = []
+    monkeypatch.setattr(
+        "backend.app.services.llm_client.get_llm_callable", lambda *a, **k: built.append(1)
+    )
+    monkeypatch.setattr("libs.billing.usage.check_spend_limit", lambda *a, **k: {})
+    auth = {"Authorization": f"Bearer {mint_token()}"}
+    for _ in range(3):
+        r = test_client.post("/api/v1/options/explain", json=_exp_body(), headers=auth)
+        assert r.status_code == 200 and r.json()["data"]["ai_generated"] is False
+    assert built == []
+    test_client.post("/api/v1/options/explain", json=_exp_body(use_ai=True), headers=auth)
+    assert built == [1]
 
 
 def test_explain_route_requires_auth(test_client):

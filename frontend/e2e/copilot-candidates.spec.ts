@@ -48,7 +48,7 @@ test("confirmed candidates and retrieval stay in one window", async ({ page }) =
   await page.getByRole("button", { name: "Calculate candidates" }).click();
   await expect(page.getByRole("region", { name: "Change comparison" })).toContainText("$4,500.00");
   await expect(page.getByTestId("copilot-input")).toHaveCount(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.getByRole("region", { name: "Candidate comparison", exact: true }).screenshot({ path: test.info().outputPath("candidate-comparison.png") });
   await page.reload();
   expect(starts).toBe(1);
@@ -61,7 +61,7 @@ test("confirmed candidates and retrieval stay in one window", async ({ page }) =
   await page.getByRole("button", { name: "Recover pending analyses" }).click();
   await expect(page.getByText(/Recovery requested for 0/)).toBeVisible();
   expect(starts).toBe(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
 async function openCandidates(page: import("@playwright/test").Page) {
@@ -120,7 +120,7 @@ test("a full queue that saved the run retries the same id; another active run po
   await page.getByRole("button", { name: "View recent analyses" }).click();
   await expect(page.getByText("1 recent analyses.")).toBeVisible();
   await section.screenshot({ path: test.info().outputPath("candidate-active-elsewhere.png") });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
 test("after confirming a candidate save, focus lands on the outcome", async ({ page }) => {

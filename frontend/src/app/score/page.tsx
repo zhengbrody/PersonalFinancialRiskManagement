@@ -36,7 +36,7 @@ import { RegimeContextLine } from "@/components/regime-context";
 import { track } from "@/lib/analytics";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { scaleValue } from "@/lib/whatif";
+import { parseCents, scaleValue } from "@/lib/whatif";
 import { scoreResponseSchema } from "@/lib/schemas";
 import type { Holding, ScoreRequest, ScoreResponse } from "@/lib/schemas";
 
@@ -70,6 +70,7 @@ function ScoreSandbox() {
   const [riskPref, setRiskPref] = useState(3);
   const [result, setResult] = useState<ScoreResponse | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  const [inputError, setInputError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   function updateRow(i: number, patch: Partial<HoldingRow>) {
@@ -87,16 +88,22 @@ function ScoreSandbox() {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    setLoading(true);
     setResult(null);
 
-    const holdings: Holding[] = rows
-      .filter((r) => r.ticker.trim() !== "")
-      .map((r) => ({
-        ticker: r.ticker.trim().toUpperCase(),
-        market_value: Number(r.market_value) || 0,
-        asset_type: "public_security",
-      }));
+    // A blank or odd amount is asked about, never scored as $0.
+    const holdings: Holding[] = [];
+    let problem: string | null = null;
+    for (const row of rows) {
+      const ticker = row.ticker.trim().toUpperCase();
+      if (!ticker) continue;
+      const amount = parseCents(row.market_value, { allowZero: false });
+      if (!amount.ok) problem ??= `${ticker}: ${amount.error}`;
+      else holdings.push({ ticker, market_value: amount.cents / 100, asset_type: "public_security" });
+    }
+    if (!problem && holdings.length === 0) problem = "Enter at least one ticker and an amount.";
+    setInputError(problem);
+    if (problem) return;
+    setLoading(true);
 
     const body: ScoreRequest = {
       holdings,
@@ -189,6 +196,11 @@ function ScoreSandbox() {
         />
       </div>
 
+      {inputError && (
+        <p role="alert" className="text-sm text-destructive">
+          {inputError}
+        </p>
+      )}
       <Button type="submit" disabled={loading} className="w-full">
         {loading ? "Scoring…" : "Run score"}
       </Button>
@@ -205,8 +217,8 @@ function ScoreSandbox() {
           <CardHeader>
             <CardTitle>No score yet</CardTitle>
             <CardDescription>
-              Hit Run score — this public sandbox uses the same scoring engine as the signed-in
-              workflow.
+              Press Run score to see how scoring works. This sandbox uses made-up returns, so the
+              result is an example, not a score for these tickers.
             </CardDescription>
           </CardHeader>
         </Card>
@@ -224,8 +236,8 @@ function ScoreSandbox() {
           Score any portfolio
         </h1>
         <p className="text-sm text-muted-foreground">
-          Try the deterministic scoring workflow with illustrative synthetic returns. Sign in and
-          save holdings for a live market-history analysis.
+          Try the score with made-up returns. Sign in and save your holdings to score them on real
+          price history.
         </p>
       </header>
 

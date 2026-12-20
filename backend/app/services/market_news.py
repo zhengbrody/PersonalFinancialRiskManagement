@@ -18,6 +18,7 @@ from ..schemas.provenance import SourceProvenance
 _logger = logging.getLogger(__name__)
 
 _CACHE_TTL_SECONDS = 15 * 60
+_FAILED_TTL_SECONDS = 60
 _cache: dict[str, tuple[float, dict]] = {}
 
 
@@ -84,5 +85,8 @@ def get_macro_news(max_items: int = 24) -> dict:
         items = []
 
     payload = {"items": items, "sources": [s.model_dump() for s in _source_provenance(items)]}
-    _cache[key] = (time.monotonic() + _CACHE_TTL_SECONDS, payload)
+    _cache[key] = (
+        time.monotonic() + (_CACHE_TTL_SECONDS if items else _FAILED_TTL_SECONDS),
+        payload,
+    )
     return payload

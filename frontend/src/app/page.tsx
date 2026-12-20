@@ -19,7 +19,7 @@
 import { useEffect, useState } from "react";
 import { Dashboard } from "@/components/dashboard";
 import { MarketingLandingV2 } from "@/components/marketing-landing-v2";
-import { Skeleton } from "@/components/ui/skeleton";
+import { CoreSkeleton } from "@/components/today";
 import { useAuth } from "@/lib/auth-context";
 
 /** True when localStorage holds a Supabase auth token (sb-<ref>-auth-token) —
@@ -49,11 +49,13 @@ export default function Home() {
   if (configured && loading) {
     // Returning user: skeleton beats a marketing flash before the dashboard.
     if (returningUser) {
+      // Same colours and place as the signed-in page that replaces it.
       return (
-        <div className="space-y-6">
-          <Skeleton className="h-8 w-64" />
-          <Skeleton className="h-28 w-full" />
-          <Skeleton className="h-48 w-full" />
+        <div className="workspace-shell min-h-screen bg-background text-foreground">
+          <div className="h-14 border-b border-border lg:h-16" />
+          <main className="mx-auto max-w-7xl px-4 pt-4 lg:px-8 lg:pt-10">
+            <CoreSkeleton />
+          </main>
         </div>
       );
     }

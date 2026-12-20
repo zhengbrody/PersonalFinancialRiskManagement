@@ -238,7 +238,7 @@ const privacy: LegalDoc = {
           items: [
             "Risk math (VaR, stress tests, scores) runs on our own servers — deterministic Python, no third party involved.",
             "Market-data providers receive ONLY ticker symbols we look up — never your identity, email, or account.",
-            "When you use AI features (Copilot, AI explanations, research verdicts), your question plus the computed metrics and holdings context needed to answer are sent to the configured LLM provider (DeepSeek or Anthropic). These requests are governed by the provider’s API terms.",
+            "When you use AI features (Copilot, AI explanations, the AI order of research points), your question plus the computed metrics and holdings context needed to answer are sent to the configured LLM provider (DeepSeek or Anthropic). These requests are governed by the provider’s API terms.",
             "The weekly digest email (opt-in only) sends your email address and your own score summary to our email provider for delivery.",
           ],
         },

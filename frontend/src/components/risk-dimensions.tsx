@@ -103,7 +103,7 @@ function DimensionCard({ dim }: { dim: RiskDimension }) {
         {dim.action && (
           <Link
             href={`/copilot?q=${encodeURIComponent(dim.action)}`}
-            className="inline-block text-xs font-medium text-primary hover:underline"
+            className="ui-link inline-block text-xs font-medium text-primary hover:underline"
           >
             Ask Copilot →
           </Link>

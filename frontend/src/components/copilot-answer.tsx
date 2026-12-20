@@ -214,7 +214,7 @@ function AnswerSection({
         <SectionTitle title={section.title} />
         {section.ai_generated && (
           <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-            AI-phrased · numeric values checked against sources
+            Facts picked by AI · text and numbers are ours
           </span>
         )}
       </div>

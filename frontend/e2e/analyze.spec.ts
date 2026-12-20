@@ -32,16 +32,17 @@ test.describe("analyze workspace", () => {
 
   test("deep-links straight to a stage via ?view=", async ({ page }) => {
     await page.goto("/analyze?view=stress");
-    await expect(page.getByText("What-if lab")).toBeVisible();
-    await expect(page.getByText(/Simulation only · holdings unchanged/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Test a change", exact: true })).toBeVisible();
   });
 
-  test("stress stage shows the market-move sweep and computes the frontier only on request", async ({ page }) => {
+  test("the market-move sweep and the frontier run only when opened", async ({ page }) => {
     const envelope = (data: unknown) =>
       JSON.stringify({ data, error: null, meta: { request_id: "e2e" } });
     let frontierCalls = 0;
-    await page.route("**/api/v1/risk/scenarios", (route) =>
-      route.fulfill({
+    let sweepCalls = 0;
+    await page.route("**/api/v1/risk/scenarios", (route) => {
+      sweepCalls += 1;
+      return route.fulfill({
         status: 200,
         contentType: "application/json",
         body: envelope({
@@ -52,8 +53,8 @@ test.describe("analyze workspace", () => {
             { shock_pct: 0.3, pnl_pct: 0.27, portfolio_value: 127000 },
           ],
         }),
-      }),
-    );
+      });
+    });
     await page.route("**/api/v1/risk/efficient_frontier", (route) => {
       frontierCalls += 1;
       return route.fulfill({
@@ -72,22 +73,24 @@ test.describe("analyze workspace", () => {
     });
 
     await page.goto("/analyze?view=stress");
-    await expect(page.getByText("If the market moves…")).toBeVisible();
+    const sweep = page.getByRole("button", { name: /If the market index moves/ });
+    await expect(sweep).toBeVisible();
+    expect(sweepCalls).toBe(0);
+    await sweep.click();
     await expect(page.getByTestId("scenario-chart")).toBeVisible();
     await expect(page.getByText(/−30% market crash/)).toBeVisible();
 
-    const show = page.getByRole("button", { name: "Show the efficient frontier" });
-    await expect(show).toBeVisible();
     expect(frontierCalls).toBe(0);
-
-    await show.click();
+    const frontier = page.getByRole("button", { name: /Your mix and the efficient frontier/ });
+    await frontier.click();
     await expect(page.getByTestId("frontier-chart")).toBeVisible();
-    expect(frontierCalls).toBe(1);
-    await expect(show).toHaveCount(0);
+    await sweep.click();
+    await frontier.click();
+    expect([sweepCalls, frontierCalls]).toEqual([1, 1]);
 
     // Nothing on the stage is wider than the screen.
     const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(1);
   });
@@ -156,14 +159,14 @@ test.describe("analyze workspace", () => {
     await expect(page.getByRole("button", { name: "Run backtest" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Run attribution" })).toBeVisible();
     const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(1);
   });
 
   for (const [from, view, landmark] of [
     ["/risk", "drivers", "See what is driving risk"],
-    ["/scenarios", "stress", "What-if lab"],
+    ["/scenarios", "stress", "Test a change"],
     ["/quant", "stress", "Deeper stress tools"],
   ] as const) {
     test(`the retired ${from} page lands on the ${view} stage`, async ({ page }) => {
@@ -210,7 +213,7 @@ test.describe("analyze workspace", () => {
     await expect(card.getByText(/would not reach that point/)).toBeVisible();
     await expect(card.getByText(/options are not included/)).toBeVisible();
     await expect(card.getByText(/fatter tails/)).toBeVisible();
-    // innerWidth grows with an overflowing page on mobile, so compare with the
+    // document.documentElement.clientWidth grows with an overflowing page on mobile, so compare with the
     // device's own width instead.
     const rightEdge = await card.evaluate((el) =>
       Math.max(...[el, ...el.querySelectorAll("*")].map((n) => n.getBoundingClientRect().right)),

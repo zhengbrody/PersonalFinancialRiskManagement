@@ -1,183 +1,266 @@
-/** Today — the deterministic action center: primary action from state, the
- * onboarding journey (next-step highlight, hidden when done), since-last-visit,
- * and the score testid the e2e relies on. */
+/** Today: the account value comes first and alone; everything else loads, fails
+ *  and is retried on its own, and a missing answer never turns into advice. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ApiError } from "@/lib/api";
+import { overviewOf, partialOverview } from "../../e2e/support/account-book";
 
+type Q = {
+  data?: unknown; error?: unknown; isLoading: boolean; isPending: boolean; isError: boolean;
+  isFetching: boolean; refetch: ReturnType<typeof vi.fn>;
+};
+const loaded = (data: unknown): Q => ({
+  data, isLoading: false, isPending: false, isError: false, isFetching: false, refetch: vi.fn(),
+});
+const loading = (): Q => ({ ...loaded(undefined), isLoading: true, isPending: true, isFetching: true });
+const failed = (error: unknown = new Error("down")): Q => ({ ...loaded(undefined), isError: true, error });
+
+const SCORE = { overall_score: 782, metrics: { confidence: "high" }, data_confidence: null };
+const DONE = {
+  first_score_at: "x", first_stress_test_at: "x", first_plan_at: "x", first_driver_viewed_at: "x",
+  first_plan_reviewed_at: "x",
+};
 const ctx = {
-  hasPortfolios: true,
-  current: { id: "pf1", name: "Book A", holdings: { SPY: { shares: 1 } } },
+  hasPortfolios: true, isLoading: false, loadFailed: false, reload: vi.fn(),
+  current: { id: "pf1", name: "Book A", holdings: { AAA: { shares: 1 } } } as unknown,
   activePortfolioId: "pf1" as string | null,
-  isLoading: false,
 };
-const state = {
-  score: { data: { overall_score: 782, metrics: { confidence: "high" }, data_confidence: null }, isLoading: false, isError: false, refetch: vi.fn() },
-  journey: { data: { first_score_at: "x", first_stress_test_at: "x", first_plan_at: "x", first_driver_viewed_at: "x", first_plan_reviewed_at: "x" }, isLoading: false, isError: false, refetch: vi.fn() },
-  plans: { data: { plans: [] }, isLoading: false, isError: false, refetch: vi.fn() },
-  insights: { data: { portfolio_available: true, insights: [] }, isLoading: false, isError: false, refetch: vi.fn() },
-  riskFit: { data: { confirmed: true, risk_tolerance: 3 }, isLoading: false, isError: false, refetch: vi.fn() },
-  scoreChanges: { data: { available: false }, isLoading: false, isError: false, refetch: vi.fn() },
-};
+let q: Record<
+  "overview" | "history" | "score" | "journey" | "plans" | "insights" | "riskFit" | "changes", Q
+>;
 
-type TestUser = { id: string; email: string; user_metadata?: { username?: string } };
-const auth: { user: TestUser } = { user: { id: "u1", email: "risk.owner@example.com" } };
-
-vi.mock("@/lib/auth-context", () => ({ useAuth: () => auth }));
 vi.mock("@/lib/portfolio-context", () => ({ usePortfolioContext: () => ctx }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
-vi.mock("@/components/market-regime", () => ({ MarketRegime: () => <div>market-regime</div> }));
-vi.mock("@/components/score-gauge", () => ({ ScoreGauge: () => <div>gauge</div> }));
+vi.mock("@/components/market-regime", () => ({ MarketRegime: () => null }));
+vi.mock("@/lib/account-queries", async (original) => ({
+  ...(await original<typeof import("@/lib/account-queries")>()),
+  useAccountOverview: () => q.overview,
+  useAccountValueHistory: () => q.history,
+}));
 vi.mock("@/lib/queries", () => ({
-  useActiveScore: () => state.score,
-  useJourney: () => state.journey,
-  useRiskPlans: () => state.plans,
-  useCopilotInsights: () => state.insights,
-  useCopilotPreferences: () => state.riskFit,
-  useScoreChanges: () => state.scoreChanges,
+  useActiveScore: () => q.score,
+  useJourney: () => q.journey,
+  useRiskPlans: () => q.plans,
+  useCopilotInsights: () => q.insights,
+  useCopilotPreferences: () => q.riskFit,
+  useScoreChanges: () => q.changes,
 }));
 
 import { Today } from "./today";
 
 beforeEach(() => {
-  auth.user = { id: "u1", email: "risk.owner@example.com" };
-  ctx.hasPortfolios = true;
-  ctx.current = { id: "pf1", name: "Book A", holdings: { SPY: { shares: 1 } } };
-  ctx.activePortfolioId = "pf1";
-  state.score = { data: { overall_score: 782, metrics: { confidence: "high" }, data_confidence: null }, isLoading: false, isError: false, refetch: vi.fn() };
-  state.journey = { data: { first_score_at: "x", first_stress_test_at: "x", first_plan_at: "x", first_driver_viewed_at: "x", first_plan_reviewed_at: "x" }, isLoading: false, isError: false, refetch: vi.fn() };
-  state.plans = { data: { plans: [] }, isLoading: false, isError: false, refetch: vi.fn() };
-  state.insights = { data: { portfolio_available: true, insights: [] }, isLoading: false, isError: false, refetch: vi.fn() };
-  state.riskFit = { data: { confirmed: true, risk_tolerance: 3 }, isLoading: false, isError: false, refetch: vi.fn() };
-  state.scoreChanges = { data: { available: false }, isLoading: false, isError: false, refetch: vi.fn() };
+  sessionStorage.clear();
+  Object.assign(ctx, {
+    hasPortfolios: true, isLoading: false, loadFailed: false, activePortfolioId: "pf1",
+    current: { id: "pf1", name: "Book A", holdings: { AAA: { shares: 1 } } },
+  });
+  q = {
+    overview: loaded(overviewOf("pf1", -0.1)),
+    history: loaded({ portfolio_id: "pf1", points: [], omitted_incomplete: 0 }),
+    score: loaded(SCORE),
+    journey: loaded(DONE),
+    plans: loaded({ plans: [] }),
+    insights: loaded({ portfolio_available: true, insights: [] }),
+    riskFit: loaded({ confirmed: true, risk_tolerance: 3 }),
+    changes: loaded({ available: true, comparable: true, score_delta: 0, summary: "" }),
+  };
 });
 afterEach(() => vi.clearAllMocks());
 
-describe("Today", () => {
-  it("a new user (no portfolio) is told to create one, and the journey shows", () => {
-    ctx.hasPortfolios = false;
-    ctx.current = null as never;
-    ctx.activePortfolioId = null;
-    state.score = { data: null, isLoading: false, isError: true, refetch: vi.fn() } as never;
+const next = () => screen.getByRole("region", { name: "What to look at next" });
+
+describe("Today: what shows while other answers are missing", () => {
+  it("draws the account value and the price-fall check before anything else has loaded", () => {
+    q = { ...q, history: loading(), score: loading(), journey: loading(), plans: loading(),
+      insights: loading(), riskFit: loading(), changes: loading() };
     render(<Today />);
-    expect(screen.getByText("Add your first portfolio")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Create a portfolio" })).toHaveAttribute("href", "/portfolios/new");
-    // Journey is visible (not all done).
-    expect(screen.getByText("Getting started")).toBeInTheDocument();
+    expect(screen.getByTestId("today-net-equity")).toHaveTextContent("$25,000");
+    expect(screen.getByTestId("scenario-pnl")).toHaveTextContent("−$2,000");
+    expect(next()).toHaveTextContent("Checking for anything that changed…");
   });
 
-  it("a fully-set-up user gets 'review changes' and NO journey checklist", () => {
+  it.each(["score", "journey", "plans", "insights", "riskFit", "changes"] as const)(
+    "keeps the account value when %s fails, says so, and retries only that",
+    (name) => {
+      q[name] = failed();
+      render(<Today />);
+      expect(screen.getByTestId("today-net-equity")).toHaveTextContent("$25,000");
+      expect(next()).toHaveTextContent(/We could not check/);
+      expect(next()).not.toHaveTextContent(/No material change/);
+      fireEvent.click(within(next()).getByRole("button", { name: "Try again" }));
+      expect(q[name].refetch).toHaveBeenCalledTimes(1);
+      for (const other of Object.keys(q) as (keyof typeof q)[]) {
+        if (other !== name) expect(q[other].refetch).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("alerts the server could not work out are not 'no alerts'", () => {
+    q.insights = loaded({ portfolio_available: false, insights: [] });
     render(<Today />);
-    expect(screen.getByText("Review what changed")).toBeInTheDocument();
+    expect(next()).toHaveTextContent("We could not check portfolio alerts.");
+  });
+
+  it("a failed account value is one message with one retry, never an empty account", () => {
+    q.overview = failed();
+    render(<Today />);
+    expect(screen.getByText("We could not load your account value.")).toBeInTheDocument();
+    expect(screen.queryByTestId("today-net-equity")).not.toBeInTheDocument();
+    expect(screen.queryByText(/If all your stocks/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Add your first portfolio/)).not.toBeInTheDocument();
+    expect(next()).not.toHaveTextContent(/No material change/);
+  });
+
+  it("a portfolio list that failed to load is not an account without portfolios", () => {
+    Object.assign(ctx, { loadFailed: true, hasPortfolios: false, current: null, activePortfolioId: null });
+    render(<Today />);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(ctx.reload).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Add your first portfolio/)).not.toBeInTheDocument();
+  });
+
+  it("names why the score is missing, next to its own retry", () => {
+    q.score = failed(new ApiError(422, "no_priced_holdings", "x"));
+    render(<Today />);
+    const facts = screen.getByRole("region", { name: "Your account" });
+    expect(facts).toHaveTextContent("Health Score: None of the holdings could be priced.");
+    fireEvent.click(within(facts).getByRole("button", { name: "Try again" }));
+    expect(q.score.refetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Today: what to look at next", () => {
+  it("says nothing changed only after every check passed, and what was checked", () => {
+    render(<Today />);
+    expect(next()).toHaveTextContent("No material change detected");
+    expect(next()).toHaveTextContent(/prices, high risks, score drops and review dates/);
     expect(screen.queryByText("Getting started")).not.toBeInTheDocument();
-    // Score testid is preserved for the e2e.
-    expect(screen.getByTestId("dashboard-active-score")).toHaveTextContent("782");
   });
 
-  it("a due risk plan becomes the primary action", () => {
-    state.plans = {
-      data: { plans: [{ id: "p1", status: "active", review_at: "2020-01-01T00:00:00Z", title: "T" }] },
-    } as never;
+  it.each([
+    ["no earlier score", { available: false }],
+    ["an earlier score from other rules", { available: true, comparable: false, score_delta: null }],
+  ])("with %s there is nothing to call unchanged", (_, report) => {
+    q.changes = loaded(report);
     render(<Today />);
-    expect(screen.getByText(/Review 1 risk plan/)).toBeInTheDocument();
+    expect(next()).toHaveTextContent("Nothing to compare with yet");
+    expect(next()).not.toHaveTextContent("No material change");
   });
 
-  it("a score drop becomes the primary 'explain the change' action (strip suppressed)", () => {
-    state.scoreChanges = {
-      data: { available: true, comparable: true, score_delta: -68, summary: "Concentration weakened the score.", top_negative_contributor: { label: "Concentration", points: -68 } },
-      isLoading: false,
-      isError: false,
-      refetch: vi.fn(),
-    } as never;
+  it("a due plan comes before a setup step", () => {
+    q.journey = loaded({});
+    q.plans = loaded({
+      plans: [{ id: "p1", status: "active", review_at: "2020-01-01T00:00:00Z", title: "T" }],
+    });
     render(<Today />);
-    // The primary explains the drop; the redundant since-last-visit strip is hidden.
-    expect(screen.getByText("Your health score dropped")).toBeInTheDocument();
-    expect(screen.queryByText(/health score is down/)).not.toBeInTheDocument();
+    expect(within(next()).getByRole("link")).toHaveAttribute("href", "/analyze?view=plan");
+    expect(next()).toHaveTextContent("Needs attention: Review 1 saved plan");
   });
 
-  it("a small non-drop change shows the since-last-visit strip (no primary drop)", () => {
-    state.scoreChanges = {
-      data: { available: true, comparable: true, score_delta: 12, summary: "Diversification improved the score.", top_positive_contributor: { label: "Diversification", points: 12 } },
-      isLoading: false,
-      isError: false,
-      refetch: vi.fn(),
-    } as never;
+  it("a high risk shows even while the plans are missing", () => {
+    q.plans = failed();
+    q.insights = loaded({ portfolio_available: true, insights: [
+      { severity: "watch", what_changed: "Minor." },
+      { severity: "high", what_changed: "AAA is 50.0% of your invested money." },
+    ] });
     render(<Today />);
-    expect(screen.getByText(/Diversification improved/)).toBeInTheDocument();
-    expect(screen.getByText(/Top driver: Diversification/)).toBeInTheDocument();
-    expect(screen.getByText(/12 pts/)).toBeInTheDocument();
+    expect(next()).toHaveTextContent("A high risk to look at");
+    expect(next()).toHaveTextContent("AAA is 50.0% of your invested money.");
+    expect(next()).not.toHaveTextContent("Minor.");
+    // A review may be due too, so the failed check is named next to the risk.
+    expect(next()).toHaveTextContent("We could not check your saved plans.");
+    fireEvent.click(within(next()).getByRole("button", { name: "Try again" }));
+    expect(q.plans.refetch).toHaveBeenCalledTimes(1);
+    expect(q.insights.refetch).not.toHaveBeenCalled();
   });
 
-  it("blocks invented guidance when the active score fails", () => {
-    state.score = { data: null, isLoading: false, isError: true, refetch: vi.fn() } as never;
+  it("does not name a failed check that could not have been more important", () => {
+    q.journey = failed();
+    q.insights = loaded({ portfolio_available: true, insights: [{ severity: "high", what_changed: "AAA." }] });
     render(<Today />);
-    expect(screen.getByRole("alert")).toHaveTextContent(/could not load your current score/i);
-    expect(screen.queryByText("Review what changed")).not.toBeInTheDocument();
+    expect(next()).toHaveTextContent("A high risk to look at");
+    expect(next()).not.toHaveTextContent("We could not check");
   });
 
-  it("links an unpriceable book to Holdings and always keeps retry available", () => {
-    const refetch = vi.fn();
-    state.score = {
-      data: null, isLoading: false, isError: true, refetch,
-      error: new ApiError(422, "no_priced_holdings", "Could not price any holding (shares=0 or no quote)."),
-    } as never;
+  it("a score drop is shown once, not repeated beside the score", () => {
+    q.changes = loaded({
+      available: true, comparable: true, score_delta: -68, summary: "",
+      top_negative_contributor: { label: "Concentration", points: -68 },
+    });
     render(<Today />);
-    expect(screen.getByRole("alert")).toHaveTextContent(/none of the holdings could be priced/i);
-    expect(screen.getByRole("link", { name: "Open Holdings" })).toHaveAttribute("href", "/portfolios");
-    screen.getByRole("button", { name: "Retry score" }).click();
-    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(next()).toHaveTextContent("Your Health Score dropped");
+    expect(screen.queryByText(/points since your last visit/)).not.toBeInTheDocument();
   });
 
-  it("offers only retry on a market-data outage", () => {
-    state.score = {
-      data: null, isLoading: false, isError: true, refetch: vi.fn(),
-      error: new ApiError(422, "no_market_data", "Could not fetch prices for any holding."),
-    } as never;
+  it("a small score move sits beside the score, in points", () => {
+    q.changes = loaded({
+      available: true, comparable: true, score_delta: 12, summary: "",
+      top_positive_contributor: { label: "Diversification", points: 12 },
+    });
     render(<Today />);
-    expect(screen.getByRole("button", { name: "Retry score" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Open Holdings" })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Up 12 points since your last visit, most from Diversification/),
+    ).toBeInTheDocument();
+    expect(next()).toHaveTextContent("No material change detected");
   });
 
-  it("blocks query failures instead of treating unknown state as empty", () => {
-    state.plans = { data: undefined, isLoading: false, isError: true, refetch: vi.fn() } as never;
+  it("points a new user at their score, then at Risk Fit", () => {
+    q.journey = loaded({});
+    q.riskFit = loaded({ confirmed: true, risk_tolerance: null }); // an empty answer is no answer
+    const { unmount } = render(<Today />);
+    expect(within(next()).getByRole("link")).toHaveAttribute("href", "/analyze?view=overview");
+    expect(screen.getByText("Getting started")).toBeInTheDocument();
+    unmount();
+    q.journey = loaded({ first_score_at: "x" });
     render(<Today />);
-    expect(screen.getByRole("alert")).toHaveTextContent(/saved plans/i);
-    expect(screen.getByRole("button", { name: /reload today context/i })).toBeInTheDocument();
-    expect(screen.queryByText("Review what changed")).not.toBeInTheDocument();
+    expect(within(next()).getByRole("link", { name: /Set Risk Fit/ })).toHaveAttribute(
+      "href", "/analyze?view=overview#risk-fit",
+    );
+  });
+});
+
+describe("Today: an account that is not complete", () => {
+  it("shows the known part under its own name, the gaps, and the fix instead of a test", () => {
+    q.overview = loaded(partialOverview("pf1", -0.1));
+    render(<Today />);
+    const value = screen.getByRole("region", { name: "Account value" });
+    expect(value).toHaveTextContent("Known value");
+    expect(within(value).getByTestId("today-net-equity")).toHaveTextContent("$25,000");
+    expect(value).toHaveTextContent("3 of 5 holdings have a price, so this is not your net equity.");
+    expect(value).toHaveTextContent("DDD No price found");
+    expect(value).toHaveTextContent("AAA $90 put, Jan 15");
+    expect(screen.getByRole("link", { name: "Fix in Holdings" })).toHaveAttribute(
+      "href", "/portfolios/pf1/edit",
+    );
+    expect(screen.getAllByText("known part only")).toHaveLength(2); // the fall and the score
+    expect(screen.getByRole("link", { name: /Health Score/ })).toHaveTextContent("known part only");
+    expect(screen.queryByText(/of net equity/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Test a change" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/most you could accept losing/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No material change/)).not.toBeInTheDocument();
   });
 
-  it("waits for every priority input before rendering a recommendation", () => {
-    state.insights = { ...state.insights, isLoading: true };
+  it("hides the Health Score when its data is too thin, and says why", () => {
+    q.score = loaded({ ...SCORE, metrics: { confidence: "low" } });
     render(<Today />);
-    expect(screen.queryByText("Review what changed")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("dashboard-active-score")).not.toBeInTheDocument();
+    expect(screen.getByText("Not enough data")).toBeInTheDocument();
+    expect(next()).toHaveTextContent("Your data needs attention");
   });
 
-  it("never greets with the email address (no display name set)", () => {
+  it("an account without a portfolio starts at the import page, with a labelled example", () => {
+    Object.assign(ctx, { hasPortfolios: false, current: null, activePortfolioId: null });
     render(<Today />);
-    const header = screen.getByRole("heading", { level: 1 });
-    expect(header).toHaveTextContent("Hi, there");
-    // The local part of the email must not leak into the chrome.
-    expect(document.body.textContent).not.toContain("risk.owner");
+    expect(screen.getByRole("link", { name: "Create a portfolio" })).toHaveAttribute("href", "/portfolios/new");
+    expect(screen.getByRole("link", { name: /example with made-up holdings/ })).toHaveAttribute(
+      "href", "/demo-risk-check",
+    );
   });
 
-  it("greets with the display name the user chose on /settings", () => {
-    auth.user = { ...auth.user, user_metadata: { username: "Brody" } };
+  it("a portfolio without holdings leads to its own edit page", () => {
+    Object.assign(ctx, { current: { id: "pf1", name: "Book A", holdings: {} } });
     render(<Today />);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Hi, Brody");
-    expect(document.body.textContent).not.toContain("risk.owner");
-  });
-
-  it("does not accept an empty confirmed preference as completed Risk Fit", () => {
-    state.riskFit = { data: { confirmed: true, risk_tolerance: null }, isLoading: false, isError: false, refetch: vi.fn() } as never;
-    render(<Today />);
-    expect(screen.getByRole("link", { name: "Set Risk Fit" })).toBeInTheDocument();
-  });
-
-  it("points a brand-new user at their score before Risk Fit", () => {
-    state.riskFit = { data: { confirmed: false, risk_tolerance: null }, isLoading: false, isError: false, refetch: vi.fn() } as never;
-    state.journey = { data: { ...state.journey.data, first_score_at: null }, isLoading: false, isError: false, refetch: vi.fn() } as never;
-    render(<Today />);
-    expect(screen.getByRole("link", { name: "See my score" })).toHaveAttribute("href", "/analyze?view=overview");
+    expect(screen.getByRole("link", { name: "Add holdings" })).toHaveAttribute("href", "/portfolios/pf1/edit");
   });
 });

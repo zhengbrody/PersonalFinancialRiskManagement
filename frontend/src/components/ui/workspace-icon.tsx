@@ -5,7 +5,10 @@ export type WorkspaceIconName =
   | "analyze"
   | "research"
   | "copilot"
-  | "arrow";
+  | "arrow"
+  | "chevron"
+  | "eye"
+  | "eye-off";
 
 const paths: Record<WorkspaceIconName, React.ReactNode> = {
   today: (
@@ -38,6 +41,14 @@ const paths: Record<WorkspaceIconName, React.ReactNode> = {
     </>
   ),
   arrow: <path d="M4 12h16m-6-6 6 6-6 6" />,
+  chevron: <path d="m6 9 6 6 6-6" />,
+  eye: (
+    <>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+      <circle cx="12" cy="12" r="2.75" />
+    </>
+  ),
+  "eye-off": <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12ZM4 20 20 4" />,
 };
 
 export function WorkspaceIcon({

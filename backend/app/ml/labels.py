@@ -38,7 +38,7 @@ def build_labels(prices: pd.Series, *, horizon: int = HORIZON) -> pd.Series:
     """Risk-state label per day from the FORWARD realized-vol LEVEL. The last
     ``horizon`` rows are NaN (no future yet) and are dropped before training."""
     prices = prices.astype(float)
-    daily = prices.pct_change()
+    daily = prices.pct_change(fill_method=None)
     # Forward realized vol over (t, t+h]: trailing-h std evaluated at t+h.
     fwd_vol = (daily.rolling(horizon).std() * np.sqrt(TRADING_DAYS)).shift(-horizon)
 

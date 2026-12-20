@@ -168,14 +168,12 @@ export function FloatingCopilot() {
       <button
         type="button"
         aria-label={open ? "Close Copilot" : "Ask Copilot"}
+        title={open ? "Close Copilot" : "Ask Copilot"}
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="fixed bottom-4 right-4 z-50 hidden h-12 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground shadow-lg transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background lg:flex"
+        className="fixed bottom-4 right-4 z-50 hidden h-12 w-12 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background lg:flex"
       >
         <ChatGlyph />
-        <span className="hidden sm:inline">
-          {open ? "Close" : "Ask Copilot"}
-        </span>
       </button>
     </>
   );

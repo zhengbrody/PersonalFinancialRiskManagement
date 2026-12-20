@@ -49,7 +49,7 @@ test("public pages keep readable layout and unique titles", async ({ page }, tes
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     const overflow = await page.evaluate(() => [...document.querySelectorAll("h1, button, input, select, th, td")]
       .filter(el => el.getClientRects().length)
-      .filter(el => { const r = el.getBoundingClientRect(); return r.left < -1 || r.right > innerWidth + 1; })
+      .filter(el => { const r = el.getBoundingClientRect(); return r.left < -1 || r.right > document.documentElement.clientWidth + 1; })
       .map(el => el.textContent));
     expect(overflow, path).toEqual([]);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", new RegExp(`${path === "/" ? "/?" : path}$`));

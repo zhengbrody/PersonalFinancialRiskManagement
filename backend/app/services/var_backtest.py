@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 from typing import Optional
 
+from libs.mindmarket_core.market_calendar import daily_returns
 from libs.mindmarket_core.var_coverage import coverage_tests
 
 from ..core.responses import APIError, server_error, unprocessable
@@ -79,7 +80,7 @@ def run_var_backtest(user) -> dict:
     w = pd.Series({t: weights[t] for t in avail})
     w = w / w.sum()
 
-    rets = price_frame[avail].pct_change().dropna(how="any")
+    rets = daily_returns(price_frame[avail]).dropna(how="any")
     port = rets.mul(w, axis=1).sum(axis=1)
     port = port.replace([np.inf, -np.inf], np.nan).dropna()
     n = int(len(port))
@@ -112,6 +113,7 @@ def run_var_backtest(user) -> dict:
 
     return {
         "n_days": n,
+        "left_out": sorted(set(holdings) - set(avail)),
         "mean_daily": _finite(mu),
         "vol_daily": _finite(sigma),
         "var_95": _finite(var_95),

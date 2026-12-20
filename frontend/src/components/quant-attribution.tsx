@@ -1,10 +1,8 @@
 "use client";
 
 /**
- * Performance-attribution tab for /quant. On-demand (heavy compute): KPIs
- * (tracking error / information ratio / hit ratio) + Brinson allocation vs
- * selection bars + factor-beta bars. Plain-language captions keep it readable
- * for a retail user. Deterministic — no credits.
+ * Today's holdings against the S&P 500, in Analyze > History. Runs on request
+ * (heavy compute) and uses no model and no credits.
  */
 
 import { useEffect } from "react";
@@ -18,15 +16,15 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HorizontalBarChart, type BarDatum } from "@/components/ui/bar-chart";
+import { DataTable, type Column } from "@/components/ui/data-table";
+import { TickerBadge } from "@/components/ui/ticker-badge";
 import { DataProvenance } from "@/components/data-provenance";
+import { day, pct, signedPct } from "@/lib/account-format";
 import { ApiError } from "@/lib/api";
 import { usePortfolioContext } from "@/lib/portfolio-context";
-import { useAttribution, type Attribution } from "@/lib/queries";
+import { useAttribution, type Attribution, type HoldingAgainstBenchmark } from "@/lib/queries";
 
-function pct(v: number | null | undefined, digits = 2): string {
-  if (v == null || Number.isNaN(v)) return "—";
-  return `${(v * 100).toFixed(digits)}%`;
-}
+const points = (v: number | null | undefined) => signedPct(v).replace("%", "");
 function num(v: number | null | undefined, digits = 2): string {
   if (v == null || Number.isNaN(v)) return "—";
   return v.toFixed(digits);
@@ -46,8 +44,8 @@ export function QuantAttribution() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          Where your return came from vs the S&amp;P 500 — sector bets
-          (allocation), stock picks (selection), and factor exposure.
+          Which of today&apos;s holdings kept up with the S&amp;P 500, and what
+          the mix moves with.
         </p>
         <Button size="sm" disabled={attr.isPending} onClick={() => attr.mutate()}>
           {attr.isPending ? "Computing…" : attr.data ? "Re-run" : "Run attribution"}
@@ -60,7 +58,7 @@ export function QuantAttribution() {
       {!attr.isPending && !attr.data && !err && (
         <Card>
           <CardContent className="py-6 text-sm text-muted-foreground">
-            Run attribution to break down your active return vs the benchmark.
+            Nothing has run yet.
           </CardContent>
         </Card>
       )}
@@ -71,43 +69,20 @@ export function QuantAttribution() {
 function AttributionResult({ data }: { data: Attribution }) {
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Kpi label="Active return (ann.)" value={pct(data.active_return_annual)} />
-        <Kpi label="Tracking error" value={pct(data.tracking_error)} />
-        <Kpi label="Information ratio" value={num(data.information_ratio)} />
-        <Kpi label="Hit ratio" value={pct(data.hit_ratio, 0)} />
-      </div>
-
-      {data.brinson && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Brinson decomposition</CardTitle>
-            <CardDescription>
-              Did your sector weighting (allocation) or your stock-picking
-              (selection) drive the active return?
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-4 p-4 md:grid-cols-2">
-            <dl className="space-y-1 text-sm">
-              <Row label="Allocation effect" value={pct(data.brinson.allocation_effect)} />
-              <Row label="Selection effect" value={pct(data.brinson.selection_effect)} />
-              <Row label="Interaction" value={pct(data.brinson.interaction_effect)} />
-              <Row
-                label="Total active"
-                value={pct(data.brinson.total_active_return)}
-                strong
-              />
-            </dl>
-            {data.brinson.sector_detail.length > 0 && (
-              <HorizontalBarChart
-                data={sectorBars(data)}
-                valueFormatter={(v) => `${v.toFixed(2)}%`}
-                ariaLabel="Sector total effect"
-              />
-            )}
-          </CardContent>
-        </Card>
+      {data.notes.length > 0 && (
+        <ul className="space-y-1 text-sm text-muted-foreground">
+          {data.notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
       )}
+      <AgainstTheMarket data={data} />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Kpi label="Points ahead, a year" value={points(data.active_return_annual)} />
+        <Kpi label="Tracking error" value={pct(data.tracking_error, 2)} />
+        <Kpi label="Information ratio" value={num(data.information_ratio)} />
+        <Kpi label="Days ahead of it" value={pct(data.hit_ratio, 0)} />
+      </div>
 
       {data.factor && (
         <Card>
@@ -115,7 +90,7 @@ function AttributionResult({ data }: { data: Attribution }) {
             <CardTitle className="text-base">Factor exposure</CardTitle>
             <CardDescription>
               How your portfolio loads on the big market factors (regression
-              betas). Alpha {pct(data.factor.alpha)} · R² {num(data.factor.r_squared)}.
+              betas). Alpha {pct(data.factor.alpha, 2)} · R² {num(data.factor.r_squared)}.
             </CardDescription>
           </CardHeader>
           <CardContent className="p-4">
@@ -129,21 +104,47 @@ function AttributionResult({ data }: { data: Attribution }) {
       )}
       <DataProvenance
         asOf={data.as_of}
-        source="Brinson + factor regression on daily yfinance closes"
+        source="Daily closing prices"
         observations={data.observations}
       />
     </div>
   );
 }
 
-function sectorBars(data: Attribution): BarDatum[] {
-  return (data.brinson?.sector_detail ?? [])
-    .filter((s) => s.total_effect != null)
-    .map((s) => ({
-      label: s.sector,
-      value: Math.round((s.total_effect as number) * 1000) / 10,
-      color: (s.total_effect as number) >= 0 ? "hsl(var(--primary))" : "hsl(var(--destructive))",
-    }));
+const COLUMNS: Column<HoldingAgainstBenchmark>[] = [
+  { key: "ticker", header: "Holding", render: (r) => <TickerBadge ticker={r.ticker} />, sortValue: (r) => r.ticker },
+  { key: "ahead", header: "Points added", align: "right", render: (r) => points(r.ahead), sortValue: (r) => r.ahead ?? -Infinity },
+  { key: "return", header: "Its return", align: "right", render: (r) => signedPct(r.period_return), sortValue: (r) => r.period_return ?? -Infinity },
+  { key: "weight", header: "Share", align: "right", render: (r) => pct(r.weight, 0), sortValue: (r) => r.weight },
+];
+
+function AgainstTheMarket({ data }: { data: Attribution }) {
+  const { portfolio_return: mix, benchmark_return: market } = data;
+  if (mix == null || market == null || data.holdings.length === 0) return null;
+  const gap = Math.round((mix - market) * 1000) / 10;
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">
+          {gap === 0
+            ? "Level with the S&P 500"
+            : `${Math.abs(gap).toFixed(1)} points ${gap > 0 ? "ahead of" : "behind"} the S&P 500`}
+        </CardTitle>
+        <CardDescription>
+          Today&apos;s holdings {signedPct(mix)}, the S&amp;P 500 {signedPct(market)}
+          {data.start_date && data.as_of && `, from ${day(data.start_date)} to ${day(data.as_of)}`}. Cash
+          is not counted, and this is not your account&apos;s own return.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2 p-4">
+        <DataTable rows={data.holdings} columns={COLUMNS} rowKey={(r) => r.ticker} initialSort={{ key: "ahead", dir: "desc" }} minWidth={300} />
+        <p className="text-xs text-muted-foreground">
+          Points added is a holding&apos;s share times how far its return was from the S&amp;P 500&apos;s.
+          They add up to the whole gap.
+        </p>
+      </CardContent>
+    </Card>
+  );
 }
 
 function factorBars(data: Attribution): BarDatum[] {
@@ -164,15 +165,6 @@ function Kpi({ label, value }: { label: string; value: string }) {
         <p className="font-mono text-2xl">{value}</p>
       </CardContent>
     </Card>
-  );
-}
-
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <div className={`flex justify-between border-b border-border/40 py-1 ${strong ? "font-medium" : ""}`}>
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-mono">{value}</dd>
-    </div>
   );
 }
 

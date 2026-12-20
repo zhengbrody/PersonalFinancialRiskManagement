@@ -362,7 +362,11 @@ def _statements(
             as_of=res.as_of,
             fetched_at=fetched,
             coverage=res.coverage,
-            note=f"{len(rows)}/{target} periods" if len(rows) < target else None,
+            note=(
+                f"{len(rows)} of {target} {'quarters' if period == 'quarter' else 'years'} available"
+                if len(rows) < target
+                else None
+            ),
         )
     )
     return [mapper(r) for r in rows[:limit]]

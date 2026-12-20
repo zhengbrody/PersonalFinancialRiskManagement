@@ -39,12 +39,14 @@ def smart_money(request: Request, user: AuthedUser = Depends(require_user)):
     from ...services import institutions as svc
     from ...services._common import active_tickers
 
-    raw = svc.smart_money_signals(active_tickers(user.access_token))
+    tickers = active_tickers(user.access_token)
+    raw = svc.smart_money_signals(tickers)
     signals = [SmartMoneySignal.model_validate(s) for s in raw]
     from datetime import datetime, timezone
 
     out = SmartMoneyOut(
         signals=signals,
+        filings_read=bool(raw) if tickers else None,
         as_of=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
     )
     return ok(out.model_dump(), request=request, started_at=started)

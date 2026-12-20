@@ -289,7 +289,9 @@ def _concentration_insight(score, positions, prev, confidence, now) -> Optional[
         pass
     elif prev_w is None:
         missing.append("no prior snapshot to compare against")
-    ticker = getattr(conc, "top_holding_ticker", None) or derived_ticker or "your largest holding"
+    ticker = str(
+        getattr(conc, "top_holding_ticker", None) or derived_ticker or "your largest holding"
+    )
     evidence = _with_ids(
         [
             _ev("Largest position weight", f"{cur * 100:.1f}%", "engine", "concentration"),
@@ -306,7 +308,9 @@ def _concentration_insight(score, positions, prev, confidence, now) -> Optional[
         kind="concentration",
         severity="high" if cur >= 0.40 else "watch",
         what_changed=(
-            f"A single position is {cur * 100:.1f}% of your book"
+            # Cash is left out here, so this can be above the share of assets
+            # shown on the holdings page.
+            f"{ticker[:1].upper()}{ticker[1:]} is {cur * 100:.1f}% of your invested money"
             + (
                 f" (was {prev_w * 100:.1f}% at the prior snapshot)."
                 if prev_w is not None and abs(cur - prev_w) >= 0.02
@@ -314,8 +318,8 @@ def _concentration_insight(score, positions, prev, confidence, now) -> Optional[
             )
         ),
         why_it_matters=(
-            "Above the one-quarter-of-book line, one name's bad day moves your "
-            "whole portfolio more than diversification can absorb."
+            "More than a quarter of your invested money is in one place, so its bad "
+            "day is a bad day for the whole account."
         ),
         evidence=evidence,
         confidence=confidence,

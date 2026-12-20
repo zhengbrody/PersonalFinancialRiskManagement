@@ -142,7 +142,7 @@ function InsightCard({
           type="button"
           onClick={onDismiss}
           aria-label={`Dismiss insight: ${insight.what_changed}`}
-          className="rounded p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+          className="min-w-11 shrink-0 rounded p-1 text-muted-foreground transition hover:bg-muted hover:text-foreground"
         >
           ✕
         </button>

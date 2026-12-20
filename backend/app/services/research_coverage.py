@@ -38,7 +38,7 @@ G_VALUATION = "Valuation"
 G_ANALYSTS = "Analysts & earnings"
 G_OWNERSHIP = "Ownership & insiders"
 G_NEWS = "News"
-G_DCF = "DCF assumptions"
+G_DCF = "Valuation model"
 
 
 def build_coverage(ticker: str) -> ResearchCoverageOut:
@@ -182,6 +182,20 @@ def _add(
         )
 
 
+# The blocks build_fact_pack names a provider for. Price, size and beta are part
+# of "profile"; ratios and margins are both part of "fundamentals".
+PACK_SOURCES = (
+    "profile",
+    "fundamentals",
+    "growth",
+    "momentum",
+    "analyst",
+    "ownership",
+    "insider",
+    "news",
+)
+
+
 def _factpack_rows(fp, fields: list, missing: list) -> None:
     if fp is None:
         for f, g, crit in (
@@ -213,15 +227,14 @@ def _factpack_rows(fp, fields: list, missing: list) -> None:
     stale = bool(getattr(getattr(fp, "cache", None), "stale", False))
     warn_blob = " ".join(getattr(fp.data_quality, "warnings", None) or [])
     reason = classify_missing_reason(warn_blob) if warn_blob else "empty"
-    refs = {r.field: r for r in (getattr(fp.data_quality, "sources", None) or [])}
+    # A block without a named provider is not credited to one.
+    credit: dict[str, tuple[str, Optional[str]]] = {
+        name: ("unavailable", None) for name in PACK_SOURCES
+    }
+    for ref in getattr(fp.data_quality, "sources", None) or []:
+        credit[ref.field] = (ref.source, ref.as_of)
 
-    def src(*keys: str, default: str = "yfinance") -> tuple[str, Optional[str]]:
-        for k in keys:
-            if k in refs:
-                return refs[k].source, refs[k].as_of
-        return default, getattr(fp, "as_of", None)
-
-    s, a = src("profile")
+    s, a = credit["profile"]
     _add(
         fields,
         missing,
@@ -234,7 +247,6 @@ def _factpack_rows(fp, fields: list, missing: list) -> None:
         stale=stale,
         reason=reason,
     )
-    s, a = src("price")
     _add(
         fields,
         missing,
@@ -247,7 +259,7 @@ def _factpack_rows(fp, fields: list, missing: list) -> None:
         stale=stale,
         reason=reason,
     )
-    s, a = src("momentum", "technicals")
+    s, a = credit["momentum"]
     _add(
         fields,
         missing,
@@ -260,7 +272,7 @@ def _factpack_rows(fp, fields: list, missing: list) -> None:
         stale=stale,
         reason=reason,
     )
-    s, a = src("ratios", "fundamentals")
+    s, a = credit["fundamentals"]
     _add(
         fields,
         missing,
@@ -293,10 +305,9 @@ def _factpack_rows(fp, fields: list, missing: list) -> None:
         fp.growth.revenue_cagr,
         critical=False,
         source="derived",
-        as_of=a,
+        as_of=credit["growth"][1],
         reason=reason,
     )
-    s, a = src("ratios", "valuation")
     _add(
         fields,
         missing,
@@ -321,7 +332,7 @@ def _factpack_rows(fp, fields: list, missing: list) -> None:
         stale=stale,
         reason=reason,
     )
-    s, a = src("analyst")
+    s, a = credit["analyst"]
     _add(
         fields,
         missing,
@@ -334,7 +345,7 @@ def _factpack_rows(fp, fields: list, missing: list) -> None:
         stale=stale,
         reason=reason,
     )
-    s, a = src("ownership")
+    s, a = credit["ownership"]
     _add(
         fields,
         missing,
@@ -347,7 +358,7 @@ def _factpack_rows(fp, fields: list, missing: list) -> None:
         stale=stale,
         reason=reason,
     )
-    s, a = src("insider")
+    s, a = credit["insider"]
     _add(
         fields,
         missing,
@@ -360,7 +371,7 @@ def _factpack_rows(fp, fields: list, missing: list) -> None:
         stale=stale,
         reason=reason,
     )
-    s, a = src("news")
+    s, a = credit["news"]
     _add(
         fields,
         missing,

@@ -18,6 +18,7 @@ Why anon key only (no service-role here):
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 from typing import Optional
 
 # `supabase-py` v2 client. Imported lazily inside get_supabase() so that
@@ -51,6 +52,16 @@ def _read_secret(key: str) -> str:
         return ""
 
 
+@lru_cache(maxsize=1)
+def _tls():
+    """The CA certificates, read once for the whole process. Reading them is
+    almost all of the cost of a client, and requests that did it at the same
+    time held each other up. Holds nothing about a user."""
+    import httpx
+
+    return httpx.create_ssl_context()
+
+
 def _build_client(access_token: Optional[str] = None):
     """Construct a Supabase client. Lazy imports keep this module
     importable on hosts that don't have supabase-py installed.
@@ -69,6 +80,7 @@ def _build_client(access_token: Optional[str] = None):
         )
 
     try:
+        import httpx
         from supabase.client import ClientOptions
 
         from supabase import create_client
@@ -84,6 +96,14 @@ def _build_client(access_token: Optional[str] = None):
     # as long as the Streamlit process is the same (it always is for a
     # single-instance EC2 deploy).
     options = ClientOptions(flow_type="pkce")
+    # Our own HTTP client per call, set up as the library would: only the
+    # certificates are shared between users.
+    options.httpx_client = httpx.Client(
+        verify=_tls(),
+        timeout=options.postgrest_client_timeout,
+        follow_redirects=True,
+        http2=True,
+    )
     client = create_client(url, key, options=options)
     if access_token:
         client.postgrest.auth(access_token)
