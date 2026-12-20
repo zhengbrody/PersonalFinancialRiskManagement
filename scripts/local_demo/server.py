@@ -36,10 +36,13 @@ yfinance.Ticker = market.Ticker
 import market_intelligence  # noqa: E402
 import volatility_scanner  # noqa: E402
 from backend.app.main import app  # noqa: E402,F401
-from backend.app.services import macro_data  # noqa: E402
+from backend.app.services import macro_data, research_peers  # noqa: E402
 
 macro_data._http_get = market.public_file
 market_intelligence._fetch_fear_greed_uncached = market.fear_greed
 market_intelligence.get_all_macro_news = market.headlines
 # Only the fictional companies are ranked: no made-up move is given to a real one.
 volatility_scanner.SP500_LIQUID_100 = list(market.LAST_CLOSE)
+research_peers._CURATED_BY_TICKER = {
+    one: [other for other in market.COMPANIES if other != one] for one in market.COMPANIES
+}
