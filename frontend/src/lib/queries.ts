@@ -2967,9 +2967,10 @@ export function useMarketNews() {
 
 const sentimentRowSchema = z.looseObject({
   ticker: z.string(),
-  score: z.number(),
+  score: z.number().nullable(), // null: not scored, `narrative` says why
   label: z.string(),
   narrative: z.string(),
+  headlines: z.array(z.string()).default([]),
   headline_count: z.number(),
 });
 export const sentimentSchema = z.looseObject({
@@ -2979,8 +2980,8 @@ export const sentimentSchema = z.looseObject({
 export type Sentiment = z.infer<typeof sentimentSchema>;
 export type SentimentRow = z.infer<typeof sentimentRowSchema>;
 
-/** Per-holding AI sentiment over the active portfolio. A mutation (explicit
- * user action — it spends credits). 429 on quota; data-only without a key. */
+/** How positive the headlines of each holding are. A mutation (explicit user
+ * action — it spends credits). 429 on quota. */
 export function usePortfolioSentiment() {
   const { accessToken } = useAuth();
   return useMutation<Sentiment, Error, void>({
