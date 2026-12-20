@@ -606,7 +606,7 @@ class TestSortingLogic:
     @patch("volatility_scanner._write_cache")
     @patch("volatility_scanner._batch_fetch_movers")
     def test_single_item(self, mock_fetch, mock_write, mock_read):
-        """With a single item, it appears in both gainers and losers."""
+        """A stock that rose is not also a loser."""
         data = [_make_ticker_data("SOLO", 2.5)]
         mock_fetch.return_value = data
 
@@ -614,8 +614,7 @@ class TestSortingLogic:
 
         assert len(result["top_gainers"]) == 1
         assert result["top_gainers"][0]["ticker"] == "SOLO"
-        assert len(result["top_losers"]) == 1
-        assert result["top_losers"][0]["ticker"] == "SOLO"
+        assert result["top_losers"] == []
 
     @patch("volatility_scanner._read_cache", return_value=None)
     @patch("volatility_scanner._write_cache")
@@ -628,7 +627,7 @@ class TestSortingLogic:
         result = scan_sp500_movers(top_n=3)
 
         assert len(result["top_gainers"]) == 3
-        assert len(result["top_losers"]) == 3
+        assert result["top_losers"] == []
         assert all(g["change_pct"] == 1.0 for g in result["top_gainers"])
 
     @patch("volatility_scanner._read_cache", return_value=None)
@@ -644,8 +643,8 @@ class TestSortingLogic:
 
         result = scan_sp500_movers(top_n=100)
 
-        assert len(result["top_gainers"]) == 2
-        assert len(result["top_losers"]) == 2
+        assert len(result["top_gainers"]) == 1
+        assert len(result["top_losers"]) == 1
 
     @patch("volatility_scanner._read_cache", return_value=None)
     @patch("volatility_scanner._write_cache")

@@ -284,7 +284,7 @@ def _batch_fetch_movers(tickers: List[str], max_workers: int = 10) -> List[Dict]
 
 
 def _rank_movers(rows: List[Dict], top_n: int) -> Dict:
-    """Gainers, losers and unusual volume for the latest session any row has.
+    """Gainers (rose), losers (fell) and unusual volume for the latest session.
     A row from an earlier session (a halted stock) is an old move, so it is left
     out. ``scan_date`` is that session, or None when nothing could be read."""
     session = max((d["session"] for d in rows), default=None)
@@ -292,8 +292,8 @@ def _rank_movers(rows: List[Dict], top_n: int) -> Dict:
         (d for d in rows if d["session"] == session), key=lambda d: d["change_pct"], reverse=True
     )
     return {
-        "top_gainers": rows[:top_n],
-        "top_losers": rows[-top_n:][::-1],  # worst first
+        "top_gainers": [d for d in rows if d["change_pct"] > 0][:top_n],
+        "top_losers": [d for d in reversed(rows) if d["change_pct"] < 0][:top_n],  # worst first
         "highest_volume": sorted(
             (d for d in rows if (d.get("avg_volume_ratio") or 0) > 2.0),
             key=lambda d: d["avg_volume_ratio"],

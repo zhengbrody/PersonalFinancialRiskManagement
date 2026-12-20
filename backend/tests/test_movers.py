@@ -110,3 +110,31 @@ def test_an_empty_scan_is_retried_before_a_good_one_expires(monkeypatch):
     )
     now[0] += 90
     assert [s.ticker for s in mm.get_movers().sectors] == ["XLE"]
+
+
+def test_a_day_when_nothing_rose_is_an_answer_and_is_kept(monkeypatch):
+    import volatility_scanner as vs
+    from backend.app.services import market_movers
+
+    calls = []
+    fell = {"ticker": "AAA", "name": "A", "change_pct": -1.2, "close": 1.0, "volume": 1}
+    monkeypatch.setattr(vs, "get_sector_performance", lambda: [])
+    monkeypatch.setattr(
+        vs,
+        "scan_sp500_movers",
+        lambda top_n: calls.append(1)
+        or {
+            "top_gainers": [],
+            "top_losers": [fell],
+            "highest_volume": [],
+            "scan_date": "2026-12-18",
+        },
+    )
+    now = [1000.0]
+    monkeypatch.setattr(market_movers.time, "monotonic", lambda: now[0])
+    market_movers.reset_cache()
+    assert [m.ticker for m in market_movers.get_movers().top_losers] == ["AAA"]
+    now[0] += 90
+    market_movers.get_movers()
+    assert len(calls) == 1
+    market_movers.reset_cache()

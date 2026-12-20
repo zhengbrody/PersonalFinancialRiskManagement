@@ -100,7 +100,7 @@ def get_movers(*, top_n: int = 8) -> MoversSnapshot:
         # legacy key is "highest_volume" — surfaced as "unusual_volume".
         unusual_volume=[_mover(d) for d in movers_raw.get("highest_volume", [])],
     )
-    found = snapshot.sectors or snapshot.top_gainers
+    found = snapshot.sectors or snapshot.scan_date
     _cache[key] = (
         time.monotonic() + (_CACHE_TTL_SECONDS if found else _FAILED_TTL_SECONDS),
         snapshot,
