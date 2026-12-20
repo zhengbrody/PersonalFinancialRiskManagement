@@ -68,7 +68,7 @@ const SECTIONED_ANSWER = {
     { key: "evidence", title: "Evidence", markdown: "- [E1] Health score: 720/1000", ai_generated: false },
     { key: "data_confidence", title: "Data confidence & missing data", markdown: "Data confidence: **medium**.", ai_generated: false },
     { key: "what_would_change", title: "What would change this conclusion", markdown: "Fresher data.", ai_generated: false },
-    { key: "simulation", title: "Simulation", markdown: "- [E2] Simulated market shock (default what-if assumption): -10%", ai_generated: false },
+    { key: "simulation", title: "Simulation", markdown: "- [E2] Every stock and fund you hold moves by (default assumption): -10%", ai_generated: false },
   ],
 };
 

@@ -102,7 +102,7 @@ def test_risk_reference_rows_are_deterministic():
     top = max(active, key=lambda p: p.market_value)
     top_row = next(r for r in rows if r["metric"].startswith("Largest position"))
     assert top.ticker in top_row["metric"]
-    assert top_row["yours"] == round(top.market_value / total, 4)
+    assert top_row["yours"] == f"{top.market_value / total:.1%}"
 
     # Every row has the four keys and a non-empty reference string.
     for r in rows:

@@ -12,7 +12,9 @@ platform's engines/providers, and with no LLM key the answer is still complete.
 from __future__ import annotations
 
 import logging
+import math
 import re
+from datetime import datetime, timezone
 from typing import Callable, Optional
 
 from ..schemas.copilot2 import CopilotAnswer, CopilotAnswerSection, EvidenceItem
@@ -573,16 +575,21 @@ def classify(
 # ── evidence formatting helpers ─────────────────────────────────────
 
 
+def _known(v) -> bool:
+    """A figure the engine could not work out is NaN: a float, and still unknown."""
+    return isinstance(v, (int, float)) and math.isfinite(v)
+
+
 def _money(v) -> Optional[str]:
-    return f"${v:,.0f}" if isinstance(v, (int, float)) else None
+    return f"${v:,.0f}" if _known(v) else None
 
 
 def _pct(v) -> Optional[str]:
-    return f"{v * 100:.1f}%" if isinstance(v, (int, float)) else None
+    return f"{v * 100:.1f}%" if _known(v) else None
 
 
 def _num(v, nd=2) -> Optional[str]:
-    return f"{v:.{nd}f}" if isinstance(v, (int, float)) else None
+    return f"{v:.{nd}f}" if _known(v) else None
 
 
 def _ev(label, value, source) -> Optional[EvidenceItem]:
@@ -688,42 +695,46 @@ def _parse_shock_pct(message: str) -> tuple[float, bool]:
     return 10.0, False
 
 
-def _simulation_evidence(message: str, score) -> list[EvidenceItem]:
-    """At most ONE deterministic first-order what-if (β × market shock) over the
-    caller's own book — the same arithmetic as the score page's mini-scenario.
-    Every input and output ships as an EvidenceItem (tool="simulation") so each
-    number in the Simulation section is traceable; the shock row's LABEL marks
-    it as a what-if assumption (user-specified or default), never an observed
-    market figure. Empty (→ the section renders an honest "cannot simulate
-    reliably") when beta / portfolio value are missing, non-positive, or the
-    grounding data quality is under the no-directional floor. Nothing is ever
-    executed."""
-    m = getattr(score, "metrics", None)
-    beta = getattr(m, "beta_to_benchmark", None) if m is not None else None
-    total = getattr(m, "total_value", None) if m is not None else None
-    if not isinstance(beta, (int, float)) or not isinstance(total, (int, float)):
-        return []
-    if beta <= 0 or total <= 0:
-        return []
-    quality = _score_quality(score)
-    if quality is not None and quality < 0.40:
+def _same_move(context, shock_pct: float):
+    """Today's what-if for this account: every stock and fund moves by the same
+    amount. Same valuation, same arithmetic, so both pages show one figure."""
+    from ..api.v1 import risk
+    from .account_overview import build_overview
+
+    value = risk.account_value(context, option_results=None)
+    now = datetime.now(timezone.utc)
+    return build_overview(context, value, shock_pct=shock_pct, generated_at=now).scenario
+
+
+def _simulation_evidence(message: str, loaded) -> list[EvidenceItem]:
+    """The answer's one what-if, as evidence rows so each figure can be traced. The
+    move is the user's own assumption or a stated default. What has no price here
+    (options too) is named as left out, and then there is no percentage. Without
+    an account or prices there are no rows, and the section says so."""
+    context = getattr(loaded, "active_context", None)
+    if context is None:
         return []
     shock, from_user = _parse_shock_pct(message)
-    shock_label = (
-        "Simulated market shock (your what-if assumption)"
-        if from_user
-        else "Simulated market shock (default what-if assumption)"
+    move = _same_move(context, -shock / 100)
+    if move is None or move.pnl_usd >= 0:
+        return []
+    whose = "your" if from_user else "default"
+    share = move.pct_of_net_equity
+    return _stamp(
+        _compact(
+            [
+                _ev(
+                    f"Every stock and fund you hold moves by ({whose} assumption)",
+                    f"-{shock:.0f}%",
+                    "engine",
+                ),
+                _ev("Your account would lose", f"-${-move.pnl_usd:,.0f}", "engine"),
+                _ev("As a share of your net equity", _pct(share), "engine"),
+                _ev("Left out of the simulation", ", ".join(move.excluded) or None, "engine"),
+            ]
+        ),
+        "simulation",
     )
-    impact_pct = beta * shock  # first-order market-beta estimate
-    impact_usd = total * impact_pct / 100.0
-    items = _compact(
-        [
-            _ev(shock_label, f"-{shock:.0f}%", "engine"),
-            _ev("Estimated portfolio impact (β × shock)", f"-{impact_pct:.1f}%", "engine"),
-            _ev("Estimated dollar impact", f"-${impact_usd:,.0f}", "engine"),
-        ]
-    )
-    return _stamp(items, "simulation")
 
 
 # ── per-intent evidence gathering ──────────────────────────────────
@@ -1206,7 +1217,7 @@ def _gather(
                 ev += _stamp(
                     _ticker_exposure_evidence(tickers, sp[0], dropped) or [], "ticker_exposure"
                 )
-                ev += safe("simulation", lambda: _simulation_evidence(message, sp[1])) or []
+                ev += safe("simulation", lambda: _simulation_evidence(message, sp)) or []
                 if any(t.upper() in dropped for t in tickers):
                     floor = min(floor if floor is not None else 1.0, 0.5)
         return ev, floor
@@ -1246,11 +1257,12 @@ def _gather(
     if intent == "explain_metric":
         ev = _definitions(message)
         # Attach the user's own current value when we have a portfolio.
-        score = safe("score", lambda: _load_score(user))
-        if score is not None:
-            ev += _stamp(_score_evidence(score), "portfolio_score")
-            ev += safe("simulation", lambda: _simulation_evidence(message, score)) or []
-        return ev, (_score_quality(score) if score is not None else None)
+        loaded = safe("score", lambda: _load_score_positions(user))
+        if loaded is None:
+            return ev, None
+        ev += _stamp(_score_evidence(loaded[1]), "portfolio_score")
+        ev += safe("simulation", lambda: _simulation_evidence(message, loaded)) or []
+        return ev, _score_quality(loaded[1])
 
     # Portfolio-grounded intents: diagnosis / scenario / tax-fee / action.
     score_positions = safe("score_pos", lambda: _load_score_positions(user))
@@ -1312,7 +1324,7 @@ def _gather(
         scans = safe("optimizer", lambda: _optimizer_scans(score, positions))
         for label, value in (scans or {}).items():
             ev.append(EvidenceItem(label=label, value=value, source="engine", tool="optimizer"))
-    ev += safe("simulation", lambda: _simulation_evidence(message, score)) or []
+    ev += safe("simulation", lambda: _simulation_evidence(message, score_positions)) or []
     # A portfolio answer's ceiling is the SCORE's own data quality. A queried
     # ticker that's HELD BUT UNPRICED makes THIS answer less reliable → clamp the
     # floor so conviction drops (F2).
@@ -1394,13 +1406,6 @@ def _risk_reference_evidence(score, positions) -> list[EvidenceItem]:
         )
         for row in build_risk_reference_comparison(score, positions)
     ]
-
-
-def _load_score(user):
-    from .copilot_context import load_positions_and_score
-
-    _positions, score = load_positions_and_score(user)
-    return score
 
 
 def _load_score_positions(user):
@@ -1558,24 +1563,29 @@ _FACT_TXT: dict[str, dict[str, str]] = {
         ),
         ("Biggest drag", "The biggest drag on the score is {v}.", "对评分拖累最大的是 {v}。"),
         (
-            "Simulated market shock (your what-if assumption)",
-            "The simulation below uses your own assumption: the market moves by {v}.",
-            "下方的模拟采用您的假设：市场变动 {v}。",
+            "Every stock and fund you hold moves by (your assumption)",
+            "The simulation below uses your own assumption: every stock and fund you hold moves by {v}.",
+            "下方的模拟采用您的假设：您持有的每只股票和基金都变动 {v}。",
         ),
         (
-            "Simulated market shock (default what-if assumption)",
-            "The simulation below assumes that the market moves by {v}.",
-            "下方的模拟假设市场变动 {v}。",
+            "Every stock and fund you hold moves by (default assumption)",
+            "The simulation below assumes that every stock and fund you hold moves by {v}.",
+            "下方的模拟假设您持有的每只股票和基金都变动 {v}。",
         ),
         (
-            "Estimated portfolio impact (β × shock)",
-            "In the simulation below, the portfolio falls by about {loss}.",
-            "在下方的模拟中，组合下跌约 {loss}。",
+            "Your account would lose",
+            "In the simulation below, your account loses about {loss}.",
+            "在下方的模拟中，您的账户大约亏损 {loss}。",
         ),
         (
-            "Estimated dollar impact",
-            "In the simulation below, the estimated loss is {loss}.",
-            "在下方的模拟中，估算亏损为 {loss}。",
+            "As a share of your net equity",
+            "In the simulation below, your net equity falls by about {loss}.",
+            "在下方的模拟中，您的净值大约下降 {loss}。",
+        ),
+        (
+            "Left out of the simulation",
+            "The simulation below leaves out {v}.",
+            "下方的模拟没有计入 {v}。",
         ),
         ("Price", "The last price we have is {v}.", "我们掌握的最新价格为 {v}。"),
         (
@@ -1622,6 +1632,33 @@ _FACT_TXT |= {
     )
 }
 _REFERENCE_PREFIX = "Risk reference — "
+# By metric: the user's own figure {v}, then the band it is usually read against.
+_REFERENCE_TXT = {
+    "Sharpe ratio": (
+        "Your Sharpe ratio is {v}. Above 1.0 is strong; broad share indexes have averaged about 0.4 to 0.6.",
+        "您的夏普比率为 {v}。高于 1.0 算较强，大盘指数长期大约在 0.4 到 0.6。",
+    ),
+    "Annual volatility": (
+        "Your yearly swing is about {v}. A moderate-risk portfolio is often 6% to 12%.",
+        "您的年化波动约为 {v}。中等风险的组合通常在 6% 到 12%。",
+    ),
+    "Max drawdown": (
+        "Your deepest past fall was {v}. Many investors review their risk after a 20% fall.",
+        "您过去最深的一次下跌为 {v}。许多投资者会在下跌 20% 后重新检查风险。",
+    ),
+    "Daily VaR (95%)": (
+        "Your bad-day loss (one day in twenty) is {v} or more. A common daily limit is 1% to 2%.",
+        "您在较差的一天（约每二十天一次）会亏损 {v} 或更多。常见的单日限度是 1% 到 2%。",
+    ),
+    "Beta to market": (
+        "Your beta to the market is {v}. A broad index fund is 1.0.",
+        "您对市场的贝塔为 {v}。大盘指数基金为 1.0。",
+    ),
+    "Largest position": (
+        "{t}, your largest holding, is {v} of your stocks and funds. Common guidance keeps one name near 5% to 10%.",
+        "您最大的持仓 {t} 占股票和基金的 {v}。常见的分散建议是单只约 5% 到 10%。",
+    ),
+}
 _ESTIMATE_TXT = {"en": " This is our estimate.", "zh": "这是我们的估算。"}
 
 _GAP_TXT = {
@@ -1682,11 +1719,14 @@ def _fact_sentence(e: EvidenceItem, lang: str) -> str:
         if text:
             lead = ticker + colon if ticker and "{t}" not in text[lang] else ""
             return lead + text[lang].format(v=value, loss=value.lstrip("-"), t=ticker) + note
-    label = e.label.removeprefix("↳ ")
-    if label.startswith(_REFERENCE_PREFIX):
-        near = "与常见参考值对比" if lang == "zh" else ", next to a common reference"
-        label = label.removeprefix(_REFERENCE_PREFIX) + near
-    return f"{label}{colon}{value}{stop}{note}"
+    if e.label.startswith(_REFERENCE_PREFIX):
+        name, _, held = e.label.removeprefix(_REFERENCE_PREFIX).partition(" (")
+        # "Daily VaR (95%)" is a name; "Largest position (AAPL)" names a holding.
+        text = _REFERENCE_TXT.get(name) or _REFERENCE_TXT.get(f"{name} ({held}")
+        if text:
+            yours = value.partition(" vs ")[0]
+            return text[lang == "zh"].format(v=yours, t=held.rstrip(")"))
+    return f"{e.label.removeprefix('↳ ')}{colon}{value}{stop}{note}"
 
 
 def _offer(evidence: list[EvidenceItem], lang: str) -> dict[str, dict[str, str]]:
@@ -2121,33 +2161,33 @@ def _render_evidence_md(evidence: list[EvidenceItem], lang: str) -> str:
 
 def _render_simulation_md(evidence: list[EvidenceItem], lang: str) -> str:
     sims = [e for e in evidence if e.tool == "simulation"]
+    zh = lang == "zh"
     if not sims:
-        if lang == "zh":
-            return "本回答无法提供可靠的模拟——它需要来自已验证数据的组合贝塔和市值，而本次回答缺少这些数据。"
+        if zh:
+            return "本回答没有可用的模拟：需要您所持股票和基金的当前价格，而这里没有。"
         return (
-            "No reliable simulation is available for this answer — it needs your "
-            "portfolio's beta and value from verified data, which this answer doesn't have."
+            "No simulation is available for this answer: it needs current prices for the "
+            "stocks and funds you hold, and they are missing here."
         )
     lines = "\n".join(f"- [{e.id}] {e.label}: {e.value}" for e in sims)
-    if lang == "zh":
+    if zh:
         intro = (
-            "基于您组合自身贝塔与下方市场冲击假设的一次确定性一阶模拟"
-            "（冲击是模拟输入的假设，并非实际市场跌幅；与情景页相同的算法）："
+            "针对您自己持仓的一次假设计算，与 Today 页面的算法相同："
+            "所有股票和基金同时变动同样的幅度。这个幅度是假设，并非已经发生的涨跌："
         )
         caveat = (
-            "这是估算而非预测：假设历史贝塔保持不变，且忽略二阶效应。"
-            "不会执行任何交易——可在情景页运行更深入的情景分析。"
+            "这是估算，不是预测：实际上各只持仓的涨跌不会相同。不会执行任何交易。"
+            "更多情形请看 Analyze 的 Stress test。"
         )
     else:
         intro = (
-            "One deterministic first-order what-if from your book's own beta and the "
-            "market-shock assumption below (a what-if input, not an observed market "
-            "move — the same arithmetic as the Scenarios page):"
+            "One what-if on your own holdings, worked out the same way as on Today: every "
+            "stock and fund moves by the same amount at once. The move is an assumption, not "
+            "something that happened:"
         )
         caveat = (
-            "An estimate, not a forecast: it assumes the historical beta holds and ignores "
-            "second-order effects. Nothing is executed — run deeper scenarios in the "
-            "Scenarios page."
+            "An estimate, not a forecast: real holdings do not all move by the same amount. "
+            "Nothing is traded. For more cases, open Stress test in Analyze."
         )
     return f"{intro}\n{lines}\n\n{caveat}"
 
