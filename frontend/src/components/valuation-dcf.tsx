@@ -362,7 +362,7 @@ function SensitivityTable({ s }: { s: DcfOutput["sensitivity"][number] }) {
               {s.row_label} down, {s.col_label.toLowerCase()} across
             </th>
             {s.cols.map((c) => (
-              <th key={c} scope="col" className="font-medium">
+              <th key={c} scope="col" className="pl-3 font-medium">
                 {pct(c)}
               </th>
             ))}
@@ -375,7 +375,7 @@ function SensitivityTable({ s }: { s: DcfOutput["sensitivity"][number] }) {
                 {pct(r)}
               </th>
               {s.values[i].map((v, j) => (
-                <td key={j}>{money(v)}</td>
+                <td key={j} className="pl-3">{money(v)}</td>
               ))}
             </tr>
           ))}
