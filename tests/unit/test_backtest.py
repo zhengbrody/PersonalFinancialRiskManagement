@@ -446,3 +446,36 @@ def test_downloaded_prices_are_not_filled(monkeypatch, tmp_path):
 
     prices = backtest_engine._download_prices(["AAA", "BBB"], "2024-01-02", "2024-01-08")
     assert prices["BBB"].isna().tolist() == [True, False, True, False]
+
+
+def test_momentum_does_not_earn_the_move_that_made_it_buy(monkeypatch):
+    """AAA jumps 50% on February's first session (S[21]), a rebalance day. It can
+    only be bought at that day's close, so nobody earns the jump."""
+    frame = pd.DataFrame({"AAA": 100.0, "BBB": 110.0, "SPY": 400.0}, index=S)
+    frame.iloc[:5, 1] = 100.0  # BBB leads until the jump
+    frame.iloc[21:, 0] = 150.0
+    monkeypatch.setattr(backtest_engine, "_download_prices", lambda tickers, *a, **k: frame)
+
+    result = run_momentum_backtest(
+        ["AAA", "BBB"],
+        start_date=f"{S[20]:%Y-%m-%d}",
+        end_date=f"{S[-1]:%Y-%m-%d}",
+        lookback=20,
+        top_n=1,
+    )
+    assert result.equity_curve.tolist() == pytest.approx([100_000] * 80)
+
+
+def test_a_rebalance_happens_at_that_days_close(monkeypatch):
+    frame = pd.DataFrame({"AAA": 100.0, "BBB": 100.0}, index=S)
+    frame.iloc[10:, 0] = 200.0
+    frame.iloc[21:, 0] = 220.0  # February's first session
+    frame.iloc[30:, 0] = 242.0
+    monkeypatch.setattr(backtest_engine, "_download_prices", lambda tickers, *a, **k: frame)
+
+    curve = run_backtest(
+        {"AAA": 0.5, "BBB": 0.5}, rebalance_freq="M", benchmark="", **_window_args()
+    ).equity_curve
+    # 500 of each. The 10th is worth 100,000 + 50,000; the 21st 110,000 + 50,000,
+    # which is then split 80,000 / 80,000. AAA's last 10% adds 8,000.
+    assert curve[[S[10], S[21], S[30]]].tolist() == pytest.approx([150_000, 160_000, 168_000])

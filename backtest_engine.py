@@ -507,20 +507,6 @@ def _simulate_portfolio(
     for i in range(n_days):
         dt = dates[i]
 
-        # Apply rebalance if this date is a rebalance date
-        if dt in weight_schedule:
-            new_w = weight_schedule[dt]
-            new_vec = np.zeros(len(tickers), dtype=np.float64)
-            for tk, w in new_w.items():
-                if tk in ticker_idx:
-                    new_vec[ticker_idx[tk]] = w
-
-            # Count trades: any position that changed
-            if i == 0 or not np.allclose(current_weights, new_vec, atol=1e-8):
-                changes = np.abs(new_vec - current_weights)
-                num_trades += int((changes > 1e-8).sum())
-                current_weights = new_vec.copy()
-
         if i == 0:
             equity[i] = initial_capital
         else:
@@ -533,6 +519,20 @@ def _simulate_portfolio(
             # w_new_j = w_old_j * (1 + r_j) / (1 + r_port)
             if 1.0 + port_ret != 0:
                 current_weights = current_weights * (1.0 + day_ret) / (1.0 + port_ret)
+
+        # Rebalance at this day's close: the new weights earn from the next row on
+        if dt in weight_schedule:
+            new_w = weight_schedule[dt]
+            new_vec = np.zeros(len(tickers), dtype=np.float64)
+            for tk, w in new_w.items():
+                if tk in ticker_idx:
+                    new_vec[ticker_idx[tk]] = w
+
+            # Count trades: any position that changed
+            if i == 0 or not np.allclose(current_weights, new_vec, atol=1e-8):
+                changes = np.abs(new_vec - current_weights)
+                num_trades += int((changes > 1e-8).sum())
+                current_weights = new_vec.copy()
 
     equity_series = pd.Series(equity, index=dates, name="portfolio_value")
     return equity_series, num_trades
