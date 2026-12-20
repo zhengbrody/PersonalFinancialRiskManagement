@@ -242,21 +242,21 @@ def build_risk_reference_comparison(
     if math.isfinite(m.annual_volatility):
         _row(
             "Annual volatility",
-            round(m.annual_volatility, 4),
+            f"{m.annual_volatility:.1%}",
             "6-12% annualized is a common moderate-risk reference band",
             _assess(m.annual_volatility, good_below=0.12),
         )
     if math.isfinite(m.max_drawdown):
         _row(
             "Max drawdown",
-            round(m.max_drawdown, 4),
+            f"{m.max_drawdown:.1%}",
             "a 20% drawdown is a common trigger for a de-risking review",
             _assess(m.max_drawdown, good_below=0.20),
         )
     if math.isfinite(m.var_95_daily):
         _row(
             "Daily VaR (95%)",
-            round(m.var_95_daily, 4),
+            f"{m.var_95_daily:.1%}",
             "1-2% of portfolio value per day is a common daily risk-budget reference",
             _assess(m.var_95_daily, good_below=0.02),
         )
@@ -275,7 +275,7 @@ def build_risk_reference_comparison(
         top_w = top.market_value / total
         _row(
             f"Largest position ({top.ticker})",
-            round(top_w, 4),
+            f"{top_w:.1%}",
             "common diversification references keep single names near 5-10%",
             _assess(top_w, good_below=0.10),
         )

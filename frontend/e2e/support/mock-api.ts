@@ -124,7 +124,7 @@ const COPILOT_ANSWER = {
       key: "simulation",
       title: "Simulation",
       markdown:
-        "- [E2] Simulated market shock (default what-if assumption): -10%",
+        "- [E2] Every stock and fund you hold moves by (default assumption): -10%",
     },
   ],
 };

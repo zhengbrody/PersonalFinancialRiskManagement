@@ -38,6 +38,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from backend.app.schemas.account_overview import ParallelShock  # noqa: E402
 from backend.app.schemas.copilot2 import SECTION_KEYS  # noqa: E402
 from backend.app.services import ai_eval  # noqa: E402
 from backend.app.services import copilot_router as cr  # noqa: E402
@@ -191,20 +192,27 @@ def patched_seams(fixture: dict, passthrough: frozenset | set | tuple = ()):
     score_fx = fx.get("score")
     if score_fx:
         score = _score_obj(score_fx)
-        loaded = ([], score)
-        if fx.get("account"):  # cash and loan as saved with the portfolio
-            loaded = LoadedCopilotContext(
-                positions=[],
-                score=score,
-                active_context=SimpleNamespace(
-                    portfolio_id="fixture", holdings={}, **fx["account"]
-                ),
-            )
+        loaded = LoadedCopilotContext(
+            positions=[],
+            score=score,
+            # "account": cash and loan as saved with the portfolio
+            active_context=SimpleNamespace(
+                portfolio_id="fixture", holdings={}, **(fx.get("account") or {})
+            ),
+        )
         put(cr, "_load_score_positions", lambda user, v=loaded: v)
-        put(cr, "_load_score", lambda user, s=score: s)
+        put(
+            cr,
+            "_same_move",
+            lambda context, shock_pct, v=score.metrics.total_value: ParallelShock(
+                shock_pct=shock_pct,
+                covers_whole_account=True,
+                pnl_usd=v * shock_pct,
+                pct_of_net_equity=shock_pct,
+            ),
+        )
     else:
         put(cr, "_load_score_positions", no_portfolio)
-        put(cr, "_load_score", no_portfolio)
 
     packs = fx.get("factpacks") or {}
     # Signatures below MIRROR production exactly — see _assert_call_compatible.

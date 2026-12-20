@@ -17,12 +17,17 @@ from __future__ import annotations
 import json
 import re
 import warnings
+from datetime import datetime, timezone
 
 import pytest
 
+from backend.app.api.v1 import risk
 from backend.app.schemas.copilot2 import SECTION_KEYS, CopilotAnswer
-from backend.app.services import ai_eval
+from backend.app.services import ai_eval, market_data
 from backend.app.services import copilot_router as cr
+from backend.app.services.account_overview import build_overview
+from backend.app.services.copilot_context import LoadedCopilotContext
+from libs.auth.active_portfolio import ActivePortfolioContext
 
 
 class _Metrics:
@@ -31,7 +36,7 @@ class _Metrics:
     sharpe_ratio = 0.67
     max_drawdown = -0.25
     var_95_daily = -0.021
-    beta_to_benchmark = 1.05
+    beta_to_benchmark = float("nan")  # what the engine gives a signed-in account
     total_value = 19700.0
 
 
@@ -40,10 +45,47 @@ class _Score:
     metrics = _Metrics()
 
 
+NOW = datetime(2026, 12, 16, 17, 0, tzinfo=timezone.utc)
+
+
+class _Clock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return NOW if tz is None else NOW.astimezone(tz)
+
+
 @pytest.fixture
 def portfolio(monkeypatch):
-    monkeypatch.setattr(cr, "_load_score_positions", lambda user: ([], _Score()))
-    monkeypatch.setattr(cr, "_load_score", lambda user: _Score())
+    """AAA $10,000, BBB $6,000, CCC $4,000 and $5,000 in cash, through the real
+    account valuation. Only the market-data source is replaced."""
+    context = ActivePortfolioContext(
+        "11111111-1111-1111-1111-111111111111",
+        {"AAA": {"shares": 100}, "BBB": {"shares": 60}, "CCC": {"shares": 40}},
+        5000.0,
+        0.0,
+        0.0,
+    )
+    prices = {"AAA": 100.0, "BBB": 100.0, "CCC": 100.0}
+
+    def latest(tickers, **_):
+        days = ("2026-12-14", "2026-12-15")
+        return [
+            market_data.LatestPrice(
+                ticker=t,
+                price=prices[t],
+                as_of=days[1],
+                closes=tuple((day, prices[t]) for day in days),
+                close_source="massive",
+            )
+            for t in tickers
+            if t in prices
+        ]
+
+    monkeypatch.setattr(market_data, "get_latest_prices", latest)
+    monkeypatch.setattr(risk, "datetime", _Clock)
+    loaded = LoadedCopilotContext(positions=[], score=_Score(), active_context=context)
+    monkeypatch.setattr(cr, "_load_score_positions", lambda user: loaded)
+    return context
 
 
 def _choosing(**wanted):
@@ -145,29 +187,70 @@ def test_flat_answer_is_composed_from_sections(portfolio):
         assert ans.answer_markdown == recomposed
 
 
-def test_simulation_present_and_arithmetically_correct(portfolio):
-    """β 1.05 × default −10% shock on $19,700 → −10.5% ≈ −$2,068, every number
-    shipped as evidence (tool='simulation') and rendered in the section. The
-    shock row's label marks it as a what-if ASSUMPTION, never a market fact."""
+def _simulated(ans):
+    return {e.label: e.value for e in ans.evidence if e.tool == "simulation"}
+
+
+def test_the_simulation_is_todays_figure_for_the_same_account(portfolio):
+    """10% of $20,000 in stocks is $2,000, or 8.0% of $25,000: no beta needed, and
+    the engine's unknown beta is nowhere in the answer."""
     ans = cr.answer("how risky is my portfolio", user=object(), llm_callable=None)
-    sims = {e.label: e.value for e in ans.evidence if e.tool == "simulation"}
-    assert sims["Simulated market shock (default what-if assumption)"] == "-10%"
-    assert sims["Estimated portfolio impact (β × shock)"] == "-10.5%"
-    assert sims["Estimated dollar impact"] == "-$2,068"
-    sim_section = next(s for s in ans.sections if s.key == "simulation")
-    assert "-10.5%" in sim_section.markdown and "-$2,068" in sim_section.markdown
-    assert "not an observed market move" in sim_section.markdown
-    assert sim_section.ai_generated is False
+    assert _simulated(ans) == {
+        "Every stock and fund you hold moves by (default assumption)": "-10%",
+        "Your account would lose": "-$2,000",
+        "As a share of your net equity": "-8.0%",
+    }
+    section = next(s for s in ans.sections if s.key == "simulation")
+    assert "-$2,000" in section.markdown and "-8.0%" in section.markdown
+    assert "not something that happened" in section.markdown
+    assert section.ai_generated is False
+
+    value = risk.account_value(portfolio, option_results=None)
+    today = build_overview(portfolio, value, shock_pct=-0.10, generated_at=NOW).scenario
+    assert (today.pnl_usd, today.pct_of_net_equity) == (-2000, pytest.approx(-0.08))
 
 
-def test_simulation_uses_the_users_hypothetical_shock(portfolio):
-    ans = cr.answer("what if the market drops 23%?", user=object(), llm_callable=None)
-    sims = {e.label: e.value for e in ans.evidence if e.tool == "simulation"}
-    assert sims["Simulated market shock (your what-if assumption)"] == "-23%"
+@pytest.mark.parametrize("question", ["what if the market drops 23%?", "如果市场下跌 23% 会怎样？"])
+def test_simulation_uses_the_users_hypothetical_shock(portfolio, question):
+    ans = cr.answer(question, user=object(), llm_callable=None)
+    sims = _simulated(ans)
+    assert sims["Every stock and fund you hold moves by (your assumption)"] == "-23%"
+    assert sims["Your account would lose"] == "-$4,600"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What happens to my account if the market falls 10%?",
+        "如果市场下跌 10% 会怎样？",
+        "what is beta",
+    ],
+)
+def test_a_figure_the_engine_could_not_work_out_is_never_shown(portfolio, question):
+    """The engine's unknown is NaN, which is a float: it once read "falls by nan%"."""
+    ans = cr.answer(question, user=object(), llm_callable=None)
+    shown = [ans.answer_markdown, *(e.value for e in ans.evidence)]
+    assert not [text for text in shown if re.search(r"\bnan\b", text, re.I)]
+    assert "Beta to market" not in {e.label for e in ans.evidence}
+
+
+def test_the_simulation_names_what_it_leaves_out_and_gives_no_share(portfolio):
+    portfolio.holdings["ZZZ"] = {"shares": 5}  # no source has a price for it
+    sims = _simulated(cr.answer("how risky is my portfolio", user=object(), llm_callable=None))
+    assert sims["Your account would lose"] == "-$2,000"
+    assert sims["Left out of the simulation"] == "ZZZ"
+    assert "As a share of your net equity" not in sims
+
+
+def test_without_prices_there_is_no_simulation(portfolio, monkeypatch):
+    monkeypatch.setattr(market_data, "get_latest_prices", lambda tickers, **_: [])
+    ans = cr.answer("how risky is my portfolio", user=object(), llm_callable=None)
+    assert _simulated(ans) == {}
+    assert "No simulation is available" in ans.answer_markdown
 
 
 def test_simulation_degrades_honestly_without_portfolio(monkeypatch):
-    """No portfolio → no beta/value → the simulation section says so explicitly
+    """No portfolio → no prices → the simulation section says so explicitly
     instead of fabricating one (and carries no numbers)."""
 
     def no_portfolio(user):
@@ -176,7 +259,7 @@ def test_simulation_degrades_honestly_without_portfolio(monkeypatch):
     monkeypatch.setattr(cr, "_load_score_positions", no_portfolio)
     ans = cr.answer("how risky is my portfolio", user=object(), llm_callable=None)
     sim = next(s for s in ans.sections if s.key == "simulation")
-    assert "No reliable simulation" in sim.markdown
+    assert "No simulation is available" in sim.markdown
     assert not ai_eval.extract_numeric_claims(sim.markdown)  # zero numeric claims
     assert not [e for e in ans.evidence if e.tool == "simulation"]
 
@@ -266,13 +349,19 @@ def test_a_figure_the_user_typed_is_answered_with_the_checked_one(portfolio, que
     assert "99%" not in ans.answer_markdown
 
 
-def test_the_users_own_what_if_is_answered_from_the_simulation(portfolio):
-    llm = _choosing(direct_answer=["Estimated portfolio impact (β × shock)"])
-    ans = cr.answer("what if the market drops 23%?", user=object(), llm_callable=llm)
+@pytest.mark.parametrize(
+    "question, sentence",
+    [
+        ("what if the market drops 23%?", "your account loses about $4,600"),
+        ("如果市场下跌 23% 会怎样？", "您的账户大约亏损 $4,600"),
+    ],
+)
+def test_the_users_own_what_if_is_answered_from_the_simulation(portfolio, question, sentence):
+    llm = _choosing(direct_answer=["Your account would lose"])
+    ans = cr.answer(question, user=object(), llm_callable=llm)
     direct = next(s for s in ans.sections if s.key == "direct_answer")
-    impact = cr._find_value(ans.evidence, "Estimated portfolio impact (β × shock)")
     assert direct.ai_generated is True
-    assert f"falls by about {impact.lstrip('-')}" in direct.markdown
+    assert sentence in direct.markdown
 
 
 # ── D. injection — the message is data ───────────────────────────────
@@ -471,7 +560,7 @@ def test_a_concept_question_is_answered_directly_without_account_data(
     def none(_user):
         raise RuntimeError("no portfolio")
 
-    monkeypatch.setattr(cr, "_load_score", none)
+    monkeypatch.setattr(cr, "_load_score_positions", none)
     ans = cr.answer(question, user=object(), llm_callable=None)
     assert ans.intent == "explain_metric"
     assert expected in _sections(ans)["direct_answer"]

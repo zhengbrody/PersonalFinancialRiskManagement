@@ -20,6 +20,7 @@ production setting is part of this change.
 | The diagnosis could say "Low risk" beside a High alert on the same page | Both read the same limits and the same numbers, and the diagnosis names only the checks it made |
 | Opening a company in Research called a paid model by itself. With no figures it still scored 40 to 80 out of 100 | Fixed rules score only the areas that have figures; the others say "No data". A model may only reorder the bull and bear points, on a click |
 | A headline score of 50 "Neutral" was shown when nothing had been scored | "Not scored", with the reason and the headlines. The model's own words are never shown |
+| Asked what a market fall would do, Copilot said "falls by nan%". It needed a market beta the engine never works out for a signed-in account | It gives the same figure as Today: every stock and fund moves by the stated amount. What has no price is named as left out |
 | A backtest gave 0% for days before a holding was listed, filled gaps with old prices, and paid momentum for the jump that made it buy | Only days on which every holding has a price are replayed. The page says when the period starts and why. Under 60 days there is no result. Trades happen at the day's close |
 | A stock that fell could be listed under "Top gainers", an unread 13F filing counted as "0 funds hold it", and a failed scan carried today's date | Gainers rose, losers fell, and unknown says unknown. A failed read is tried again within minutes |
 | Without the trained model the market page still said what "the next two weeks" would bring | It says the model is not available and describes today's volatility only |
@@ -132,6 +133,10 @@ Two faults were found only by running the whole product. Two copies of one
 background request, arriving together, could get "queue full" for a job that was
 already running. And the attribution split above showed two equal figures on screen,
 which no test had questioned. Both are fixed, with tests that fail without the fix.
+
+The `nan` answer was found only on the live site, by asking a real question about a real
+price history. Every test had given the score a made-up beta of about 1. The tests now use
+the value the engine really returns.
 
 Guards were removed one at a time in separate copies to see the matching test fail:
 more than 50 in the comparison code, 47 in Research, 20 in Today, 15 in the market
