@@ -861,3 +861,11 @@ class TestMoveDates:
         result = self.scan(tmp_path, {"AAA": {}})
         assert result["scan_date"] is None and result["top_gainers"] == []
         assert list(tmp_path.iterdir()) == []
+
+    def test_sectors_that_could_not_be_read_are_not_stored(self, tmp_path):
+        with (
+            patch("volatility_scanner.CACHE_DIR", str(tmp_path)),
+            patch("volatility_scanner.yf.Ticker", side_effect=lambda t: _history({})),
+        ):
+            assert get_sector_performance() == []
+        assert list(tmp_path.iterdir()) == []

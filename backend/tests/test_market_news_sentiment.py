@@ -192,3 +192,18 @@ def test_sentiment_cost_is_recorded_against_the_model_that_ran(
     )
     ((kind, row),) = rows
     assert kind == "analysis" and row["model"] == "deepseek-v4-flash" and row["cost_usd"] > 0
+
+
+def test_headlines_that_could_not_be_read_are_asked_for_again_soon(monkeypatch):
+    import market_intelligence as mi
+    from backend.app.services import market_news
+
+    now = [1000.0]
+    monkeypatch.setattr(market_news.time, "monotonic", lambda: now[0])
+    market_news.reset_cache()
+    monkeypatch.setattr(mi, "get_all_macro_news", lambda max_items=30: [])
+    assert market_news.get_macro_news()["items"] == []
+    monkeypatch.setattr(mi, "get_all_macro_news", lambda max_items=30: [{"title": "Back"}])
+    now[0] += 90
+    assert [i["title"] for i in market_news.get_macro_news()["items"]] == ["Back"]
+    market_news.reset_cache()
