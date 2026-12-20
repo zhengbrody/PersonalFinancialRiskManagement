@@ -12,6 +12,8 @@ const tick = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
   notation: "compact",
+  // Said outright: without it older engines write $120.0B and newer ones $120B.
+  minimumFractionDigits: 0,
   maximumFractionDigits: 1,
 });
 
