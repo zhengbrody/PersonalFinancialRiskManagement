@@ -1546,17 +1546,10 @@ export function useActiveScore() {
   });
 }
 
-// (The pre-FactPack /equity dossier hooks were removed 2026-06-11 — the
-// /research cockpit reads /research/fact_pack + /research/verdict only.)
 const fnum = z.number().nullish();
 const fstr = z.string().nullish();
 
-// ── ticker research 2.0 (FactPack cockpit) ──────────────────────────
-// Two-stage, same shape as the dossier flow above: useFactPack (fast,
-// authed, no credit) paints the cockpit; useResearchVerdict (authed +
-// credit-gated) phrases a verdict OVER the FactPack the cockpit already
-// fetched — so /verdict never re-hits the network.
-
+// ── ticker research: the company facts ──────────────────────────────
 const factPackValuationSchema = z.looseObject({
   pe: fnum,
   forward_pe: fnum,
@@ -1682,12 +1675,12 @@ export type FactPack = z.infer<typeof factPackSchema>;
 
 const verdictDimensionSchema = z.looseObject({
   name: z.string(), // valuation | growth | quality | momentum | risk
-  score: z.number(),
+  score: z.number().nullable(), // null: none of its inputs were available
   note: fstr,
 });
 export const researchVerdictSchema = z.looseObject({
-  rating: z.string(), // data screen: Strong | Favorable | Mixed | Weak | Very Weak (never buy/sell)
-  conviction: z.string(), // low | medium | high
+  rating: z.string(), // Strong | Favorable | Mixed | Weak | Very Weak | Insufficient data
+  conviction: z.string(), // none | low | medium | high
   summary: z.string(),
   dimensions: z.array(verdictDimensionSchema),
   catalysts: z.array(z.string()),
@@ -1697,19 +1690,6 @@ export const researchVerdictSchema = z.looseObject({
   data_confidence: dataConfidenceSchema.nullish(),
 });
 export type ResearchVerdict = z.infer<typeof researchVerdictSchema>;
-
-export const factPackResponseSchema = z.looseObject({
-  fact_pack: factPackSchema,
-});
-export type FactPackResponse = z.infer<typeof factPackResponseSchema>;
-
-export const researchVerdictResponseSchema = z.looseObject({
-  verdict: researchVerdictSchema,
-  fact_pack: factPackSchema,
-});
-export type ResearchVerdictResponse = z.infer<
-  typeof researchVerdictResponseSchema
->;
 
 // ── unified ticker news (FMP news + press releases + SEC, source-labeled) ──
 export const unifiedNewsItemSchema = z.looseObject({
@@ -2144,7 +2124,7 @@ export function useEarnings(ticker: string | null) {
   });
 }
 
-// ── AI thesis (LLM over deterministic evidence; credit-gated) ───────
+// ── bull and bear points ────────────────────────────────────────────
 export const thesisOutputSchema = z.looseObject({
   ticker: z.string(),
   bull_case: z.array(z.string()),
@@ -2153,9 +2133,7 @@ export const thesisOutputSchema = z.looseObject({
   what_would_change_view: z.array(z.string()),
   monitor_next_quarter: z.array(z.string()),
   questions_for_management: z.array(z.string()),
-  red_flags: z.array(z.string()),
-  ai_generated: z.boolean(),
-  flagged_numbers: z.array(z.string()),
+  ai_generated: z.boolean(), // a model picked the order of our sentences
   warnings: z.array(z.string()),
   disclaimer: z.string(),
 });
@@ -2163,7 +2141,8 @@ export type ThesisOutput = z.infer<typeof thesisOutputSchema>;
 const thesisResponseSchema = z.looseObject({ thesis: thesisOutputSchema });
 type ThesisResponse = z.infer<typeof thesisResponseSchema>;
 
-/** AI-grounded bull/bear thesis. Authed, credit-gated (mutation, on demand). */
+/** Ask a model which of the points to read first. Authed, credit-gated, only on
+ * a click. */
 export function useThesis() {
   const { accessToken } = useAuth();
   return useMutation<ThesisResponse, Error, { ticker: string }>({
@@ -2206,35 +2185,6 @@ export function useAnalystReport(ticker: string | null) {
   });
 }
 
-/** Fetch the deterministic FactPack for a ticker (fast, no credit). */
-export function useFactPack() {
-  const { accessToken } = useAuth();
-  return useMutation<FactPackResponse, Error, { ticker: string }>({
-    mutationFn: ({ ticker }) =>
-      apiFetch<FactPackResponse>(
-        `/api/v1/research/fact_pack/${encodeURIComponent(ticker)}`,
-        {
-          authToken: accessToken ?? undefined,
-          schema: factPackResponseSchema,
-        },
-      ),
-  });
-}
-
-/** Phrase an AI verdict over an already-fetched FactPack (credit-gated). */
-export function useResearchVerdict() {
-  const { accessToken } = useAuth();
-  return useMutation<ResearchVerdictResponse, Error, { fact_pack: FactPack }>({
-    mutationFn: (body) =>
-      apiFetch<ResearchVerdictResponse>("/api/v1/research/verdict", {
-        method: "POST",
-        body,
-        authToken: accessToken ?? undefined,
-        schema: researchVerdictResponseSchema,
-      }),
-  });
-}
-
 // ── consolidated research bundle (ONE fetch for the whole page) ─────────
 // Reuses every block schema above. A ticker search fans out to the providers
 // once (server-side, shared cache) instead of one fetch per tab.
@@ -2245,6 +2195,7 @@ export const researchBundleSchema = z.looseObject({
   data_confidence: z.number().nullish(),
   confidence_label: z.string().nullish(),
   fact_pack: factPackSchema.nullish(),
+  verdict: researchVerdictSchema.nullish(),
   financials: researchFactPackSchema.nullish(),
   dcf: dcfOutputSchema.nullish(),
   peers: peersOutputSchema.nullish(),
@@ -2256,9 +2207,8 @@ export type ResearchBundle = z.infer<typeof researchBundleSchema>;
 const researchBundleResponseSchema = z.looseObject({ bundle: researchBundleSchema });
 type ResearchBundleResponse = z.infer<typeof researchBundleResponseSchema>;
 
-/** Everything the consolidated research page needs in one fetch. Authed, no
- * credit; cached. Self-fetches by ticker (the page sets the active ticker on
- * search). The AI verdict + LLM thesis stay separate on-demand calls. */
+/** Everything the research page shows, in one fetch. Authed, no credit, no
+ * model; cached. */
 export function useResearchBundle(ticker: string | null) {
   const { accessToken } = useAuth();
   return useQuery<ResearchBundleResponse>({
