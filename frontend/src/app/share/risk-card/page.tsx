@@ -113,7 +113,7 @@ export default async function ShareRiskCardPage({ searchParams }: SP) {
             border: `1px solid ${C.hair}`,
           }}
         >
-          <span style={{ color: C.slate, fontSize: 16, fontWeight: 500 }}>{book.label}</span>
+          <h1 style={{ color: C.slate, fontSize: 16, fontWeight: 500, margin: 0 }}>{book.label}</h1>
           <div style={{ display: "flex", alignItems: "flex-end", flexWrap: "wrap", gap: 14 }}>
             <span style={{ ...display, color: C.paper, fontSize: 88, fontWeight: 400, lineHeight: 1 }}>
               {book.score}
