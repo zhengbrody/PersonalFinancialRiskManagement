@@ -42,7 +42,7 @@ const SOURCE_TYPE_TEXT: Record<string, string> = {
 
 // The typed missing-reason enum → plain English (rule #4 distinctions).
 const MISSING_REASON: Record<string, string> = {
-  no_key: "source credential unavailable — using public fallback data",
+  no_key: "no source connected",
   provider_error: "provider error",
   rate_limited: "rate limited",
   insufficient_history: "not enough history",
@@ -92,6 +92,16 @@ function fmtObsValue(field: string, v: number): string {
 
 function reasonLabel(m?: string | null): string {
   return (m && MISSING_REASON[m]) || m || "unavailable";
+}
+
+/** "price, revenue (no data returned) · news (rate limited)" */
+function missingByReason(missing: { field: string; missing_reason?: string | null }[]): string {
+  const groups = new Map<string, string[]>();
+  for (const { field, missing_reason } of missing) {
+    const reason = reasonLabel(missing_reason);
+    groups.set(reason, [...(groups.get(reason) ?? []), field.replace(/_/g, " ")]);
+  }
+  return [...groups].map(([reason, fields]) => `${fields.join(", ")} (${reason})`).join(" · ");
 }
 
 export function DataConfidence({
@@ -199,11 +209,7 @@ export function DataConfidence({
       {missing.length > 0 ? (
         <p className="mt-1.5 text-muted-foreground">
           <span className="font-medium text-foreground">Missing:</span>{" "}
-          {missing
-            .slice(0, 6)
-            .map((m) => `${m.field} (${reasonLabel(m.missing_reason)})`)
-            .join(", ")}
-          {missing.length > 6 ? ` +${missing.length - 6} more` : ""}
+          {missingByReason(missing)}
         </p>
       ) : null}
 

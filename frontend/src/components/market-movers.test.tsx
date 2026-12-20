@@ -53,5 +53,17 @@ describe("MarketMovers", () => {
     );
     renderWithQuery(<MarketMovers />);
     expect(await screen.findByText(/sector data unavailable/i)).toBeInTheDocument();
+    expect(screen.getAllByText("Unavailable right now.")).toHaveLength(3);
+    expect(screen.queryByText(/2026/)).not.toBeInTheDocument();
+  });
+
+  it("says when the moves happened, and tells none from unknown", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      mockJson({ ...MOVERS, data: { ...MOVERS.data, unusual_volume: [] } }),
+    );
+    renderWithQuery(<MarketMovers />);
+    expect(await screen.findByText(/last session, Jun 4/)).toBeInTheDocument();
+    expect(screen.getByText("None.")).toBeInTheDocument();
+    expect(screen.queryByText(/today/i)).not.toBeInTheDocument();
   });
 });

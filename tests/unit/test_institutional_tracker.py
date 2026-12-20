@@ -17,6 +17,8 @@ import os
 import time
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from institutional_tracker import (
     _TOP_INSTITUTIONS,
     CACHE_DIR,
@@ -630,7 +632,7 @@ class TestGetSmartMoneySignals:
     @patch("institutional_tracker.fetch_13f_holdings")
     def test_smart_money_signals_low_conviction(self, mock_fetch, tmp_path):
         """Ticker held by <5 institutions should get LOW signal."""
-        # Only return holdings for a few institutions, none holding XYZ
+        # Filings were read, and none of them holds KO
         fake_filing = [
             {
                 "filing_date": "2024-02-14",
@@ -650,12 +652,40 @@ class TestGetSmartMoneySignals:
 
         with patch("institutional_tracker.CACHE_DIR", str(tmp_path)):
             with patch("institutional_tracker._read_cache", return_value=None):
-                results = get_smart_money_signals(["XYZ"])
+                results = get_smart_money_signals(["KO"])
 
         assert len(results) == 1
-        assert results[0]["ticker"] == "XYZ"
+        assert results[0]["ticker"] == "KO"
         assert results[0]["signal"] == "LOW"
         assert results[0]["num_institutions"] == 0
+        assert results[0]["funds_checked"] == len(get_top_institutions())
+
+    @patch("institutional_tracker.fetch_13f_holdings")
+    def test_a_ticker_we_cannot_match_to_filings_is_unknown_not_zero(self, mock_fetch, tmp_path):
+        """Filings list CUSIPs. Without a CUSIP for SPY we cannot see who holds it."""
+        mock_fetch.return_value = [
+            {
+                "filing_date": "2024-02-14",
+                "holdings": [{"ticker": "78462F103", "cusip": "78462F103"}],
+            }
+        ]
+        with patch("institutional_tracker.CACHE_DIR", str(tmp_path)):
+            results = get_smart_money_signals(["SPY"])
+
+        assert results[0]["num_institutions"] is None
+        assert results[0]["crowding_score"] is None
+        assert results[0]["signal"] == "UNKNOWN"
+
+    @pytest.mark.parametrize("answer", [[], ConnectionError("EDGAR is down")])
+    @patch("institutional_tracker.fetch_13f_holdings")
+    def test_no_filing_read_means_no_answer_and_nothing_is_stored(
+        self, mock_fetch, answer, tmp_path
+    ):
+        """It used to say "0 funds hold it", and to keep saying it for a day."""
+        mock_fetch.side_effect = [answer] * 99 if answer == [] else answer
+        with patch("institutional_tracker.CACHE_DIR", str(tmp_path)):
+            assert get_smart_money_signals(["AAPL"]) == []
+        assert list(tmp_path.iterdir()) == []
 
     @patch("institutional_tracker.fetch_13f_holdings")
     def test_smart_money_signals_empty_portfolio(self, mock_fetch, tmp_path):
@@ -771,6 +801,10 @@ class TestGetSmartMoneySignals:
         assert len(results) == 1
         assert results[0]["ticker"] == "AAPL"
         assert results[0]["num_institutions"] > 0
+        # The count is out of the funds that could be read, not out of all of them.
+        assert results[0]["funds_checked"] == results[0]["num_institutions"]
+        assert results[0]["funds_checked"] < len(get_top_institutions())
+        assert results[0]["crowding_score"] == 1.0
 
 
 # ══════════════════════════════════════════════════════════════

@@ -134,3 +134,60 @@ def test_institution_detail(test_client, mint_token, fake_tracker):
     assert data["name"] == "Berkshire Hathaway"
     assert data["holdings"][0]["ticker"] == "AAPL"
     assert data["changes"]["new_positions"][0]["ticker"] == "GOOG"
+
+
+def test_filings_that_could_not_be_read_are_said_to_be_missing(
+    test_client, mint_token, fake_active, monkeypatch
+):
+    import institutional_tracker as it
+
+    monkeypatch.setattr(it, "get_smart_money_signals", lambda tickers: [])
+    url = "/api/v1/institutions/smart_money"
+    data = test_client.get(url, headers=_auth(mint_token)).json()["data"]
+    assert data["signals"] == [] and data["filings_read"] is False
+
+    monkeypatch.setattr(
+        it, "get_smart_money_signals", lambda tickers: [{"ticker": "NVDA", "funds_checked": 30}]
+    )
+    data = test_client.get(url, headers=_auth(mint_token)).json()["data"]
+    assert data["filings_read"] is False, "asked again too soon"
+
+
+def test_a_failed_read_is_retried_long_before_a_good_one(monkeypatch):
+    import institutional_tracker as it
+    from backend.app.services import institutions as svc
+
+    now = [1000.0]
+    monkeypatch.setattr(svc.time, "monotonic", lambda: now[0])
+    answers = [[], [{"ticker": "NVDA"}], [{"ticker": "OLD"}]]
+    monkeypatch.setattr(it, "get_smart_money_signals", lambda tickers: answers.pop(0))
+    assert svc.smart_money_signals(["NVDA"]) == []
+    now[0] += 10 * 60
+    assert svc.smart_money_signals(["NVDA"]) == [{"ticker": "NVDA"}]
+    now[0] += 60 * 60
+    assert svc.smart_money_signals(["NVDA"]) == [{"ticker": "NVDA"}]
+
+
+def test_a_fund_that_could_not_be_read_is_asked_again(fake_tracker, monkeypatch):
+    from backend.app.services import institutions as svc
+
+    now = [1000.0]
+    monkeypatch.setattr(svc.time, "monotonic", lambda: now[0])
+    good = fake_tracker.summarize_top_holdings
+    monkeypatch.setattr(fake_tracker, "summarize_top_holdings", lambda cik, n=20: [])
+    assert svc.institution_detail("0001067983")["holdings"] == []
+    monkeypatch.setattr(fake_tracker, "summarize_top_holdings", good)
+    now[0] += 10 * 60
+    assert svc.institution_detail("0001067983")["holdings"]
+
+
+def test_a_portfolio_with_nothing_to_look_up_is_not_a_failed_read(
+    test_client, mint_token, monkeypatch
+):
+    import libs.auth.active_portfolio as ap
+
+    monkeypatch.setattr(ap, "get_active_holdings", lambda access_token=None: {})
+    data = test_client.get("/api/v1/institutions/smart_money", headers=_auth(mint_token)).json()[
+        "data"
+    ]
+    assert data["filings_read"] is None

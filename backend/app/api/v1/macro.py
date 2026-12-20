@@ -13,7 +13,7 @@ import time
 
 from fastapi import APIRouter, Query, Request
 
-from ...core.responses import ok, server_error, service_unavailable, unprocessable
+from ...core.responses import ok, service_unavailable, unprocessable
 from ...schemas.envelope import Envelope
 from ...schemas.macro import (
     MoverRowOut,
@@ -80,14 +80,14 @@ def get_series(
         results = macro_data.get_fred_series_batch(raw, days=days)
     except Exception as exc:
         _logger.warning("macro.series.fetch_failed err=%s", exc)
-        raise server_error("FRED fetch failed.", reason=type(exc).__name__) from exc
+        raise service_unavailable(
+            "FRED is temporarily unavailable.", reason=type(exc).__name__
+        ) from exc
 
-    # Batch tolerates per-series failure (one delisted-or-broken series
-    # shouldn't kill the dashboard). But when every requested series
-    # fails, that's not a "success with empty data" — surface 500 so
-    # the UI shows the right error state.
+    # One delisted or broken series does not fail the batch. When every one
+    # fails, FRED is down: a 503, as for the Treasury curve below.
     if raw and not results:
-        raise server_error("FRED fetch failed for every requested series.")
+        raise service_unavailable("FRED is temporarily unavailable.")
 
     payload = SeriesBatchResponse(
         series=[

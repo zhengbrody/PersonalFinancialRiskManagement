@@ -39,7 +39,11 @@ describe("<DataConfidence>", () => {
           critical_coverage: 0.25,
           conviction_cap: "none",
           directional_allowed: false,
-          missing: [{ field: "fundamentals", source: "unavailable", missing_reason: "no_key", coverage: 0 }],
+          missing: [
+            { field: "company_profile", source: "unavailable", missing_reason: "no_key", coverage: 0 },
+            { field: "news", source: "unavailable", missing_reason: "rate_limited", coverage: 0 },
+            { field: "fundamentals", source: "unavailable", missing_reason: "no_key", coverage: 0 },
+          ],
           reason_codes: [
             { code: "critical_coverage_below_40", severity: "high", detail: "Only 25% of critical inputs." },
           ],
@@ -50,7 +54,7 @@ describe("<DataConfidence>", () => {
     expect(screen.getByText(/Not enough data for a directional read/)).toBeInTheDocument();
     // the missing dataset + its typed reason are surfaced in plain English
     expect(
-      screen.getByText(/fundamentals \(source credential unavailable/),
+      screen.getByText(/company profile, fundamentals \(no source connected\) · news \(rate limited\)/),
     ).toBeInTheDocument();
     expect(screen.getByText(/Only 25% of critical inputs/)).toBeInTheDocument();
   });

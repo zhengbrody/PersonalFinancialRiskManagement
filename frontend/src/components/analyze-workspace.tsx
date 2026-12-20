@@ -207,14 +207,16 @@ export function AnalyzeWorkspace() {
       )}
       {visited.has("drivers") && (
         <StagePanel view="drivers" active={view === "drivers"}>
-          <DriversStage
-            onFirstLoad={() => {
-              // The successful report response stamps this milestone on the
-              // server.  The browser records analytics only; it cannot claim
-              // that a deterministic driver report completed.
-              track("journey_step_completed", { step: "drivers" }); // stage enum only
-            }}
-          />
+          <NeedsPortfolio>
+            <DriversStage
+              onFirstLoad={() => {
+                // The successful report response stamps this milestone on the
+                // server.  The browser records analytics only; it cannot claim
+                // that a deterministic driver report completed.
+                track("journey_step_completed", { step: "drivers" }); // stage enum only
+              }}
+            />
+          </NeedsPortfolio>
         </StagePanel>
       )}
       {visited.has("stress") && (
@@ -238,7 +240,9 @@ export function AnalyzeWorkspace() {
       )}
       {visited.has("history") && (
         <StagePanel view="history" active={view === "history"}>
-          <HistoryStage />
+          <NeedsPortfolio>
+            <HistoryStage />
+          </NeedsPortfolio>
         </StagePanel>
       )}
       <footer className="flex justify-end border-t border-border pt-5">
@@ -573,6 +577,15 @@ export function stageRunKey(
   return bookLoading
     ? undefined
     : runKeyForActivePortfolio(userId, activePortfolioId);
+}
+
+/** For the stages that only make sense with holdings: their analyses do not run
+ *  for a user who has none. */
+function NeedsPortfolio({ children }: { children: React.ReactNode }) {
+  const books = useMyPortfolios();
+  if (books.data?.portfolios.length !== 0) return children;
+  // A list that is refetching may be about to show the book just created.
+  return books.isFetching ? <Skeleton className="h-64 w-full" /> : <NoPortfolio />;
 }
 
 function NoPortfolio() {

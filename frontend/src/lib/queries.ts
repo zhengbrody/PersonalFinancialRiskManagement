@@ -2624,14 +2624,15 @@ export function useRiskAlerts(input: RiskAlertsInput | null) {
 // ── institutions: SEC 13F smart money ───────────────────────────────
 export const smartMoneySignalSchema = z.looseObject({
   ticker: z.string(),
-  num_institutions: z.number(),
-  crowding_score: z.number(),
+  num_institutions: z.number().nullable(),
+  funds_checked: z.number().nullish(),
   top_holders: z.array(z.string()),
   signal: z.string(),
 });
 export type SmartMoneySignal = z.infer<typeof smartMoneySignalSchema>;
 export const smartMoneySchema = z.looseObject({
   signals: z.array(smartMoneySignalSchema),
+  filings_read: z.boolean().nullish(),
 });
 
 const institutionRowSchema = z.looseObject({ name: z.string(), cik: z.string() });

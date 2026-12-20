@@ -16,6 +16,7 @@ from ._common import safe
 
 # Movers update intraday; ~10 min staleness is invisible and cheap on yfinance.
 _CACHE_TTL_SECONDS = 600
+_FAILED_TTL_SECONDS = 60
 _cache: dict[str, tuple[float, "MoversSnapshot"]] = {}
 
 
@@ -99,5 +100,9 @@ def get_movers(*, top_n: int = 8) -> MoversSnapshot:
         # legacy key is "highest_volume" — surfaced as "unusual_volume".
         unusual_volume=[_mover(d) for d in movers_raw.get("highest_volume", [])],
     )
-    _cache[key] = (time.monotonic() + _CACHE_TTL_SECONDS, snapshot)
+    found = snapshot.sectors or snapshot.top_gainers
+    _cache[key] = (
+        time.monotonic() + (_CACHE_TTL_SECONDS if found else _FAILED_TTL_SECONDS),
+        snapshot,
+    )
     return snapshot

@@ -246,6 +246,21 @@ describe("AnalyzeWorkspace", () => {
     expect(screen.queryByText("error")).not.toBeInTheDocument();
   });
 
+  it.each(["drivers", "history"])(
+    "does not run the %s analyses for a user with no portfolio",
+    (view) => {
+      searchState.view = view;
+      Object.assign(scoreState, { data: undefined, isError: true });
+      booksState.data = { portfolios: [] };
+      reportError.on = true;
+      render(<AnalyzeWorkspace />);
+      expect(screen.getByText("No portfolio yet")).toBeInTheDocument();
+      expect(reportMutate).not.toHaveBeenCalled();
+      expect(screen.queryByText("error")).not.toBeInTheDocument();
+      expect(screen.queryByText(/backtest/i)).not.toBeInTheDocument();
+    },
+  );
+
   it("does not claim there is no portfolio while the list is still catching up", () => {
     Object.assign(scoreState, { data: undefined, isError: true });
     Object.assign(booksState, { data: { portfolios: [] }, isFetching: true });

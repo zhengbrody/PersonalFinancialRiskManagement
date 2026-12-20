@@ -5,8 +5,9 @@
  *
  * `SmartMoneySignals` ranks the user's holdings by institutional conviction;
  * `InstitutionDeepDive` lets them pick a top filer and see its top holdings +
- * quarter-over-quarter position changes. All data is free SEC EDGAR, fail-soft
- * server-side, so these render "—"/empty rather than erroring.
+ * quarter-over-quarter position changes. All data is free SEC EDGAR. A filing
+ * that could not be read, or a ticker that cannot be matched to one, is said to
+ * be unknown: it is never shown as "0 funds".
  */
 
 import { useState } from "react";
@@ -40,6 +41,12 @@ function signalLabel(s: string): string {
   return s === "HIGH_CONVICTION" ? "High conviction" : s === "MODERATE" ? "Moderate" : "Low";
 }
 
+function heldBy({ num_institutions: n, funds_checked: checked }: SmartMoneySignal): string {
+  if (n == null) return "Cannot be matched to fund filings yet";
+  if (checked) return `${n} of ${checked} funds checked hold it`;
+  return `${n} fund${n === 1 ? " holds" : "s hold"} it`;
+}
+
 export function SmartMoneySignals() {
   const q = useSmartMoney();
   const signals = q.data?.signals ?? [];
@@ -62,8 +69,9 @@ export function SmartMoneySignals() {
         )}
         {!q.isLoading && signals.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            No institutional signals yet — add holdings to your portfolio, or the
-            13F data is still warming up (it can take a moment on first load).
+            {q.data?.filings_read === null
+              ? "Add holdings to see which funds own them too."
+              : "Fund filings could not be read just now, so we cannot say who holds your positions. Try again in a few minutes."}
           </p>
         )}
         {signals.map((s: SmartMoneySignal) => (
@@ -73,18 +81,20 @@ export function SmartMoneySignals() {
           >
             <div className="flex items-center gap-3">
               <span className="font-mono font-medium">{s.ticker}</span>
-              <span
-                className={cn(
-                  "rounded-full border px-2 py-0.5 text-xs font-semibold",
-                  SIGNAL_STYLE[s.signal] ?? SIGNAL_STYLE.LOW,
-                )}
-              >
-                {signalLabel(s.signal)}
-              </span>
+              {s.num_institutions != null && (
+                <span
+                  className={cn(
+                    "rounded-full border px-2 py-0.5 text-xs font-semibold",
+                    SIGNAL_STYLE[s.signal] ?? SIGNAL_STYLE.LOW,
+                  )}
+                >
+                  {signalLabel(s.signal)}
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-4 text-sm">
               <span className="text-muted-foreground">
-                {s.num_institutions} fund{s.num_institutions === 1 ? "" : "s"} hold it
+                {heldBy(s)}
               </span>
               {s.top_holders.length > 0 && (
                 <span className="hidden max-w-[22ch] truncate text-xs text-muted-foreground sm:inline">
@@ -166,7 +176,7 @@ export function InstitutionDeepDive() {
                   filterKey="ticker"
                   initialSort={{ key: "pct", dir: "desc" }}
                   minWidth={420}
-                  emptyText="No holdings parsed for this fund."
+                  emptyText="This fund's filing could not be read just now. Try again in a few minutes."
                 />
               </div>
             </div>

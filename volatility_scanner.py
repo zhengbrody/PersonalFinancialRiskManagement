@@ -264,6 +264,7 @@ def _fetch_ticker_day_data(ticker: str) -> Optional[Dict]:
             "close": round(close, 2),
             "volume": int(volume) if volume else None,
             "avg_volume_ratio": avg_volume_ratio,
+            "session": hist.index[-1].strftime("%Y-%m-%d"),
         }
     except Exception as exc:
         logger.warning("fetch_ticker_failed", ticker=ticker, error=str(exc))
@@ -280,6 +281,26 @@ def _batch_fetch_movers(tickers: List[str], max_workers: int = 10) -> List[Dict]
             if data is not None:
                 results.append(data)
     return results
+
+
+def _rank_movers(rows: List[Dict], top_n: int) -> Dict:
+    """Gainers, losers and unusual volume for the latest session any row has.
+    A row from an earlier session (a halted stock) is an old move, so it is left
+    out. ``scan_date`` is that session, or None when nothing could be read."""
+    session = max((d["session"] for d in rows), default=None)
+    rows = sorted(
+        (d for d in rows if d["session"] == session), key=lambda d: d["change_pct"], reverse=True
+    )
+    return {
+        "top_gainers": rows[:top_n],
+        "top_losers": rows[-top_n:][::-1],  # worst first
+        "highest_volume": sorted(
+            (d for d in rows if (d.get("avg_volume_ratio") or 0) > 2.0),
+            key=lambda d: d["avg_volume_ratio"],
+            reverse=True,
+        ),
+        "scan_date": session,
+    }
 
 
 # ══════════════════════════════════════════════════════════════
@@ -314,33 +335,14 @@ def scan_sp500_movers(top_n: int = 20) -> Dict:
         return cached
 
     logger.info("scan_sp500_movers_start", n_tickers=len(SP500_LIQUID_100), top_n=top_n)
-    all_data = _batch_fetch_movers(SP500_LIQUID_100)
-
-    # Sort for gainers (desc) and losers (asc)
-    sorted_by_change = sorted(all_data, key=lambda d: d["change_pct"], reverse=True)
-    top_gainers = sorted_by_change[:top_n]
-    top_losers = sorted_by_change[-top_n:][::-1]  # worst first
-
-    # Unusual volume: avg_volume_ratio > 2.0
-    highest_volume = sorted(
-        [d for d in all_data if d.get("avg_volume_ratio") and d["avg_volume_ratio"] > 2.0],
-        key=lambda d: d["avg_volume_ratio"],
-        reverse=True,
-    )
-
-    result = {
-        "top_gainers": top_gainers,
-        "top_losers": top_losers,
-        "highest_volume": highest_volume,
-        "scan_date": datetime.now().strftime("%Y-%m-%d"),
-    }
-
-    _write_cache(cache_path, result)
+    result = _rank_movers(_batch_fetch_movers(SP500_LIQUID_100), top_n)
+    if result["scan_date"]:
+        _write_cache(cache_path, result)
     logger.info(
         "scan_sp500_movers_done",
-        gainers=len(top_gainers),
-        losers=len(top_losers),
-        unusual_vol=len(highest_volume),
+        gainers=len(result["top_gainers"]),
+        losers=len(result["top_losers"]),
+        unusual_vol=len(result["highest_volume"]),
     )
     return result
 
@@ -375,27 +377,10 @@ def scan_portfolio_movers(tickers: List[str], top_n: int = 10) -> Dict:
         return cached
 
     logger.info("scan_portfolio_movers_start", n_tickers=len(tickers), top_n=top_n)
-    all_data = _batch_fetch_movers(tickers)
-
-    sorted_by_change = sorted(all_data, key=lambda d: d["change_pct"], reverse=True)
-    top_gainers = sorted_by_change[:top_n]
-    top_losers = sorted_by_change[-top_n:][::-1]
-
-    highest_volume = sorted(
-        [d for d in all_data if d.get("avg_volume_ratio") and d["avg_volume_ratio"] > 2.0],
-        key=lambda d: d["avg_volume_ratio"],
-        reverse=True,
-    )
-
-    result = {
-        "top_gainers": top_gainers,
-        "top_losers": top_losers,
-        "highest_volume": highest_volume,
-        "scan_date": datetime.now().strftime("%Y-%m-%d"),
-    }
-
-    _write_cache(cache_path, result)
-    logger.info("scan_portfolio_movers_done", n_results=len(all_data))
+    result = _rank_movers(_batch_fetch_movers(tickers), top_n)
+    if result["scan_date"]:
+        _write_cache(cache_path, result)
+    logger.info("scan_portfolio_movers_done", n_results=len(result["top_gainers"]))
     return result
 
 
@@ -791,7 +776,8 @@ def get_sector_performance() -> List[Dict]:
     # Sort by daily change descending
     results.sort(key=lambda d: d["change_pct"], reverse=True)
 
-    _write_cache(cache_path, results)
+    if results:
+        _write_cache(cache_path, results)
     logger.info("sector_performance_done", n_sectors=len(results))
     return results
 

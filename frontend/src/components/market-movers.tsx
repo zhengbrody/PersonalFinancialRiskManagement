@@ -15,6 +15,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { day } from "@/lib/account-format";
 import { useMarketMovers, type MoverRow, type SectorRow } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -42,14 +43,15 @@ function heatBg(v: number | null | undefined): string {
 export function MarketMovers() {
   const q = useMarketMovers();
   const d = q.data;
+  const read = !!d?.scan_date;
 
   return (
     <section className="space-y-4">
       <div>
-        <h2 className="text-lg font-semibold tracking-tight">What&apos;s moving today</h2>
+        <h2 className="text-lg font-semibold tracking-tight">What moved</h2>
         <p className="text-sm text-muted-foreground">
-          Sector performance and the day&apos;s biggest S&amp;P 500 movers.
-          {d?.scan_date ? ` As of ${d.scan_date}.` : ""}
+          Sectors and the biggest moves among large US stocks in the last session
+          {d?.scan_date ? `, ${day(d.scan_date)}` : ""}.
         </p>
       </div>
 
@@ -57,7 +59,7 @@ export function MarketMovers() {
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Sectors</CardTitle>
-          <CardDescription>SPDR sector ETFs, today&apos;s move.</CardDescription>
+          <CardDescription>SPDR sector funds, last session&apos;s move.</CardDescription>
         </CardHeader>
         <CardContent>
           {q.isLoading ? (
@@ -90,9 +92,15 @@ export function MarketMovers() {
 
       {/* Movers lists */}
       <div className="grid gap-4 md:grid-cols-3">
-        <MoverList title="Top gainers" rows={d?.top_gainers} loading={q.isLoading} />
-        <MoverList title="Top losers" rows={d?.top_losers} loading={q.isLoading} />
-        <MoverList title="Unusual volume" rows={d?.unusual_volume} loading={q.isLoading} showVol />
+        <MoverList title="Top gainers" rows={d?.top_gainers} read={read} loading={q.isLoading} />
+        <MoverList title="Top losers" rows={d?.top_losers} read={read} loading={q.isLoading} />
+        <MoverList
+          title="Unusual volume"
+          rows={d?.unusual_volume}
+          read={read}
+          loading={q.isLoading}
+          showVol
+        />
       </div>
     </section>
   );
@@ -101,11 +109,14 @@ export function MarketMovers() {
 function MoverList({
   title,
   rows,
+  read,
   loading,
   showVol,
 }: {
   title: string;
   rows: MoverRow[] | undefined;
+  /** Prices were read, so an empty list means "none", not "unknown". */
+  read: boolean;
   loading: boolean;
   showVol?: boolean;
 }) {
@@ -122,7 +133,9 @@ function MoverList({
             <Skeleton className="h-5" />
           </>
         ) : !rows || rows.length === 0 ? (
-          <p className="text-xs text-muted-foreground">—</p>
+          <p className="text-sm text-muted-foreground">
+            {read ? "None." : "Unavailable right now."}
+          </p>
         ) : (
           rows.slice(0, 6).map((m) => (
             <div key={m.ticker} className="flex items-center justify-between gap-2 text-sm">

@@ -18,6 +18,9 @@ from ._common import safe
 # Signals for a given ticker set move only when a new 13F is filed (quarterly),
 # so a few hours of server-side staleness is invisible and keeps EDGAR calm.
 _CACHE_TTL_SECONDS = 6 * 60 * 60
+# A read that brought nothing back is asked again much sooner, but not at once:
+# a cold scan takes EDGAR 10-20 seconds.
+_FAILED_TTL_SECONDS = 5 * 60
 _cache: dict[str, tuple[float, Any]] = {}
 
 
@@ -29,6 +32,10 @@ def reset_cache() -> None:
 def _safe(label, fn, default):
     """Back-compat shim → shared ``safe`` (kept so call sites read unchanged)."""
     return safe(f"institutions.{label}", fn, default)
+
+
+def _remember(key: str, value: Any, *, found: bool) -> None:
+    _cache[key] = (time.monotonic() + (_CACHE_TTL_SECONDS if found else _FAILED_TTL_SECONDS), value)
 
 
 def smart_money_signals(tickers: list[str]) -> list[dict]:
@@ -44,7 +51,7 @@ def smart_money_signals(tickers: list[str]) -> list[dict]:
     from institutional_tracker import get_smart_money_signals
 
     signals = _safe("smart_money", lambda: get_smart_money_signals(tickers), []) or []
-    _cache[key] = (time.monotonic() + _CACHE_TTL_SECONDS, signals)
+    _remember(key, signals, found=bool(signals))
     return signals
 
 
@@ -81,5 +88,5 @@ def institution_detail(cik: str) -> dict:
         "holdings": _safe("holdings", lambda: summarize_top_holdings(cik, 20), []) or [],
         "changes": _safe("changes", lambda: get_institutional_changes(cik), {}) or {},
     }
-    _cache[key] = (time.monotonic() + _CACHE_TTL_SECONDS, out)
+    _remember(key, out, found=bool(out["holdings"]))
     return out

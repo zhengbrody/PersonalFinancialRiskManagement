@@ -94,3 +94,19 @@ def test_movers_fail_soft(test_client, monkeypatch):
     data = resp.json()["data"]
     assert data["sectors"] == []
     assert data["top_gainers"] == []
+
+
+def test_an_empty_scan_is_retried_before_a_good_one_expires(monkeypatch):
+    import volatility_scanner as vs
+    from backend.app.services import market_movers as mm
+
+    now = [1000.0]
+    monkeypatch.setattr(mm.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(vs, "get_sector_performance", lambda: [])
+    monkeypatch.setattr(vs, "scan_sp500_movers", lambda n: {"scan_date": None})
+    assert mm.get_movers().sectors == []
+    monkeypatch.setattr(
+        vs, "get_sector_performance", lambda: [{"sector": "Energy", "ticker": "XLE"}]
+    )
+    now[0] += 90
+    assert [s.ticker for s in mm.get_movers().sectors] == ["XLE"]
