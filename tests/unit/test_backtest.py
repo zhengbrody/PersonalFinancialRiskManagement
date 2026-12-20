@@ -2,7 +2,7 @@
 tests/unit/test_backtest.py
 Unit tests for backtest_engine.py
 Covers: BacktestResult, _sharpe_ratio, _sortino_ratio, _calmar_ratio,
-        _max_drawdown, _alpha_beta, run_backtest (mocked yfinance)
+        _max_drawdown, _alpha_beta, the three strategies (mocked yfinance)
 """
 
 from unittest.mock import patch
@@ -11,8 +11,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import backtest_engine
 from backtest_engine import (
     BacktestResult,
+    NotEnoughHistory,
     _alpha_beta,
     _calmar_ratio,
     _max_drawdown,
@@ -20,7 +22,10 @@ from backtest_engine import (
     _sortino_ratio,
     _win_rate,
     run_backtest,
+    run_equal_weight_backtest,
+    run_momentum_backtest,
 )
+from libs.mindmarket_core.market_calendar import is_session
 
 # ══════════════════════════════════════════════════════════════
 #  Fixtures
@@ -281,3 +286,163 @@ class TestRunBacktest:
                 end_date="2023-03-15",
                 benchmark="SPY",
             )
+
+
+# ══════════════════════════════════════════════════════════════
+#  Days on which a holding has no price
+# ══════════════════════════════════════════════════════════════
+
+
+def _sessions(n):
+    days = [d for d in pd.bdate_range("2024-01-02", periods=n + 20) if is_session(d.date())]
+    return pd.DatetimeIndex(days[:n])
+
+
+S = _sessions(100)
+
+
+@pytest.fixture
+def late_and_gappy(monkeypatch):
+    """100 sessions. BBB's prices begin on the 11th (S[10]) and one is missing
+    near the end (S[97]). AAA and SPY both double before BBB exists.
+
+              S0  S5  S10  S11 .. S95  S96  S97  S98  S99
+        AAA   50  100 100  100    100  110  121  121  121
+        BBB   -   -   40   50     50   50   -    60   54
+        SPY   200 200 400  400    400  400  420  440  440
+    """
+    frame = pd.DataFrame({"AAA": 100.0, "BBB": 50.0, "SPY": 400.0}, index=S)
+    frame.iloc[:5, 0] = 50.0
+    frame.iloc[96:, 0] = [110.0, 121.0, 121.0, 121.0]
+    frame.iloc[:11, 1] = [np.nan] * 10 + [40.0]
+    frame.iloc[97:, 1] = [np.nan, 60.0, 54.0]
+    frame.iloc[:10, 2] = 200.0
+    frame.iloc[97:, 2] = [420.0, 440.0, 440.0]
+    monkeypatch.setattr(backtest_engine, "_download_prices", lambda tickers, *a, **k: frame)
+    return frame
+
+
+def _window_args():
+    return {"start_date": f"{S[0]:%Y-%m-%d}", "end_date": f"{S[-1]:%Y-%m-%d}"}
+
+
+# $100,000 on S[10], half in each: 500 AAA at 100 and 1,250 BBB at 40, then held.
+HELD_BY_HAND = {
+    S[10]: 500 * 100 + 1250 * 40,  # 100,000
+    S[11]: 500 * 100 + 1250 * 50,  # 112,500
+    S[95]: 500 * 100 + 1250 * 50,  # 112,500
+    S[96]: 500 * 110 + 1250 * 50,  # 117,500
+    S[98]: 500 * 121 + 1250 * 60,  # 135,500
+    S[99]: 500 * 121 + 1250 * 54,  # 128,000
+}
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        lambda: run_backtest({"AAA": 0.5, "BBB": 0.5}, rebalance_freq="N", **_window_args()),
+        lambda: run_equal_weight_backtest(["AAA", "BBB"], rebalance_freq="N", **_window_args()),
+    ],
+    ids=["static", "equal_weight"],
+)
+def test_a_late_listing_and_a_gap_match_the_curve_worked_out_by_hand(late_and_gappy, run):
+    result = run()
+
+    curve = result.equity_curve
+    assert {d: curve[d] for d in HELD_BY_HAND} == pytest.approx(HELD_BY_HAND)
+    # The first day both have a price, and no value is made up for the missing day.
+    assert result.start_date == f"{S[10]:%Y-%m-%d}"
+    assert S[97] not in curve.index
+    assert len(curve) == 89
+    assert result.total_return == pytest.approx(0.28)
+    # SPY over the same days: 400 to 440. Its doubling before S[10] is not in it.
+    assert result.benchmark_total_return == pytest.approx(0.10)
+    # S[96] to S[98] is two sessions, so it is not a one-day return.
+    one_day = [0.125, *[0.0] * 84, 117_500 / 112_500 - 1, 128_000 / 135_500 - 1]
+    assert result.annual_volatility == pytest.approx(np.std(one_day, ddof=1) * np.sqrt(252))
+    assert result.win_rate == pytest.approx(2 / 87)
+    # 89 sessions passed between S[10] and S[99], priced or not.
+    assert result.annual_return == pytest.approx(1.28 ** (252 / 89) - 1)
+
+    assert result.window.start_limited_by == ["BBB"]
+    assert result.window.days_left_out == 1
+
+
+def test_momentum_waits_until_every_holding_can_be_ranked(late_and_gappy):
+    result = run_momentum_backtest(
+        ["AAA", "BBB"],
+        start_date=f"{S[25]:%Y-%m-%d}",
+        end_date=f"{S[-1]:%Y-%m-%d}",
+        lookback=20,
+        top_n=1,
+        rebalance_freq="N",
+    )
+
+    # BBB can first be ranked 20 sessions after its prices begin: 50/40 beats
+    # 100/100, so $100,000 buys 2,000 BBB at 50.
+    by_hand = {S[30]: 100_000, S[96]: 100_000, S[98]: 2000 * 60, S[99]: 2000 * 54}
+    curve = result.equity_curve
+    assert {d: curve[d] for d in by_hand} == pytest.approx(by_hand)
+    assert curve.index[0] == S[30]
+    assert S[97] not in curve.index
+    assert result.benchmark_total_return == pytest.approx(0.10)
+    assert result.window.start_limited_by == ["BBB"]
+    assert result.window.prices_begin == S[10]
+    assert result.window.ranking_days == 20
+
+
+def test_nothing_is_blamed_when_every_price_is_there(late_and_gappy):
+    late_and_gappy["BBB"] = 50.0
+    result = run_backtest({"AAA": 0.5, "BBB": 0.5}, rebalance_freq="N", **_window_args())
+    # 1,000 AAA from 50 to 121 and 1,000 BBB at 50, over the 99 sessions after the first.
+    assert result.total_return == pytest.approx(0.71)
+    assert result.annual_return == pytest.approx(1.71 ** (252 / 99) - 1)
+
+    window = result.window
+    assert (window.start, window.end) == (S[0], S[-1])
+    assert window.start_limited_by == window.end_limited_by == []
+    assert window.days_left_out == 0
+
+
+def test_a_holding_that_stopped_trading_ends_the_window(late_and_gappy):
+    late_and_gappy["BBB"] = 50.0
+    late_and_gappy.loc[S[81] :, "BBB"] = np.nan
+    result = run_equal_weight_backtest(["AAA", "BBB"], **_window_args())
+    assert result.end_date == f"{S[80]:%Y-%m-%d}"
+    assert result.window.end_limited_by == ["BBB"]
+    assert result.benchmark_total_return == pytest.approx(1.0)  # 200 to 400
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        lambda: run_backtest({"AAA": 0.5, "BBB": 0.5}, **_window_args()),
+        lambda: run_equal_weight_backtest(["AAA", "BBB"], **_window_args()),
+        lambda: run_momentum_backtest(["AAA", "BBB"], lookback=20, top_n=1, **_window_args()),
+    ],
+    ids=["static", "equal_weight", "momentum"],
+)
+def test_too_few_shared_days_is_refused_with_the_reason(late_and_gappy, run):
+    late_and_gappy.loc[: S[49], "BBB"] = np.nan  # 49 one-day returns, or 29 after ranking
+    with pytest.raises(NotEnoughHistory) as refused:
+        run()
+    window = refused.value.window
+    assert window.start_limited_by == ["BBB"]
+    assert window.prices_begin == S[50]
+    assert window.returns < backtest_engine.MIN_RETURNS
+
+
+def test_downloaded_prices_are_not_filled(monkeypatch, tmp_path):
+    raw = pd.DataFrame(
+        {
+            ("Close", "AAA"): [1.0, 2.0, 3.0, 4.0],
+            ("Close", "BBB"): [np.nan, 5.0, np.nan, 6.0],
+        },
+        index=S[:4],
+    )
+    monkeypatch.setattr(backtest_engine, "_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(backtest_engine, "_PRICE_CACHE", {})
+    monkeypatch.setattr(backtest_engine.yf, "download", lambda *a, **k: raw)
+
+    prices = backtest_engine._download_prices(["AAA", "BBB"], "2024-01-02", "2024-01-08")
+    assert prices["BBB"].isna().tolist() == [True, False, True, False]

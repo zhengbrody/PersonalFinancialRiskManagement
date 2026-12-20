@@ -71,6 +71,8 @@ class BacktestResponse(BaseModel):
     """The success payload placed inside the ``data`` envelope key."""
 
     strategy: Strategy
+    # The days replayed: those on which every holding and the benchmark have a
+    # price. Can be shorter than the period asked for.
     start_date: str
     end_date: str
     benchmark: str
@@ -78,6 +80,10 @@ class BacktestResponse(BaseModel):
     equity_curve: List[CurvePoint] = Field(default_factory=list)
     drawdown_series: List[CurvePoint] = Field(default_factory=list)
     benchmark_total_return: Optional[float] = None
+    # Holdings whose prices begin last, when that is what moved the start.
+    start_limited_by: List[str] = Field(default_factory=list)
+    # Plain sentences about the period and the holdings left out, to show as is.
+    notes: List[str] = Field(default_factory=list)
 
 
 # ── /api/v1/quant/attribution ──────────────────────────────────────
@@ -116,6 +122,12 @@ class AttributionResponse(BaseModel):
     active_return_annual: Optional[float] = None
     brinson: Optional[BrinsonOut] = None
     factor: Optional[FactorOut] = None
-    # Provenance: last price date + daily return observations used.
+    # The days measured: those on which every holding and the benchmark have a
+    # price, and how many one-day returns they give.
+    start_date: Optional[str] = None
     as_of: Optional[str] = None
     observations: Optional[int] = None
+    # Holdings whose prices begin last, when that is what moved the start.
+    start_limited_by: List[str] = Field(default_factory=list)
+    # Plain sentences about the period and the holdings left out, to show as is.
+    notes: List[str] = Field(default_factory=list)

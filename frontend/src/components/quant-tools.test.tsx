@@ -105,6 +105,7 @@ const successBody = {
       { date: "2023-01-01", value: -0.22 },
     ],
     benchmark_total_return: 0.3,
+    notes: ["Starts on May 1, 2022, when BBB's prices begin."],
   },
   error: null,
   meta: { request_id: "r-bt" },
@@ -164,6 +165,37 @@ describe("backtest and attribution", () => {
     expect(screen.getByLabelText(/drawdown over time/i)).toHaveTextContent(
       "2 points",
     );
+
+    // The days it covers, and why it starts there.
+    expect(screen.getByText(/May 1, 2022 → May 1, 2025/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Starts on May 1, 2022, when BBB's prices begin."),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "not_enough_history",
+      "Not enough shared price history",
+      "BBB's prices begin on Nov 12, 2026. That leaves 24 trading days to measure, and at least 60 are needed.",
+    ],
+    [
+      "not_enough_holdings",
+      "Too few holdings for momentum",
+      "Momentum picks the 5 strongest holdings, and this portfolio has 2 with prices.",
+    ],
+  ])("explains %s instead of showing numbers", async (code, title, message) => {
+    routeFetch({
+      body: { data: null, error: { code, message }, meta: { request_id: "r-short" } },
+      status: 422,
+    });
+    const user = renderBacktest();
+    await user.click(screen.getByRole("button", { name: /run backtest/i }));
+
+    expect(await screen.findByText(title)).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(screen.queryByText(/total return/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Something went wrong")).not.toBeInTheDocument();
   });
 
   it("shows the create-a-portfolio CTA on no_active_portfolio", async () => {

@@ -4,13 +4,22 @@ Wraps the legacy ``performance_attribution.get_attribution_summary`` (free
 numpy/scipy). Reuses the backtest service's active-holdings resolver +
 market-value weights, and fetches the benchmark + factor ETFs alongside the
 holdings so Brinson + factor regression actually have a benchmark to run
-against. Heavy matrices (daily/monthly PnL) are dropped at the boundary.
+against. The portfolio and the benchmark are measured on the same days: those on
+which every holding has a price.
 """
 
 from __future__ import annotations
 
 from ..core.responses import APIError, server_error, unprocessable
-from .quant_backtest import _finite, _resolve_active_holdings
+from ._common import is_option_holding
+from .quant_backtest import (
+    _finite,
+    _resolve_active_holdings,
+    left_out_notes,
+    too_short,
+    unused_holdings,
+    window_notes,
+)
 
 # Benchmark + the factor ETFs the legacy factor regression looks for.
 _FACTORS = ["SPY", "QQQ", "GLD", "TLT", "IWM", "VTV"]
@@ -100,7 +109,7 @@ def run_attribution(user, *, history_days: int = 730) -> dict:
     and return a serialized attribution summary. Raises the shared 422/500
     envelope codes."""
     holdings = _resolve_active_holdings(user)
-    tickers = sorted(holdings.keys())
+    tickers = sorted(k for k, h in holdings.items() if not is_option_holding(h))
     if len(tickers) < 2:
         raise unprocessable("Need at least 2 holdings to attribute performance.")
 
@@ -112,28 +121,39 @@ def run_attribution(user, *, history_days: int = 730) -> dict:
         price_frame = market_data.get_price_history(all_tickers, days=history_days)
     except Exception as exc:
         raise server_error("Market data fetch failed.", reason=type(exc).__name__) from exc
-    if price_frame.empty:
+    if price_frame.empty or _BENCHMARK not in price_frame.columns:
         raise APIError(status=422, code="no_market_data", message="Could not fetch prices.")
 
     weights = _mv_weights(holdings, tickers, price_frame)  # raises 422 if unpriced
 
+    from backtest_engine import NotEnoughHistory, shared_history
+
+    measured = list(dict.fromkeys([*weights, _BENCHMARK]))
+    try:
+        shared, _, window = shared_history(price_frame[measured], price_frame.index[0])
+    except NotEnoughHistory as exc:
+        raise unprocessable(too_short(exc.window)) from exc
+
     try:
         import pandas as pd
 
-        from libs.mindmarket_core.market_calendar import daily_returns
         from performance_attribution import get_attribution_summary
 
-        returns = daily_returns(price_frame).dropna(how="all")
         w = pd.Series(weights, dtype=float)
-        summary = get_attribution_summary(w, returns, benchmark_ticker=_BENCHMARK)
+        summary = get_attribution_summary(
+            w, price_frame.loc[shared.index], benchmark_ticker=_BENCHMARK
+        )
     except Exception as exc:
         raise server_error("Attribution computation failed.", reason=type(exc).__name__) from exc
 
-    out = _serialize(summary)
-    # Provenance: last price date + return observations behind the attribution.
-    try:
-        out["as_of"] = pd.Timestamp(price_frame.index[-1]).strftime("%Y-%m-%d")
-        out["observations"] = int(len(returns))
-    except Exception:  # noqa: BLE001 - provenance must never sink the payload
-        pass
-    return out
+    return {
+        **_serialize(summary),
+        "start_date": f"{window.start:%Y-%m-%d}",
+        "as_of": f"{window.end:%Y-%m-%d}",
+        "observations": window.returns,
+        "start_limited_by": window.start_limited_by,
+        "notes": window_notes(window)
+        + left_out_notes(
+            unused_holdings(holdings, tickers, weights), options=len(tickers) < len(holdings)
+        ),
+    }

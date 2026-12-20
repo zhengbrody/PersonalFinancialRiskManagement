@@ -16,6 +16,7 @@ from performance_attribution import (
     _tracking_error,
     brinson_attribution,
     factor_attribution,
+    get_attribution_summary,
 )
 
 # ══════════════════════════════════════════════════════════════
@@ -283,3 +284,35 @@ class TestHitRatio:
     def test_empty(self):
         """Empty array -> 0."""
         assert _hit_ratio(np.array([])) == 0.0
+
+
+# ══════════════════════════════════════════════════════════════
+#  Summary: one set of days for the portfolio and the benchmark
+# ══════════════════════════════════════════════════════════════
+
+
+def test_summary_matches_hand_worked_figures_across_a_skipped_day():
+    """Friday to Tuesday skips a session: it counts in the period, not as a day."""
+    prices = pd.DataFrame(
+        {"AAA": [100.0, 110.0, 121.0, 121.0], "SPY": [400.0, 400.0, 440.0, 418.0]},
+        index=pd.to_datetime(["2024-03-07", "2024-03-08", "2024-03-12", "2024-03-13"]),
+    )
+    out = get_attribution_summary(pd.Series({"AAA": 1.0}), prices)
+
+    # AAA 100 to 121 is +21%. SPY 400 to 418 is +4.5%.
+    assert out["brinson"]["total_active_return"] == pytest.approx(0.21 - 0.045)
+    # One-day active returns: +10% - 0% and 0% - (-5%). The 12th has none.
+    active = [0.10, 0.05]
+    assert out["active_return_annual"] == pytest.approx(np.mean(active) * TRADING_DAYS)
+    assert out["tracking_error"] == pytest.approx(np.std(active, ddof=1) * np.sqrt(TRADING_DAYS))
+
+
+def test_a_holding_without_a_first_price_has_no_period_return():
+    """Unknown, not the return of the part that is known."""
+    prices = pd.DataFrame(
+        {"AAA": [np.nan, 110.0, 121.0], "SPY": [400.0, 400.0, 440.0]},
+        index=pd.to_datetime(["2024-03-07", "2024-03-08", "2024-03-11"]),
+    )
+    out = get_attribution_summary(pd.Series({"AAA": 1.0}), prices)
+    for effect in ("selection_effect", "interaction_effect", "total_active_return"):
+        assert np.isnan(out["brinson"][effect]), effect

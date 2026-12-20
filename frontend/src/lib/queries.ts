@@ -994,6 +994,8 @@ export const backtestResponseSchema = z.looseObject({
   equity_curve: z.array(backtestPointSchema),
   drawdown_series: z.array(backtestPointSchema),
   benchmark_total_return: z.number().nullable(),
+  /** Why the period or the holdings covered differ from what was asked. */
+  notes: z.array(z.string()).optional(),
 });
 export type BacktestResponse = z.infer<typeof backtestResponseSchema>;
 
