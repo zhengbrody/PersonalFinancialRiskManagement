@@ -1,10 +1,8 @@
 "use client";
 
 /**
- * Deterministic DCF valuation (Phase 2). Every number comes from the backend
- * engine; this component only edits assumptions and renders results. The editor
- * posts overrides and the backend recomputes — the UI never does valuation math.
- * Educational only; not investment advice.
+ * What the shares would be worth if the assumptions held (a discounted cash flow
+ * model). The server does all the arithmetic, also after an assumption changes.
  */
 
 import { useEffect, useState } from "react";
@@ -19,28 +17,31 @@ import {
 } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DetailSection } from "@/components/ui/detail-section";
 import { Skeleton } from "@/components/ui/skeleton";
+import { MissingData, missingText } from "@/components/research-missing";
+import { day, pct } from "@/lib/account-format";
 import { useDcf, type DcfOutput } from "@/lib/queries";
 import { axisMoney, money } from "@/lib/research-format";
 
-const pct = (v: number | null | undefined, d = 1) =>
-  v == null || !Number.isFinite(v) ? "—" : `${(v * 100).toFixed(d)}%`;
-const usd = (v: number | null | undefined) => {
-  if (v == null || !Number.isFinite(v)) return "—";
-  const a = Math.abs(v);
-  if (a >= 1e12) return `$${(v / 1e12).toFixed(2)}T`;
-  if (a >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
-  if (a >= 1e6) return `$${(v / 1e6).toFixed(0)}M`;
-  return `$${v.toFixed(2)}`;
+// How an assumption was set, in the order a reader should trust it.
+const BASIS: Record<string, { text: string; tone: string }> = {
+  reported: { text: "reported", tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
+  derived: { text: "calculated", tone: "bg-sky-500/15 text-sky-700 dark:text-sky-300" },
+  default: { text: "typical value", tone: "bg-amber-500/15 text-amber-700 dark:text-amber-300" },
+  user_override: { text: "yours", tone: "bg-primary/15 text-primary" },
+  unavailable: { text: "missing", tone: "bg-red-500/15 text-red-700 dark:text-red-300" },
 };
 
-const SRC_TONE: Record<string, string> = {
-  reported: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  derived: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  default: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  user_override: "bg-primary/15 text-primary",
-  unavailable: "bg-red-500/15 text-red-700 dark:text-red-300",
-};
+function Basis({ type }: { type: string }) {
+  const basis = BASIS[type];
+  if (!basis) return null;
+  return (
+    <span className={`rounded px-1 py-px text-[0.6875rem] font-medium ${basis.tone}`}>
+      {basis.text}
+    </span>
+  );
+}
 
 type Editor = {
   base_revenue: string;
@@ -68,34 +69,30 @@ export function ValuationDcf({
   const { mutate } = dcf;
   const [edit, setEdit] = useState<Editor | null>(null);
 
-  // Fetch the base DCF on ticker change — unless `data` (the consolidated
-  // bundle's base DCF) was supplied, in which case we render it directly and
-  // only call the backend when the user edits + recalculates.
+  // The page's one fetch brings the first valuation; without it, ask for it.
   useEffect(() => {
     if (ticker && !data) mutate({ ticker });
     setEdit(null);
   }, [ticker, data, mutate]);
 
-  // Seed the editor once from the derived base assumptions. A recalc result
-  // (dcf.data) wins over the bundle's base.
+  // Fill the form once from the first assumptions. A recalculation wins over
+  // the valuation that came with the page.
   const out = dcf.data?.dcf ?? data;
   useEffect(() => {
     if (out && edit === null) {
       const i = out.inputs;
-      const g0 = i.revenue_growth[0]?.value ?? 0.05;
-      const m0 = i.operating_margin[0]?.value ?? 0.2;
       setEdit({
-        base_revenue: i.base_revenue.value != null ? String(Math.round(i.base_revenue.value)) : "",
-        wacc: ((i.wacc.value ?? 0.09) * 100).toFixed(1),
-        terminal_growth: ((i.terminal_growth.value ?? 0.025) * 100).toFixed(1),
-        tax_rate: ((i.tax_rate.value ?? 0.21) * 100).toFixed(1),
-        revenue_growth: (g0 * 100).toFixed(1),
-        operating_margin: (m0 * 100).toFixed(1),
-        da_pct_revenue: ((i.da_pct_revenue.value ?? 0.04) * 100).toFixed(1),
-        capex_pct_revenue: ((i.capex_pct_revenue.value ?? 0.04) * 100).toFixed(1),
-        nwc_pct_revenue: ((i.nwc_pct_revenue.value ?? 0.02) * 100).toFixed(1),
-        net_debt: i.net_debt.value != null ? String(Math.round(i.net_debt.value)) : "",
-        diluted_shares: i.diluted_shares.value != null ? String(Math.round(i.diluted_shares.value)) : "",
+        base_revenue: whole(i.base_revenue.value),
+        wacc: percent(i.wacc.value),
+        terminal_growth: percent(i.terminal_growth.value),
+        tax_rate: percent(i.tax_rate.value),
+        revenue_growth: percent(i.revenue_growth[0]?.value),
+        operating_margin: percent(i.operating_margin[0]?.value),
+        da_pct_revenue: percent(i.da_pct_revenue.value),
+        capex_pct_revenue: percent(i.capex_pct_revenue.value),
+        nwc_pct_revenue: percent(i.nwc_pct_revenue.value),
+        net_debt: whole(i.net_debt.value),
+        diluted_shares: whole(i.diluted_shares.value),
         projection_years: String(i.projection_years),
       });
     }
@@ -105,123 +102,142 @@ export function ValuationDcf({
   if (dcf.isPending && !out) return <DcfSkeleton />;
   if (dcf.isError && !out) {
     return (
-      <Card>
-        <CardContent className="py-6 text-sm text-muted-foreground">
-          Couldn&apos;t build the DCF right now. The figures are computed in the backend — try again
-          in a moment.
-        </CardContent>
-      </Card>
+      <p className="text-sm text-muted-foreground">
+        The valuation could not be loaded. Try again in a moment.
+      </p>
     );
   }
   if (!out || !edit) return <DcfSkeleton />;
 
   function recalc() {
     if (!ticker || !edit) return;
-    const num = (s: string) => {
-      const n = Number(s);
-      return Number.isFinite(n) ? n : undefined;
-    };
+    const growth = ratio(edit.revenue_growth);
     mutate({
       ticker,
       overrides: {
-        base_revenue: num(edit.base_revenue),
-        wacc: num(edit.wacc) != null ? num(edit.wacc)! / 100 : undefined,
-        terminal_growth:
-          num(edit.terminal_growth) != null ? num(edit.terminal_growth)! / 100 : undefined,
-        tax_rate: num(edit.tax_rate) != null ? num(edit.tax_rate)! / 100 : undefined,
-        revenue_growth:
-          num(edit.revenue_growth) != null ? [num(edit.revenue_growth)! / 100] : undefined,
-        operating_margin:
-          num(edit.operating_margin) != null ? num(edit.operating_margin)! / 100 : undefined,
-        da_pct_revenue:
-          num(edit.da_pct_revenue) != null ? num(edit.da_pct_revenue)! / 100 : undefined,
-        capex_pct_revenue:
-          num(edit.capex_pct_revenue) != null ? num(edit.capex_pct_revenue)! / 100 : undefined,
-        nwc_pct_revenue:
-          num(edit.nwc_pct_revenue) != null ? num(edit.nwc_pct_revenue)! / 100 : undefined,
-        net_debt: num(edit.net_debt),
-        diluted_shares: num(edit.diluted_shares),
-        projection_years: num(edit.projection_years),
+        base_revenue: entered(edit.base_revenue),
+        wacc: ratio(edit.wacc),
+        terminal_growth: ratio(edit.terminal_growth),
+        tax_rate: ratio(edit.tax_rate),
+        revenue_growth: growth === undefined ? undefined : [growth],
+        operating_margin: ratio(edit.operating_margin),
+        da_pct_revenue: ratio(edit.da_pct_revenue),
+        capex_pct_revenue: ratio(edit.capex_pct_revenue),
+        nwc_pct_revenue: ratio(edit.nwc_pct_revenue),
+        net_debt: entered(edit.net_debt),
+        diluted_shares: entered(edit.diluted_shares),
+        projection_years: entered(edit.projection_years),
       },
     });
   }
 
   return (
-    <div className="space-y-4">
-      <ScenarioRange out={out} />
-      <AssumptionEditor out={out} edit={edit} setEdit={setEdit} onApply={recalc} pending={dcf.isPending} />
+    <div className="space-y-5">
       {out.valid ? (
         <>
+          <ScenarioRange out={out} />
           <ProjectionChart out={out} />
-          <EquityBridge out={out} />
-          <WaccBuildup out={out} />
-          {out.sensitivity.map((s, i) => (
-            <SensitivityTable key={i} s={s} />
-          ))}
         </>
       ) : (
-        <Card>
-          <CardContent className="space-y-2 py-4 text-sm">
-            <p className="font-medium text-amber-700 dark:text-amber-300">DCF not valid with these inputs</p>
-            {out.warnings.map((w) => (
-              <p key={w} className="text-muted-foreground">
-                {w}
-              </p>
-            ))}
-            {out.inputs.missing_data.length > 0 && (
-              <div className="pt-1">
-                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Missing fields
-                </p>
-                <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
-                  {out.inputs.missing_data.map((m) => (
-                    <li key={`${m.dataset}:${m.reason}`}>
-                      {m.dataset.replace(/_/g, " ")} — {m.reason.replace(/_/g, " ")}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            <p className="pt-1 text-xs text-muted-foreground">
-              Provide the missing values in the Assumptions panel above and recalculate — the backend
-              computes the valuation deterministically; nothing is invented here.
+        <div className="space-y-2 text-sm">
+          <p className="font-medium">The model gives no value with these figures.</p>
+          {out.warnings.map((w) => (
+            <p key={w} className="text-muted-foreground">
+              {w}
             </p>
-          </CardContent>
-        </Card>
+          ))}
+          <p className="text-muted-foreground">Change the assumptions below to get one.</p>
+        </div>
       )}
-      {/* The reported basis the assumptions derive from — shown even when the
-          projection is invalid so the data is always inspectable. */}
-      <HistoricalBasis out={out} />
-      <p className="text-xs leading-relaxed text-muted-foreground">{out.disclaimer}</p>
+      <MissingData items={out.inputs.missing_data.map(missingText)} />
+      <div className="border-b border-border">
+        <DetailSection title="Change the assumptions" fact={assumptionsFact(out)}>
+          <AssumptionEditor
+            out={out}
+            edit={edit}
+            setEdit={setEdit}
+            onApply={recalc}
+            pending={dcf.isPending}
+            failed={dcf.isError}
+          />
+        </DetailSection>
+        {out.valid && (
+          <>
+            <DetailSection title="From company value to share price" fact={money(out.implied_value_per_share)}>
+              <EquityBridge out={out} />
+            </DetailSection>
+            {out.inputs.wacc_breakdown.length > 0 && (
+              <DetailSection title="Discount rate" fact={pct(out.inputs.wacc.value)}>
+                <DiscountRate out={out} />
+              </DetailSection>
+            )}
+            {out.sensitivity.map((s) => (
+              <DetailSection key={s.title} title={s.title} fact={rangeFact(s)}>
+                <SensitivityTable s={s} />
+              </DetailSection>
+            ))}
+          </>
+        )}
+        {out.historical.length > 0 && (
+          <DetailSection
+            title="Past results behind the forecast"
+            fact={`${out.historical.length} ${out.historical.length === 1 ? "year" : "years"}`}
+          >
+            <PastResults out={out} />
+          </DetailSection>
+        )}
+      </div>
     </div>
   );
 }
 
+// An unknown figure is an empty field, and an empty field is not sent.
+const whole = (v: number | null | undefined) => (v == null ? "" : String(Math.round(v)));
+const percent = (v: number | null | undefined) => (v == null ? "" : (v * 100).toFixed(1));
+
+function entered(text: string): number | undefined {
+  const n = Number(text);
+  return text.trim() === "" || !Number.isFinite(n) ? undefined : n;
+}
+
+function ratio(text: string): number | undefined {
+  const n = entered(text);
+  return n === undefined ? undefined : n / 100;
+}
+
+function assumptionsFact(out: DcfOutput): string {
+  const growth = out.inputs.revenue_growth[0]?.value;
+  const margin = out.inputs.operating_margin[0]?.value;
+  return `growth ${pct(growth)}, operating margin ${pct(margin)}`;
+}
+
+function rangeFact(s: DcfOutput["sensitivity"][number]): string {
+  const all = s.values.flat().filter((v): v is number => v != null);
+  return all.length > 0 ? `${money(Math.min(...all))} to ${money(Math.max(...all))}` : "no data";
+}
+
 function ScenarioRange({ out }: { out: DcfOutput }) {
   const by = Object.fromEntries(out.scenarios.map((s) => [s.name, s.implied_value_per_share]));
-  const price = out.current_price;
+  const gap = out.upside_pct;
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">Implied value vs price</CardTitle>
+        <CardTitle className="text-base">Value per share in our model</CardTitle>
         <CardDescription>
-          Deterministic bear / base / bull per-share value{out.as_of ? ` · as of ${out.as_of}` : ""}
+          {out.as_of ? `From results to ${day(out.as_of)}. ` : ""}
+          It depends on the assumptions below.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Stat label="Current price" value={usd(price)} />
-          <Stat label="Bear" value={usd(by.bear as number)} />
-          <Stat label="Base" value={usd(by.base as number)} accent />
-          <Stat label="Bull" value={usd(by.bull as number)} />
+          <Stat label="Price now" value={money(out.current_price)} />
+          <Stat label="Low case" value={money(by.bear)} />
+          <Stat label="Base case" value={money(by.base)} accent />
+          <Stat label="High case" value={money(by.bull)} />
         </div>
-        {out.upside_pct != null && (
+        {gap != null && gap > -1 && (
           <p className="text-sm">
-            Base case implies{" "}
-            <span className={out.upside_pct >= 0 ? "font-semibold text-emerald-600" : "font-semibold text-red-600"}>
-              {pct(out.upside_pct)} {out.upside_pct >= 0 ? "upside" : "downside"}
-            </span>{" "}
-            vs the current price.
+            The base case is {pct(Math.abs(gap))} {gap < 0 ? "below" : "above"} the price.
           </p>
         )}
       </CardContent>
@@ -235,69 +251,64 @@ function AssumptionEditor({
   setEdit,
   onApply,
   pending,
+  failed,
 }: {
   out: DcfOutput;
   edit: Editor;
   setEdit: (e: Editor) => void;
   onApply: () => void;
   pending: boolean;
+  failed: boolean;
 }) {
   const i = out.inputs;
-  const field = (
-    key: keyof Editor,
-    label: string,
-    src: { source_type: string },
-    step = "0.1",
-  ) => (
-    <label className="space-y-1 text-sm">
-      <span className="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-muted-foreground">
-        {label}
-        <span className={`rounded px-1 py-px text-[10px] font-medium ${SRC_TONE[src.source_type] ?? ""}`}>
-          {src.source_type.replace("_", " ")}
-        </span>
+  const field = (key: keyof Editor, label: string, basis: string | undefined, step = "0.1") => (
+    <label className="flex flex-col justify-end gap-1 text-sm">
+      <span className="text-xs text-muted-foreground">
+        {label} {basis && <Basis type={basis} />}
       </span>
       <input
         type="number"
+        inputMode="decimal"
         step={step}
         value={edit[key]}
         onChange={(e) => setEdit({ ...edit, [key]: e.target.value })}
-        className="w-full rounded-md border border-border bg-background px-2 py-1 tabular-nums"
+        className="ui-control min-h-11 w-full rounded-md border border-border bg-background px-2 tabular-nums"
       />
     </label>
   );
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Assumptions</CardTitle>
-        <CardDescription>Edit and recalculate — every value is labeled by source.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {field("revenue_growth", "Rev growth %", i.revenue_growth[0] ?? { source_type: "derived" })}
-          {field("operating_margin", "Op margin %", i.operating_margin[0] ?? { source_type: "reported" })}
-          {field("tax_rate", "Tax %", i.tax_rate)}
-          {field("wacc", "WACC %", i.wacc)}
-          {field("terminal_growth", "Term growth %", i.terminal_growth)}
-          {field("projection_years", "Years", { source_type: "default" })}
-        </div>
-        <div className="grid grid-cols-2 gap-3 border-t border-border pt-3 sm:grid-cols-3">
-          {field("base_revenue", "Base revenue $", i.base_revenue, "1000000")}
-          {field("diluted_shares", "Dil. shares", i.diluted_shares, "1000000")}
-          {field("net_debt", "Net debt $", i.net_debt, "1000000")}
-          {field("da_pct_revenue", "D&A % sales", i.da_pct_revenue)}
-          {field("capex_pct_revenue", "CapEx % sales", i.capex_pct_revenue)}
-          {field("nwc_pct_revenue", "NWC % sales", i.nwc_pct_revenue)}
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-muted-foreground">
-            Net debt {usd(i.net_debt.value)} · {usd(i.diluted_shares.value)} dil. shares
-          </span>
-          <Button size="sm" onClick={onApply} disabled={pending}>
-            {pending ? "Recalculating…" : "Recalculate"}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
+    <form
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onApply();
+      }}
+    >
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {field("revenue_growth", "Revenue growth, % a year", i.revenue_growth[0]?.source_type)}
+        {field("operating_margin", "Operating margin, %", i.operating_margin[0]?.source_type)}
+        {field("tax_rate", "Tax rate, %", i.tax_rate.source_type)}
+        {field("wacc", "Discount rate, %", i.wacc.source_type)}
+        {field("terminal_growth", "Long-run growth, %", i.terminal_growth.source_type)}
+        {field("projection_years", "Years to forecast", undefined, "1")}
+        {field("base_revenue", "Latest revenue, $", i.base_revenue.source_type, "1000000")}
+        {field("diluted_shares", "Number of shares", i.diluted_shares.source_type, "1000000")}
+        {field("net_debt", "Debt minus cash, $", i.net_debt.source_type, "1000000")}
+        {field("da_pct_revenue", "Depreciation, % of sales", i.da_pct_revenue.source_type)}
+        {field("capex_pct_revenue", "Investment, % of sales", i.capex_pct_revenue.source_type)}
+        {field("nwc_pct_revenue", "Working capital, % of sales", i.nwc_pct_revenue.source_type)}
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" disabled={pending}>
+          {pending ? "Recalculating…" : "Recalculate"}
+        </Button>
+        {failed && (
+          <p role="alert" className="text-sm text-muted-foreground">
+            The valuation could not be recalculated. The figures shown are the earlier ones.
+          </p>
+        )}
+      </div>
+    </form>
   );
 }
 
@@ -342,216 +353,151 @@ function ProjectionChart({ out }: { out: DcfOutput }) {
 }
 
 function SensitivityTable({ s }: { s: DcfOutput["sensitivity"][number] }) {
-  const all = s.values.flat().filter((v): v is number => v != null);
-  const lo = Math.min(...all);
-  const hi = Math.max(...all);
-  const tone = (v: number | null) => {
-    if (v == null || hi === lo) return "";
-    const f = (v - lo) / (hi - lo);
-    return f > 0.66 ? "text-emerald-600" : f < 0.33 ? "text-red-600" : "";
-  };
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm">{s.title}</CardTitle>
-      </CardHeader>
-      <CardContent className="overflow-x-auto">
-        <table className="w-full min-w-[460px] text-right text-xs tabular-nums">
-          <thead>
-            <tr className="text-[10px] uppercase tracking-wide text-muted-foreground">
-              <th className="py-1 text-left">
-                {s.row_label} ↓ / {s.col_label} →
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[460px] text-right text-sm tabular-nums">
+        <thead>
+          <tr className="text-xs text-muted-foreground">
+            <th scope="col" className="py-1.5 text-left font-medium">
+              {s.row_label} down, {s.col_label.toLowerCase()} across
+            </th>
+            {s.cols.map((c) => (
+              <th key={c} scope="col" className="font-medium">
+                {pct(c)}
               </th>
-              {s.cols.map((c) => (
-                <th key={c} className="font-medium">
-                  {(c * 100).toFixed(1)}%
-                </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {s.rows.map((r, i) => (
+            <tr key={r} className="border-t border-border/40">
+              <th scope="row" className="py-1.5 text-left font-medium">
+                {pct(r)}
+              </th>
+              {s.values[i].map((v, j) => (
+                <td key={j}>{money(v)}</td>
               ))}
             </tr>
-          </thead>
-          <tbody>
-            {s.rows.map((r, i) => (
-              <tr key={r} className="border-t border-border/40">
-                <td className="py-1 text-left font-medium">{(r * 100).toFixed(1)}%</td>
-                {s.values[i].map((v, j) => (
-                  <td key={j} className={tone(v)}>
-                    {v == null ? "—" : usd(v)}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </CardContent>
-    </Card>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 const num = (v: number | null | undefined, d = 0) =>
   v == null || !Number.isFinite(v) ? "—" : v.toLocaleString(undefined, { maximumFractionDigits: d });
 
-function SourceBadge({ source }: { source: string }) {
-  return (
-    <span className={`rounded px-1 py-px text-[10px] font-medium ${SRC_TONE[source] ?? ""}`}>
-      {source.replace("_", " ")}
-    </span>
-  );
-}
-
-/** Workbook DCF rows 58–63: enterprise value → equity bridge → implied price. */
 function EquityBridge({ out }: { out: DcfOutput }) {
   const rows: Array<[string, string]> = [
-    ["Enterprise value", usd(out.enterprise_value)],
-    ["+ Cash & equivalents", usd(out.cash)],
-    ["+ Short-term investments", usd(out.short_term_investments)],
-    ["− Total debt", usd(out.total_debt)],
-    ["− Minority interest", usd(out.minority_interest)],
-    ["= Equity value", usd(out.equity_value)],
-    ["÷ Diluted shares", num(out.diluted_shares)],
+    ["Value of the whole company", money(out.enterprise_value)],
+    ["Plus cash", money(out.cash)],
+    ["Plus short-term investments", money(out.short_term_investments)],
+    ["Minus debt", money(out.total_debt)],
+    ["Minus minority interest", money(out.minority_interest)],
+    ["Value of the shares", money(out.equity_value)],
+    ["Divided by the number of shares", num(out.diluted_shares)],
   ];
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Equity bridge</CardTitle>
-        <CardDescription>
-          Enterprise value → equity value → implied share price (workbook DCF bridge).
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <table className="w-full text-sm tabular-nums">
-          <tbody>
-            {rows.map(([label, value]) => (
-              <tr key={label} className="border-b border-border/40">
-                <td className="py-1.5 text-muted-foreground">{label}</td>
-                <td className="py-1.5 text-right font-medium">{value}</td>
-              </tr>
-            ))}
-            <tr className="border-t-2 border-border">
-              <td className="py-1.5 font-semibold">Implied share price</td>
-              <td className="py-1.5 text-right font-mono font-semibold text-primary">
-                {usd(out.implied_value_per_share)}
+    <table className="w-full text-sm tabular-nums">
+      <tbody>
+        {rows.map(([label, value]) => (
+          <tr key={label} className="border-b border-border/40">
+            <td className="py-1.5 text-muted-foreground">{label}</td>
+            <td className="py-1.5 text-right font-medium">{value}</td>
+          </tr>
+        ))}
+        <tr>
+          <td className="py-1.5 font-semibold">Value per share</td>
+          <td className="py-1.5 text-right font-semibold">{money(out.implied_value_per_share)}</td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+const RATE_PARTS: Record<string, { label: string; show: (v: number | null | undefined) => string }> = {
+  risk_free_rate: { label: "10-year Treasury yield", show: pct },
+  beta: { label: "Beta", show: (v) => num(v, 2) },
+  market_risk_premium: { label: "Extra return expected from stocks", show: pct },
+  cost_of_equity: { label: "Return shareholders expect", show: pct },
+  cost_of_debt: { label: "Interest rate on the debt", show: pct },
+  equity_value: { label: "Market value of the shares", show: money },
+  total_debt: { label: "Debt", show: money },
+  pct_equity: { label: "Part funded by shareholders", show: pct },
+  pct_debt: { label: "Part funded by debt", show: pct },
+  tax_rate: { label: "Tax rate", show: pct },
+  wacc: { label: "Discount rate (WACC)", show: pct },
+};
+
+/** The parts of the discount rate, each with where it came from. */
+function DiscountRate({ out }: { out: DcfOutput }) {
+  return (
+    <table className="w-full text-sm tabular-nums">
+      <tbody>
+        {out.inputs.wacc_breakdown.map((a) => {
+          const part = RATE_PARTS[a.name];
+          if (!part) return null;
+          return (
+            <tr
+              key={a.name}
+              className={`border-b border-border/40 ${a.name === "wacc" ? "font-semibold" : ""}`}
+            >
+              <td className="py-1.5">
+                {part.label} <Basis type={a.source_type} />
               </td>
+              <td className="py-1.5 text-right font-medium">{part.show(a.value)}</td>
             </tr>
-          </tbody>
-        </table>
-      </CardContent>
-    </Card>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }
 
-/** Workbook WACC sheet: the itemized cost-of-capital build-up, source-tagged. */
-function WaccBuildup({ out }: { out: DcfOutput }) {
-  const bd = out.inputs.wacc_breakdown ?? [];
-  if (bd.length === 0) return null;
-  const RATE = new Set([
-    "risk_free_rate",
-    "market_risk_premium",
-    "cost_of_equity",
-    "cost_of_debt",
-    "pct_equity",
-    "pct_debt",
-    "tax_rate",
-    "wacc",
-  ]);
-  const LABEL: Record<string, string> = {
-    risk_free_rate: "Risk-free rate (10Y)",
-    beta: "Beta",
-    market_risk_premium: "Market risk premium",
-    cost_of_equity: "Cost of equity",
-    cost_of_debt: "Cost of debt",
-    equity_value: "Equity value (mkt cap)",
-    total_debt: "Total debt",
-    pct_equity: "% Equity",
-    pct_debt: "% Debt",
-    tax_rate: "Tax rate",
-    wacc: "WACC",
-  };
-  const fmt = (name: string, v: number | null | undefined) =>
-    name === "beta" ? num(v, 2) : RATE.has(name) ? pct(v) : usd(v);
+/** The reported years the forecast starts from, oldest first. */
+function PastResults({ out }: { out: DcfOutput }) {
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">WACC build-up</CardTitle>
-        <CardDescription>
-          WACC = %E·Ke + %D·Kd·(1−tax); Ke = rf + β·MRP. Each input is labeled by source.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <table className="w-full text-sm tabular-nums">
-          <tbody>
-            {bd.map((a) => (
-              <tr
-                key={a.name}
-                className={`border-b border-border/40 ${a.name === "wacc" ? "border-t-2 border-border font-semibold" : ""}`}
-              >
-                <td className="flex items-center gap-1.5 py-1.5 text-muted-foreground">
-                  {LABEL[a.name] ?? a.name}
-                  <SourceBadge source={a.source_type} />
-                </td>
-                <td className="py-1.5 text-right font-medium">{fmt(a.name, a.value)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </CardContent>
-    </Card>
-  );
-}
-
-/** The reported IS/CFS basis rows (oldest→newest) the assumptions derive from. */
-function HistoricalBasis({ out }: { out: DcfOutput }) {
-  const rows = out.historical ?? [];
-  if (rows.length === 0) return null;
-  return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Historical basis</CardTitle>
-        <CardDescription>
-          Reported financials (and the workbook % derivations) the forecast assumptions are built
-          from — never projected.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-right text-xs tabular-nums">
-          <thead>
-            <tr className="text-[10px] uppercase tracking-wide text-muted-foreground">
-              <th className="py-1 text-left">Year</th>
-              <th>Revenue</th>
-              <th>Growth</th>
-              <th>EBIT</th>
-              <th>EBIT %</th>
-              <th>Tax %EBIT</th>
-              <th>D&amp;A %</th>
-              <th>CapEx %</th>
-              <th>ΔNWC %</th>
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[680px] text-right text-sm tabular-nums">
+        <thead>
+          <tr className="text-xs text-muted-foreground">
+            <th scope="col" className="py-1.5 text-left font-medium">Year</th>
+            <th scope="col" className="font-medium">Revenue</th>
+            <th scope="col" className="font-medium">Growth</th>
+            <th scope="col" className="font-medium">Operating profit</th>
+            <th scope="col" className="font-medium">Margin</th>
+            <th scope="col" className="font-medium">Tax rate</th>
+            <th scope="col" className="font-medium">Depreciation</th>
+            <th scope="col" className="font-medium">Investment</th>
+            <th scope="col" className="font-medium">Working capital</th>
+          </tr>
+        </thead>
+        <tbody>
+          {out.historical.map((r) => (
+            <tr key={r.fiscal_year ?? r.fiscal_date} className="border-t border-border/40">
+              <td className="py-1.5 text-left font-medium">{r.fiscal_year ?? "—"}</td>
+              <td>{money(r.revenue)}</td>
+              <td>{pct(r.revenue_growth)}</td>
+              <td>{money(r.ebit)}</td>
+              <td>{pct(r.ebit_margin)}</td>
+              <td>{pct(r.tax_pct_ebit)}</td>
+              <td>{pct(r.da_pct_sales)}</td>
+              <td>{pct(r.capex_pct_sales)}</td>
+              <td>{pct(r.nwc_pct_sales)}</td>
             </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.fiscal_year ?? r.fiscal_date} className="border-t border-border/40">
-                <td className="py-1 text-left font-medium">{r.fiscal_year ?? "—"}</td>
-                <td>{usd(r.revenue)}</td>
-                <td>{pct(r.revenue_growth)}</td>
-                <td>{usd(r.ebit)}</td>
-                <td>{pct(r.ebit_margin)}</td>
-                <td>{pct(r.tax_pct_ebit)}</td>
-                <td>{pct(r.da_pct_sales)}</td>
-                <td>{pct(r.capex_pct_sales)}</td>
-                <td>{pct(r.nwc_pct_sales)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </CardContent>
-    </Card>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
     <div>
-      <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className={`font-mono font-semibold ${accent ? "text-primary" : ""}`}>{value}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className={`font-semibold tabular-nums ${accent ? "text-primary" : ""}`}>{value}</p>
     </div>
   );
 }

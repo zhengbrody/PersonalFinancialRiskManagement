@@ -1670,6 +1670,7 @@ export const factPackSchema = z.looseObject({
   drivers: z.array(z.string()),
   risk_flags: z.array(z.string()),
   data_quality: factPackDataQualitySchema,
+  cache: z.looseObject({ fetched_at: fstr, stale: z.boolean().nullish() }).nullish(),
 });
 export type FactPack = z.infer<typeof factPackSchema>;
 
@@ -1749,6 +1750,9 @@ const finFigures = {
   fcf_margin: z.number().nullish(),
 };
 
+// `text` is the server's plain sentence for the gap.
+const missingDataSchema = z.looseObject({ dataset: z.string(), reason: z.string(), text: fstr });
+
 export const researchFactPackSchema = z.looseObject({
   ticker: z.string(),
   as_of: z.string().nullish(),
@@ -1796,7 +1800,7 @@ export const researchFactPackSchema = z.looseObject({
       note: z.string().nullish(),
     }),
   ),
-  missing_data: z.array(z.looseObject({ dataset: z.string(), reason: z.string() })),
+  missing_data: z.array(missingDataSchema),
   data_confidence: z.number(),
   confidence_label: z.string(),
   disclaimer: z.string(),
@@ -1937,7 +1941,7 @@ export const dcfOutputSchema = z.looseObject({
     terminal_growth: dcfAssumptionSchema,
     net_debt: dcfAssumptionSchema,
     diluted_shares: dcfAssumptionSchema,
-    missing_data: z.array(z.looseObject({ dataset: z.string(), reason: z.string() })),
+    missing_data: z.array(missingDataSchema),
   }),
   valuation_date: z.string().nullish(),
   historical: z.array(dcfHistoricalRowSchema).default([]),
@@ -2041,7 +2045,7 @@ export const peersOutputSchema = z.looseObject({
   peer_source: z.string(),
   rows: z.array(peerRowSchema),
   percentiles: z.array(peerPercentileSchema),
-  missing_data: z.array(z.looseObject({ dataset: z.string(), reason: z.string() })),
+  missing_data: z.array(missingDataSchema),
   disclaimer: z.string(),
 });
 export type PeersOutput = z.infer<typeof peersOutputSchema>;
@@ -2101,7 +2105,7 @@ export const earningsOutputSchema = z.looseObject({
     points: z.array(z.string()),
     ai_generated: z.boolean(),
   }),
-  missing_data: z.array(z.looseObject({ dataset: z.string(), reason: z.string() })),
+  missing_data: z.array(missingDataSchema),
   disclaimer: z.string(),
 });
 export type EarningsOutput = z.infer<typeof earningsOutputSchema>;

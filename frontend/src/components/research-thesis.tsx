@@ -27,7 +27,7 @@ export function ResearchThesis({ ticker, initial }: { ticker: string; initial: T
     <Card>
       <CardHeader className="pb-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-base">Bull and bear points</CardTitle>
+          {thesis.key_debate && <CardTitle className="text-base">What it comes down to</CardTitle>}
           {thesis.ai_generated && (
             <span className="rounded bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary">
               Order picked by AI

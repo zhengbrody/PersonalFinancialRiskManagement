@@ -66,7 +66,7 @@ describe("EarningsComparison", () => {
     expect(screen.getByText("Quarter comparison")).toBeInTheDocument();
     expect(screen.getByText("Beat")).toBeInTheDocument(); // revenue beat
     expect(screen.getByText("Miss")).toBeInTheDocument(); // eps miss
-    expect(screen.getByText(/missing data/i)).toBeInTheDocument();
+    expect(screen.getByText("earnings estimates: not available")).toBeInTheDocument();
   });
 
   it("draws the reported revenue, not whole billions", () => {
@@ -159,7 +159,7 @@ describe("ResearchThesis", () => {
 });
 
 describe("AnalystReportView", () => {
-  it("renders the report preview + section chips", () => {
+  it("opens or downloads the page, with no empty frame in between", async () => {
     useAnalystReport.mockReturnValue({
       isLoading: false,
       isError: false,
@@ -169,16 +169,23 @@ describe("AnalystReportView", () => {
           title: "Apple Inc. (AAPL) — Research report",
           as_of: "2024-12-28",
           html: "<html><body>report</body></html>",
-          sections: [{ key: "snapshot", title: "Company snapshot", included: true }],
+          sections: [
+            { key: "snapshot", title: "Company snapshot", included: true },
+            { key: "peers", title: "Peers", included: false },
+          ],
           disclaimer: "Not advice.",
         },
       },
     });
+    URL.createObjectURL = vi.fn(() => "blob:report");
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
     render(<AnalystReportView ticker="AAPL" />);
     expect(screen.getByText(/Apple Inc\. \(AAPL\)/)).toBeInTheDocument();
-    expect(screen.getByText("Company snapshot")).toBeInTheDocument();
-    expect(screen.getByTitle(/research report/i)).toBeInTheDocument(); // the iframe
-    expect(screen.getByRole("button", { name: /download html/i })).toBeInTheDocument();
+    expect(screen.getByText(/Company snapshot\.$/)).toBeInTheDocument();
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(screen.getByRole("button", { name: "Download" })).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Open" }));
+    expect(opened).toHaveBeenCalledWith("blob:report", "_blank", "noopener");
   });
 
   it("shows a loading skeleton", () => {
