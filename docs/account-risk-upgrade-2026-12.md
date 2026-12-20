@@ -17,6 +17,14 @@ based on `62de581`.
 | A crisis "recovery" could restart after a later fall | Recovery is counted from the low inside the episode. "Not recovered by <date>" and "cannot be judged" are separate answers |
 | Today waited for every request and led with a score | Net equity, the price move and one plain what-if come first. Each extra block loads, fails and retries on its own |
 | The diagnosis could say "Low risk" beside a High alert on the same page | Both read the same limits and the same numbers, and the diagnosis names only the checks it made |
+| Opening a company in Research called a paid model by itself. With no figures it still scored 40 to 80 out of 100 | Fixed rules score only the areas that have figures; the others say "No data". A model may only reorder the bull and bear points, on a click |
+| A headline score of 50 "Neutral" was shown when nothing had been scored | "Not scored", with the reason and the headlines. The model's own words are never shown |
+| A backtest gave 0% for days before a holding was listed, filled gaps with old prices, and paid momentum for the jump that made it buy | Only days on which every holding has a price are replayed. The page says when the period starts and why. Under 60 days there is no result. Trades happen at the day's close |
+| A stock that fell could be listed under "Top gainers", an unread 13F filing counted as "0 funds hold it", and a failed scan carried today's date | Gainers rose, losers fell, and unknown says unknown. A failed read is tried again within minutes |
+| Without the trained model the market page still said what "the next two weeks" would bring | It says the model is not available and describes today's volatility only |
+| Return attribution split the gap from the S&P 500 into "allocation" and "selection". The benchmark is one fund without sector weights, so for an account without SPY both always came out as minus the fund's own return | Each holding shows the points it put the mix ahead or behind. They add up to the whole gap |
+| Research credited prices and ratios to Yahoo whoever supplied them, because it looked up names nothing writes | Each figure names the provider that supplied it, or none |
+| Risk drivers were one page of 15,200 px on a phone, and Research about as long | What stands out comes first. Professional sections open on request, each already naming its main fact. Drivers is now 4,900 px and Research 2,500 px |
 
 ## 2. What the figures mean
 
@@ -66,7 +74,9 @@ Same demo account, same change: sell $2,000 of AAA and keep the cash.
 | Health Score | 767 | 470 | 734 |
 
 The old answer had the direction of the risk wrong. Its saved plan could only be
-reviewed as "Inconclusive".
+reviewed as "Inconclusive". Both versions were measured at the same moment. The
+window is one year, so the demo shows slightly different figures on other days: on
+December 20 (UTC) the score goes from 752 to 714 and volatility from 10.2% to 8.9%.
 
 ### Speed, same machine, data, build type and warm cache
 
@@ -76,12 +86,12 @@ production.
 
 | | Before | After |
 | --- | --- | --- |
-| First account number on Today, median (p95) | 869 ms (915) | 96 ms (105) |
+| First account number on Today, median (p95) | 869 ms (915) | 101 ms (108) |
 | The same while every other service is 5 s late | 5.7 s | 0.1 s |
-| Page interactive, median | 11 ms | 14 ms |
-| API calls: Today / Analyze stress / Action Plan | 10 / 9 / 10 | 11 / 5 / 7 |
+| Page interactive, median | 11 ms | 12 ms |
+| API calls: Today / Drivers / Stress / Action Plan | 10 / 14 / 9 / 10 | 11 / 9 / 5 / 7 |
 | Third-party calls from the browser | 0 | 0 |
-| JavaScript, gzip: Today / Analyze | 503 / 708 KB | 512 / 698 KB |
+| JavaScript, gzip: Today / Analyze / Research | 503 / 708 / 640 KB | 514 / 696 / 645 KB |
 | API process memory after the same load | 326 MB | 299 MB |
 
 "First account number" is the Health Score before and net equity after: the first
@@ -96,16 +106,18 @@ where the money goes, run.
 
 ### Checks
 
-Run on commit `8aeb5e2`. Only this document changed after it.
+Run on commit `c6d192d`. Only this document changed after it. The server-side checks
+ran one commit earlier; that last commit changed only the attribution panel and its test.
 
 | Check | Result |
 | --- | --- |
-| Backend (`scripts/ci_checks.sh`, real PostgreSQL) | 2,975 passed, 16 skipped, coverage 85.84% (gate 85%) |
-| Risk engine (`tests/`, without `tests/performance`) | 883 passed, coverage 69.34% (gate 60%) |
-| Frontend units, types, lint | 1,099 passed, clean |
-| Local Supabase: sign-in, row-level security, two servers | 15 passed, three runs in a row |
+| Backend (`scripts/ci_checks.sh`, real PostgreSQL) | 3,024 passed, 16 skipped, coverage 86.85% (gate 85%) |
+| Risk engine (`tests/`, without `tests/performance`) | 885 passed, coverage 71.56% (gate 60%) |
+| Frontend units, types, lint | 1,129 passed, clean |
+| Local Supabase: sign-in, row-level security, two servers | 15 passed |
 | Playwright, phone and desktop | 223 passed, 1 skipped |
 | Copilot grounding, offline | 67 cases, 923 of 923 numbers traced |
+| Every linked page of the running demo, as three accounts, an empty account and signed out | 468 page visits, no error, none wider than the screen |
 | Formatting, blocking type check | clean |
 
 Skipped, and why:
@@ -115,14 +127,18 @@ Skipped, and why:
   numpy 1.26, which cannot read it. **Not run here.** CI uses the pinned versions.
 * 1 Playwright test measures finger-size targets. It runs on the phone profile only.
 
-The last full run found a real fault: two copies of one background request,
-arriving together, could get "queue full" for a job that was already running. It is
-fixed, with a test that fails without the fix.
+Two faults were found only by running the whole product. Two copies of one
+background request, arriving together, could get "queue full" for a job that was
+already running. And the attribution split above showed two equal figures on screen,
+which no test had questioned. Both are fixed, with tests that fail without the fix.
 
 Guards were removed one at a time in separate copies to see the matching test fail:
-more than 50 in the comparison code, 20 in Today, all 9 findings of the independent
-review. Four stayed green at first and got new tests. One in the price history code
-still does: a later branch gives the same result.
+more than 50 in the comparison code, 47 in Research, 20 in Today, 15 in the market
+pages, all 9 findings of the independent review. Six stayed green at first and got new
+tests. One in the price history code still does: a later branch gives the same result.
+
+A separate script that counts shares replayed the backtests without using the engine.
+The largest difference was 3e-15 over 350 days.
 
 ### The worked example, on the real stack
 
@@ -146,19 +162,26 @@ compared. The form names both holdings instead.
 ## 4. Compatibility and rollback
 
 * **No migration.** New plans use the tables from migrations 0012 and 0015.
-* **No new package, key, paid service or environment variable.** The lowest allowed
+* **No new package, key or paid service.** The lowest allowed
   `supabase` version is now 2.29, because the shared certificates need it. Saving uses the
   existing replay and save switches and signing key. With them off, comparing
   works and saving is not offered.
+* New optional build variable `NEXT_PUBLIC_DEMO_NOTICE`: a line above every page, set only
+  by the local demo. Unset, nothing shows.
+* `GET /macro/series` answers 503 instead of 500 when FRED is down. Fund counts, area scores
+  and headline scores may be null. `POST /research/verdict` still works, without a model.
 * Removed endpoints: `POST /risk/simulate_actions`, with the "expected change" cards,
   its only caller, because they proposed sizes the user had not chosen. And
   `POST /copilot/chat` and `POST /copilot/chat/stream`, which no page called and which
-  could return free model text. Every other endpoint kept its fields; some gained new ones.
+  could return free model text.
+* `POST /quant/attribution` has `holdings`, `portfolio_return` and `benchmark_return`
+  in place of `brinson`. Every other endpoint kept its fields; some gained new ones.
 * Old signed evidence is untouched and opens as before.
 * Cached diagnoses and Copilot answers carry a version, so text stored by the old
   check is not reused.
 * Deploy the backend before the frontend: the new pages call `/api/v1/account/*`.
-  In between, the old Action Plan page shows its general cards, as it does on any error.
+  In between, the old Action Plan page shows its general cards, and the old attribution
+  and Research pages can show an error. Deploy the frontend straight after.
 
 Rollback: deploy the two previous image tags with `scripts/deploy-ec2.sh`,
 frontend first. Plans saved in the meantime stay in `risk_plans`; the old version
@@ -173,6 +196,12 @@ lists them as ordinary records.
   **not confirmed**. Nothing here widens that use. File import and the demo work without them.
 * The dividend rule for newer yfinance versions is covered by tests with stored
   samples, not by a live download.
+* Two public pages that render on every request, `/risk-today` and the model card, can log
+  React error 418 when many tabs load at once: 39 of 1,040 visits under that load, and once
+  in normal browsing. The old version does the same (14 of 400). React draws the page again
+  and nothing is missing. Not fixed: it comes from how the framework sends a page in pieces.
+* Peer ratios such as P/E come from FMP only. Without it the peer table shows sizes, growth
+  and margins, and a dash for the rest.
 * Not tested: Safari, a real phone, a screen reader used by a person, real market
   data, production load.
 
