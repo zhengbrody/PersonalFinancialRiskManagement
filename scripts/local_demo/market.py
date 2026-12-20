@@ -1,13 +1,14 @@
 """Made-up daily prices for the local demo. No network.
 
 AAA, BBB and CCC are fictional and end at $100, $60 and $40. DDD is held but
-never has a price. Index and factor funds get synthetic paths so every tool has
-something to read. Nothing here is real market data.
+never has a price. Index, sector and factor funds, yields and volatility get
+synthetic paths so every tool has something to read. Nothing here is real data.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import zlib
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -21,6 +22,9 @@ LAST_CLOSE = {"AAA": 100.0, "BBB": 60.0, "CCC": 40.0}
 LAST_MOVE = {"AAA": -0.012, "BBB": 0.004, "CCC": 0.009}
 BETA = {"AAA": 1.5, "BBB": 0.9, "CCC": 0.6, "QQQ": 1.2, "IWM": 1.15, "TLT": -0.2, "GLD": 0.05}
 FUNDS = {"SPY", "QQQ", "IWM", "TLT", "GLD", "VTV", "IWD", "VUG", "MTUM", "HYG", "UUP", "USO"}
+FUNDS |= {"XLK", "XLF", "XLE", "XLV", "XLI", "XLC", "XLY", "XLP", "XLU", "XLRE", "XLB"}
+# Quoted in points, not dollars: they move around a level instead of compounding.
+LEVELS = {"^VIX": 16.0, "^VIX3M": 18.0, "^IRX": 3.9, "^FVX": 4.0, "^TNX": 4.3, "^TYX": 4.6}
 START = "2007-01-02"
 # Rough shape of past crises, so the replay tools show a fall and a recovery.
 CRISES = [
@@ -50,10 +54,23 @@ def moves() -> dict[str, float]:
     return {k: float(v) for k, v in (part.split("=") for part in raw.split(",") if part)}
 
 
+def level(ticker: str, days: pd.DatetimeIndex) -> pd.Series:
+    """Slow waves around the level, a little higher during the crises."""
+    t = np.arange(len(days))[::-1]
+    shape = 0.06 * np.sin(t / 45) + 0.02 * np.sin(t / 7)
+    if ticker.startswith("^VIX"):
+        for start, end, total in CRISES:
+            if total < 0:
+                shape[(days >= start) & (days <= end)] += 1.0
+    return pd.Series(LEVELS[ticker] * (1 + shape), index=days, name=ticker)
+
+
 def closes(ticker: str) -> pd.Series | None:
-    if ticker not in LAST_CLOSE and ticker not in FUNDS:
+    if ticker not in LAST_CLOSE and ticker not in FUNDS and ticker not in LEVELS:
         return None
     days = pd.bdate_range(START, last_session())
+    if ticker in LEVELS:
+        return level(ticker, days)
     market = np.random.default_rng(7).normal(0.0002, 0.006, len(days))
     for start, end, total in CRISES:
         window = (days >= start) & (days <= end)
@@ -62,13 +79,20 @@ def closes(ticker: str) -> pd.Series | None:
     if ticker == "SPY":
         noise[:] = 0
     steps = BETA.get(ticker, 1.0) * market + noise
-    steps[-1] = np.log1p(LAST_MOVE.get(ticker, 0.001))
+    if not ticker.startswith("XL"):  # the sector funds keep their own last day
+        steps[-1] = np.log1p(LAST_MOVE.get(ticker, 0.001))
     path = np.exp(np.cumsum(steps))
     path *= LAST_CLOSE.get(ticker, 250.0) / path[-1]
     moved = moves()
     if moved:
         path = np.append(path[1:], path[-1] * (1 + moved.get(ticker, 0.0)))
     return pd.Series(path, index=days, name=ticker)
+
+
+def sessions_in(period: str) -> int:
+    """How many sessions yfinance returns for "5d", "90d", "6mo" or "1y"."""
+    count, unit = re.fullmatch(r"(\d+)(d|mo|y)", period).groups()
+    return int(count) * {"d": 1, "mo": 21, "y": 252}[unit]
 
 
 def download(tickers, start=None, end=None, period=None, interval="1d", **_kwargs) -> pd.DataFrame:
@@ -82,7 +106,7 @@ def download(tickers, start=None, end=None, period=None, interval="1d", **_kwarg
         if series is None:
             continue
         if period:
-            series = series.tail(5)
+            series = series.tail(sessions_in(period))
         series = series[start:end] if (start or end) else series
         for field in ("Close", "High", "Low", "Open"):
             columns[(field, name)] = series
@@ -95,16 +119,167 @@ def download(tickers, start=None, end=None, period=None, interval="1d", **_kwarg
     return frame
 
 
+# name, sector, industry, shares, yearly revenue, yearly growth, net margin, beta
+COMPANIES = {
+    "AAA": ("Arbor Analytics", "Technology", "Software", 1.0e9, 14e9, 0.12, 0.24, 1.5),
+    "BBB": ("Bayline Foods", "Consumer Defensive", "Packaged Foods", 8e8, 22e9, 0.03, 0.11, 0.9),
+    "CCC": ("Cedar Grid", "Utilities", "Regulated Electric", 6e8, 9e9, 0.02, 0.14, 0.6),
+}
+
+
+def periods(yearly: bool, count: int = 5) -> list[pd.Timestamp]:
+    """Period ends that are already at least 45 days old, newest first."""
+    known = last_session() - pd.Timedelta(days=45)
+    ends = pd.date_range(end=known, periods=count, freq="YE" if yearly else "QE")
+    return list(ends[::-1])
+
+
+def statements(ticker: str, yearly: bool) -> dict[str, pd.DataFrame]:
+    _, _, _, shares, revenue, growth, margin, _ = COMPANIES[ticker]
+    if not yearly:
+        revenue, growth = revenue / 4, growth / 4
+    columns = periods(yearly)
+    sales = pd.Series([revenue / (1 + growth) ** i for i in range(len(columns))], index=columns)
+    net = sales * margin
+    income = {
+        "Total Revenue": sales,
+        "Gross Profit": sales * (margin + 0.30),
+        "Operating Income": net * 1.3,
+        "Pretax Income": net * 1.25,
+        "Tax Provision": net * 0.25,
+        "Net Income": net,
+        "Basic EPS": net / shares,
+        "Diluted EPS": net / shares,
+        "EBITDA": net * 1.5,
+        "Basic Average Shares": sales * 0 + shares,
+        "Diluted Average Shares": sales * 0 + shares,
+        "Interest Expense": sales * 0.01,
+    }
+    year = sales if yearly else sales * 4
+    balance = {
+        "Cash And Cash Equivalents": year * 0.2,
+        "Total Debt": year * 0.4,
+        "Stockholders Equity": year * 0.8,
+    }
+    cash = {
+        "Free Cash Flow": net * 0.9,
+        "Capital Expenditure": -sales * 0.05,
+        "Depreciation And Amortization": net * 0.2,
+        "Change In Working Capital": sales * 0.005,
+    }
+    return {k: pd.DataFrame(v).T for k, v in (("i", income), ("b", balance), ("c", cash))}
+
+
+def profile(ticker: str) -> dict:
+    """The keys of yfinance's ``info`` that the app reads."""
+    name, sector, industry, shares, revenue, growth, margin, beta = COMPANIES[ticker]
+    path = closes(ticker)
+    price, net, last_year = float(path.iloc[-1]), revenue * margin, path.tail(252)
+    return {
+        "longName": name,
+        "shortName": name,
+        "sector": sector,
+        "industry": industry,
+        "currency": "USD",
+        "currentPrice": price,
+        "marketCap": price * shares,
+        "sharesOutstanding": shares,
+        "beta": beta,
+        "trailingPE": price * shares / net,
+        "forwardPE": price * shares / (net * (1 + growth)),
+        "priceToSalesTrailing12Months": price * shares / revenue,
+        "priceToBook": price * shares / (revenue * 0.8),
+        "enterpriseToEbitda": (price * shares + revenue * 0.2) / (net * 1.5),
+        "returnOnEquity": net / (revenue * 0.8),
+        "returnOnAssets": net / (revenue * 1.5),
+        "grossMargins": margin + 0.30,
+        "operatingMargins": margin * 1.3,
+        "profitMargins": margin,
+        "trailingEps": net / shares,
+        "dividendYield": 1.2,  # yfinance gives a percent here
+        "revenueGrowth": growth,
+        "earningsGrowth": growth,
+        "debtToEquity": 50.0,  # and here
+        "currentRatio": 1.6,
+        "freeCashflow": net * 0.9,
+        "fiftyDayAverage": float(path.tail(50).mean()),
+        "twoHundredDayAverage": float(path.tail(200).mean()),
+        "fiftyTwoWeekHigh": float(last_year.max()),
+        "fiftyTwoWeekLow": float(last_year.min()),
+        "averageVolume": 900_000.0,
+        "recommendationKey": "hold",
+        "numberOfAnalystOpinions": 12,
+        "targetLowPrice": price * 0.85,
+        "targetMeanPrice": price * 1.04,
+        "targetHighPrice": price * 1.25,
+        "heldPercentInstitutions": 0.61,
+    }
+
+
+def public_file(url: str) -> str:
+    """Stands in for the FRED and Treasury downloads, in their file formats."""
+    days = pd.bdate_range(end=last_session(), periods=250)
+    if "treasury" in url:
+        tenors = {"1 Mo": 3.9, "3 Mo": 3.9, "6 Mo": 3.9, "1 Yr": 3.9, "2 Yr": 3.9, "3 Yr": 3.95}
+        tenors |= {"5 Yr": 4.0, "7 Yr": 4.15, "10 Yr": 4.3, "20 Yr": 4.7, "30 Yr": 4.6}
+        frame = pd.DataFrame(tenors, index=days[-1:])
+        return frame.rename_axis("Date").to_csv(date_format="%m/%d/%Y")
+    series = re.search(r"id=([A-Z0-9]+)", url).group(1)
+    base = {"DFF": 4.1, "DGS10": 4.3, "CPIAUCSL": 325.0, "UNRATE": 4.2, "T10Y2Y": 0.4, "VIXCLS": 16}
+    wave = 1 + 0.01 * np.sin(np.arange(len(days)) / 20)
+    frame = pd.DataFrame({series: (base[series] * wave).round(2)}, index=days)
+    return frame.rename_axis("observation_date").to_csv(date_format="%Y-%m-%d")
+
+
+def fear_greed(timeout: int = 10) -> dict:
+    return {"score": 52.0, "rating": "neutral", "sub_indices": {}}
+
+
+def headlines(max_items: int = 30) -> list[dict]:
+    titles = (
+        "Sample headline: central bank leaves its rate unchanged",
+        "Sample headline: factory orders rise for a third month",
+        "Sample headline: energy prices ease as stocks build",
+    )
+    published = last_session().strftime("%Y-%m-%d")
+    return [{"source": "Sample news", "title": t, "published": published} for t in titles]
+
+
 class Ticker:
-    """Stands in for yfinance.Ticker: no profile, no option chain, no news."""
+    """Stands in for yfinance.Ticker. Only the fictional companies have facts,
+    and nothing has an option chain."""
 
     options: tuple = ()
-    news: list = []
-    info: dict = {}
     fast_info: dict = {}
 
     def __init__(self, ticker, *_args, **_kwargs):
         self.ticker = ticker
+        known = ticker in COMPANIES
+        self.info = profile(ticker) if known else {}
+        self.news = [{"title": f"Sample headline about {COMPANIES[ticker][0]}"}] if known else []
+
+    income_stmt = property(lambda self: self._statement("i", True))
+    balance_sheet = property(lambda self: self._statement("b", True))
+    cashflow = property(lambda self: self._statement("c", True))
+    quarterly_income_stmt = property(lambda self: self._statement("i", False))
+    quarterly_balance_sheet = property(lambda self: self._statement("b", False))
+    quarterly_cashflow = property(lambda self: self._statement("c", False))
+
+    def _statement(self, kind: str, yearly: bool) -> pd.DataFrame:
+        if self.ticker not in COMPANIES:
+            return pd.DataFrame()
+        return statements(self.ticker, yearly)[kind]
+
+    def get_earnings_dates(self, limit: int = 12) -> pd.DataFrame:
+        if self.ticker not in COMPANIES:
+            return pd.DataFrame()
+        eps = statements(self.ticker, False)["i"].loc["Diluted EPS"]
+        surprise = [0.03, -0.02, 0.01, 0.04, 0.0]
+        frame = pd.DataFrame(
+            {"EPS Estimate": eps / (1 + pd.Series(surprise, index=eps.index)), "Reported EPS": eps}
+        )
+        frame.index = frame.index + pd.Timedelta(days=30)
+        return frame.head(limit)
 
     def option_chain(self, *_args, **_kwargs):
         raise ValueError("No option chain in the local demo")

@@ -45,12 +45,17 @@ const publicSchema = z.object({
     .min(20)
     .optional()
     .or(z.literal("").transform(() => undefined)),
+
+  /** Shown above every page when set. The local demo uses it to say that its
+   *  companies and prices are made up. */
+  NEXT_PUBLIC_DEMO_NOTICE: z.string().optional(),
 });
 
 const parsed = publicSchema.safeParse({
   NEXT_PUBLIC_API_BASE_URL: process.env.NEXT_PUBLIC_API_BASE_URL,
   NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
   NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  NEXT_PUBLIC_DEMO_NOTICE: process.env.NEXT_PUBLIC_DEMO_NOTICE,
 });
 
 if (!parsed.success) {
@@ -75,6 +80,7 @@ export const env = {
       : raw.NEXT_PUBLIC_API_BASE_URL.replace(/\/+$/, ""),
   supabaseUrl: raw.NEXT_PUBLIC_SUPABASE_URL,
   supabaseAnonKey: raw.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  demoNotice: raw.NEXT_PUBLIC_DEMO_NOTICE,
   /** True iff both Supabase vars are configured. */
   supabaseConfigured:
     Boolean(raw.NEXT_PUBLIC_SUPABASE_URL) &&

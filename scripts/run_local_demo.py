@@ -257,6 +257,7 @@ def web_env(keys: dict) -> dict:
         "NEXT_PUBLIC_BILLING_ENABLED": "false",
         "NEXT_PUBLIC_PLAN_HISTORY_ENABLED": "true",
         "NEXT_PUBLIC_TRANSACTION_HISTORY_ENABLED": "true",
+        "NEXT_PUBLIC_DEMO_NOTICE": "Local demo. Companies, prices and headlines are made up.",
         # Nothing the demo does is reported anywhere: both point at a closed local port.
         "NEXT_PUBLIC_POSTHOG_KEY": "local-demo",
         "NEXT_PUBLIC_POSTHOG_HOST": "http://127.0.0.1:9",
