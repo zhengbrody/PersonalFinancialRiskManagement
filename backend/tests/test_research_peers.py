@@ -139,6 +139,17 @@ def test_build_peer_comparison_happy(monkeypatch):
     assert any(m.dataset == "return_1y" for m in out.missing_data)
 
 
+def test_margins_come_from_the_statements_when_there_are_no_ratios(monkeypatch):
+    for name in ("get_profile", "get_peers", "get_fundamentals"):
+        monkeypatch.setattr(fp, name, lambda t: fp.ProviderResult(data=None))
+    year = {"revenue": 400.0, "gross_profit": 180.0, "operating_income": 120.0, "net_income": 96.0}
+    monkeypatch.setattr(
+        fp, "get_financial_statements", lambda t, *, period, limit: fp.ProviderResult(data=[year])
+    )
+    row = rp.build_peer_comparison("AAPL").rows[0]
+    assert (row.gross_margin, row.operating_margin, row.net_margin) == (0.45, 0.30, 0.24)
+
+
 def test_build_peer_comparison_failsoft(monkeypatch):
     for name in ("get_profile", "get_peers", "get_fundamentals"):
         monkeypatch.setattr(fp, name, lambda t: fp.ProviderResult(data=None))

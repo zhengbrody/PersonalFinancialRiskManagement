@@ -122,7 +122,9 @@ def _metrics_for(ticker: str, *, is_subject: bool) -> PeerComparisonRow:
             if rat
             else _safe_div(latest.get("operating_income"), rev)
         ),
-        net_margin=getattr(rat, "net_margin", None),
+        net_margin=(
+            getattr(rat, "net_margin", None) if rat else _safe_div(latest.get("net_income"), rev)
+        ),
         fcf_margin=_safe_div(latest.get("free_cash_flow"), rev),
         roe=getattr(rat, "roe", None),
         roic=getattr(rat, "roic", None),
