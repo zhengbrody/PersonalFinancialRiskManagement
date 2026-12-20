@@ -43,8 +43,8 @@ describe("MarketSeason", () => {
     renderWithQuery(<MarketSeason />);
 
     expect(await screen.findByText("Bullish")).toBeInTheDocument();
-    expect(screen.getByText(/72% confidence/)).toBeInTheDocument();
-    expect(screen.getByText(/since 2026-03-01/)).toBeInTheDocument();
+    expect(screen.getByText(/signal strength 72 of 100/)).toBeInTheDocument();
+    expect(screen.getByText(/since Mar 1/)).toBeInTheDocument();
     expect(screen.getByText("Uptrend")).toBeInTheDocument();
     // ribbon legend present
     expect(screen.getByText("Transition")).toBeInTheDocument();

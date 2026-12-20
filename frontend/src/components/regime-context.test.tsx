@@ -42,13 +42,16 @@ describe("RegimeContext", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("labels the heuristic fallback as such in the provenance", () => {
+  it("does not credit the trained model when it did not run", () => {
     mockUse.mockReturnValue({
       isLoading: false,
       data: regime({ source: "heuristic_fallback", model_version: null }),
     });
     render(<RegimeContext />);
-    expect(screen.getByText(/current-vol estimate/)).toBeInTheDocument();
+    expect(screen.getByText(/The trained model is not available/)).toBeInTheDocument();
+    expect(screen.getByText("Volatility is above its usual range right now.")).toBeInTheDocument();
+    expect(screen.queryByText(/two weeks/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/risk_on|volatile$/)).not.toBeInTheDocument();
   });
 });
 

@@ -20,11 +20,11 @@ export function MarketRegime() {
     <section className="space-y-4">
       <div>
         <p className="text-xs font-medium uppercase tracking-widest text-primary">
-          Market regime · live
+          Conditions today
         </p>
         <h2 className="text-2xl font-semibold tracking-tight">Risk climate</h2>
         <p className="text-xs text-muted-foreground">
-          Volatility, sentiment &amp; the curve — cached ~5 min server-side.
+          Expected volatility, investor mood and the gap between short and long rates.
         </p>
       </div>
 

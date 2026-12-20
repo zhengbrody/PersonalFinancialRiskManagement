@@ -22,13 +22,30 @@ from typing import Optional
 
 from . import market_regime, ml_health, ml_regime
 
-# Display label + plain-language blurb per risk STATE. Kept in lockstep with the
-# frontend STATE map in components/regime-context.tsx (label + blurb wording).
-_LABELS: dict[str, tuple[str, str]] = {
-    "risk_on": ("Calm", "Volatility is expected to stay low over the next ~2 weeks."),
-    "neutral": ("Normal", "Volatility is near its typical range."),
-    "volatile": ("Elevated", "Choppier, higher-volatility conditions look more likely."),
-    "stress": ("Stressed", "A high-volatility, risk-off environment."),
+# Per risk STATE: label, what the trained model expects, and what today's
+# volatility alone says. Without the model there is no expectation to report.
+# Kept in lockstep with STATE in frontend components/regime-context.tsx.
+_LABELS: dict[str, tuple[str, str, str]] = {
+    "risk_on": (
+        "Calm",
+        "Volatility is expected to stay low over the next two weeks.",
+        "Volatility is low right now.",
+    ),
+    "neutral": (
+        "Normal",
+        "Volatility is expected to stay near its usual range over the next two weeks.",
+        "Volatility is near its usual range right now.",
+    ),
+    "volatile": (
+        "Elevated",
+        "Choppier markets look more likely over the next two weeks.",
+        "Volatility is above its usual range right now.",
+    ),
+    "stress": (
+        "Stressed",
+        "Very choppy markets look more likely over the next two weeks.",
+        "Volatility is very high right now.",
+    ),
 }
 
 # Named bands for the elevated-risk probability (documented, deterministic).
@@ -43,10 +60,7 @@ _STALE_DAYS = 5
 # Canonical compliance caveat — MUST stay identical to the frontend
 # REGIME_CAVEAT (components/regime-context.tsx). test_regime_summary pins the
 # content so the "not advice / not your score" guarantee can't be weakened here.
-CAVEAT = (
-    "Risk-state only — not a price forecast, not investment advice, "
-    "and it does not change your Health Score."
-)
+CAVEAT = "Not a price forecast, not investment advice, " "and it does not change your Health Score."
 
 _SITE = "mindmarket.app/risk-today"
 
@@ -117,7 +131,8 @@ def build_summary(
     ml_health.get_ml_health() (or None to skip the drift gate)."""
     state = ml.get("regime")
     source = ml.get("source", "unavailable")
-    label, blurb = _LABELS.get(state, (None, None)) if state else (None, None)
+    label, expected, now = _LABELS.get(state or "", (None, None, None))
+    blurb = expected if source == "model" else now
     conf = ml.get("confidence")
 
     vix, fg, curve = snapshot.vix, snapshot.fear_greed, snapshot.yield_curve
@@ -165,7 +180,7 @@ def build_summary(
         headline = "Today's market snapshot"
         post_parts = [
             f"Market snapshot: {macro_clause}.",
-            "Model probability signal unavailable — showing deterministic market data only.",
+            "The model has no reading today, so this is market data only.",
         ]
     else:
         headline = "Market read temporarily unavailable"

@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -278,7 +279,8 @@ def main() -> int:
     running: list[subprocess.Popen] = []
     frontend = ROOT / "frontend"
     cache = STATE / f"cache-{os.environ.get('MM_DEMO_MOVE', 'base')}".replace("=", "_")
-    cache.mkdir(exist_ok=True)
+    shutil.rmtree(cache, ignore_errors=True)  # an older run may have cached other figures
+    cache.mkdir()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         with (STATE / "api.log").open("w") as log:

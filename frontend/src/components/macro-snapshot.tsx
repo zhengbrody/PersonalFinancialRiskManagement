@@ -11,6 +11,7 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { day } from "@/lib/account-format";
 import { useMacroSnapshot, useYieldCurve } from "@/lib/queries";
 
 const SERIES = ["DFF", "DGS10", "CPIAUCSL", "UNRATE"];
@@ -39,15 +40,13 @@ export function MacroSnapshot() {
       <div className="flex items-end justify-between">
         <div>
           <p className="text-xs font-medium uppercase tracking-widest text-primary">
-            Live macro · source-stamped data
+            Rates and the economy
           </p>
           <h2 className="text-2xl font-semibold tracking-tight">
             US rates &amp; macro
           </h2>
           <p className="text-xs text-muted-foreground">
-            FRED + US Treasury. Auto-refreshes after {fmtTtl(ttl)}; new
-            observations appear as soon as the source publishes and cache
-            expires.
+            From FRED and the US Treasury, checked again after {fmtTtl(ttl)}.
           </p>
         </div>
       </div>
@@ -67,9 +66,6 @@ export function MacroSnapshot() {
               <CardTitle className="text-sm font-medium">
                 {FRIENDLY_LABEL[s.series_id] ?? s.label}
               </CardTitle>
-              <p className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
-                {s.series_id}
-              </p>
             </CardHeader>
             <CardContent className="space-y-1 p-4 pt-0">
               <p className="font-mono text-2xl">
@@ -78,8 +74,8 @@ export function MacroSnapshot() {
                   {FRIENDLY_UNIT[s.series_id] ?? ""}
                 </span>
               </p>
-            <p className="text-[10px] text-muted-foreground">
-                as of {s.latest_date ?? "—"} · {snapshot.data?.source ?? "FRED"}
+              <p className="text-xs text-muted-foreground">
+                {day(s.latest_date)} · {snapshot.data?.source ?? "FRED"}
               </p>
             </CardContent>
           </Card>
@@ -93,8 +89,8 @@ export function MacroSnapshot() {
             <CardTitle className="text-sm font-medium">
               US Treasury yield curve
             </CardTitle>
-            <p className="text-[10px] text-muted-foreground">
-              as of {yc.data?.as_of ?? "—"} · {yc.data?.source ?? "US Treasury"}
+            <p className="text-xs text-muted-foreground">
+              {day(yc.data?.as_of)} · {yc.data?.source ?? "US Treasury"}
               {yc.data?.stale ? " · last good copy, Treasury unreachable" : ""}
             </p>
           </div>
@@ -120,28 +116,27 @@ function YieldCurveStrip({
 }: {
   points: { tenor: string; yield_pct: number }[];
 }) {
-  // Layout: per-tenor mini column, height ~= yield relative to max.
+  // Bars start at zero, so a flat curve looks flat.
   const max = Math.max(...points.map((p) => p.yield_pct), 0.01);
   return (
-    <div className="flex items-end gap-2">
-      {points.map((p) => {
-        const heightPct = (p.yield_pct / max) * 100;
-        return (
-          <div key={p.tenor} className="flex flex-1 flex-col items-center gap-1">
-            <div
-              className="w-full rounded-sm bg-primary/70"
-              style={{ height: `${Math.max(heightPct, 4)}%`, minHeight: 8 }}
-              title={`${p.tenor}: ${p.yield_pct.toFixed(2)}%`}
-            />
-            <span className="font-mono text-[10px] text-muted-foreground">
-              {p.tenor}
-            </span>
-            <span className="font-mono text-[10px]">
-              {p.yield_pct.toFixed(2)}%
-            </span>
+    <div className="space-y-3">
+      <div aria-hidden className="flex h-16 items-end gap-1">
+        {points.map((p) => (
+          <div
+            key={p.tenor}
+            className="min-w-0 flex-1 rounded-t-sm bg-primary/70"
+            style={{ height: `${Math.max((p.yield_pct / max) * 100, 2)}%` }}
+          />
+        ))}
+      </div>
+      <dl className="grid grid-cols-4 gap-x-3 gap-y-2 sm:grid-cols-7">
+        {points.map((p) => (
+          <div key={p.tenor} className="text-xs">
+            <dt className="text-muted-foreground">{p.tenor}</dt>
+            <dd className="tabular-nums">{p.yield_pct.toFixed(2)}%</dd>
           </div>
-        );
-      })}
+        ))}
+      </dl>
     </div>
   );
 }

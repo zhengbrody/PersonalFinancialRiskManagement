@@ -47,8 +47,7 @@ function MarketsView() {
         <div className="space-y-1">
           <h1 className="text-3xl font-semibold tracking-tight">Markets</h1>
           <p className="text-sm text-muted-foreground">
-            What is moving now — volatility, sentiment, rates, sectors, macro, and headlines from
-            source-stamped public data.
+            Volatility, rates, sectors and headlines, each with its source and date.
           </p>
         </div>
         <Link
@@ -117,7 +116,7 @@ function MarketsIntro() {
       </Band>
 
       <Band>
-        <Eyebrow>Current conditions · source-stamped public data</Eyebrow>
+        <Eyebrow>Current conditions, from public data</Eyebrow>
         <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 22 }}>
           <MarketRegime />
           <MacroSnapshot />
