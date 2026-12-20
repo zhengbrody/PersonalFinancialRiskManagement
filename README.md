@@ -47,7 +47,7 @@ MindMarket sits between those worlds:
 | Score portfolio | 0-1000 health score across risk match, risk-adjusted return, and downside protection. |
 | Diagnose risk | VaR, CVaR, drawdown, factor beta, component VaR, stress losses, and liquidity outliers. |
 | Model scenarios | Shock the portfolio and see which holdings drive the loss. |
-| Research names | Combine fundamentals, valuation, peers, market data, and AI verdicts. |
+| Research names | Combine fundamentals, valuation, peers and market data, with scores from fixed rules. |
 | Ask Copilot | Answers built from the same API services and source data as the UI. A model only picks which of our sentences to show. |
 
 ---

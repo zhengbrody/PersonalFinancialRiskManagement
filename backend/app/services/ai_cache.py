@@ -3,7 +3,7 @@
 Identical AI requests within the TTL window return the stored response
 instead of re-hitting the LLM — the inputs (a FactPack, a metrics payload,
 a chat message) fully determine the answer, so a repeat call buys nothing
-but cost and latency. Used by ``/research/verdict``, ``/risk/explain`` and
+but cost and latency. Used by the research thesis, ``/risk/explain`` and
 ``/copilot/ask``.
 
 Design notes:
@@ -71,7 +71,7 @@ class AiResponseCache:
 
 
 # Per-endpoint instances. TTLs follow the product rule "cache AI summaries by
-# input hash for 30–60 minutes": research verdicts and risk diagnoses are
+# input hash for 30–60 minutes": research points and risk diagnoses are
 # stable for the trading session; chat answers fold in fresher evidence.
 verdict_cache = AiResponseCache(ttl_seconds=45 * 60)
 explain_cache = AiResponseCache(ttl_seconds=45 * 60)

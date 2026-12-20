@@ -83,8 +83,9 @@ def test_portfolio_report_has_summary_appendix_and_print_css():
     # Self-contained document with print rules.
     assert html.startswith("<!doctype html>")
     assert "@media print" in html and "@page" in html
-    # Visual summary (AI exec + KPIs) + appendix sections.
-    assert "Executive summary" in html and "AI-generated" in html
+    # The sentences are the server's own. A model may only have ordered them.
+    assert "Executive summary" in html and "Order picked by AI" in html
+    assert "AI-generated" not in html and "AI narrative" not in html
     assert "Key metrics" in html and "Top risk drivers" in html
     assert "Factor exposure" in html and "Stress test" in html and "Data quality" in html
     # Real numbers rendered.

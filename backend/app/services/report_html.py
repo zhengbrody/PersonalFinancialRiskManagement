@@ -4,9 +4,8 @@ Pure presentation. The caller passes the data it already fetched (the risk
 report / research fact-pack + verdict / options analysis); these functions render
 ONE self-contained HTML document — inline CSS incl. ``@media print``, a
 server-generated SVG payoff (no JavaScript), no LLM, no recompute. The visual
-summary comes first; a professional appendix follows. Deterministic metrics are
-visually separated from the clearly-labelled AI narrative, and every text field
-is HTML-escaped (XSS-safe even though the data is the user's own).
+summary comes first; a professional appendix follows. Every text field is
+HTML-escaped (XSS-safe even though the data is the user's own).
 """
 
 from __future__ import annotations
@@ -21,9 +20,8 @@ from .providers import registry
 from .research_factpack import no_warnings, nothing_stands_out
 
 _DISCLAIMER = (
-    "Educational analysis, not investment advice. Figures are computed from "
-    "market data; the AI narrative only explains those numbers and never invents "
-    "them. Confirm before acting."
+    "For education only, not investment advice. Figures and sentences are "
+    "computed from market data. Check them before you act."
 )
 
 
@@ -98,11 +96,12 @@ def _section(title: str, inner: str, *, appendix: bool = False) -> str:
     return f'<section class="{cls}"><h2>{esc(title)}</h2>{inner}</section>'
 
 
-def _ai_box(title: str, ai_generated: bool, inner: str) -> str:
-    tag = "AI-generated" if ai_generated else "Deterministic summary"
+def _summary_box(title: str, ai_ordered: bool, inner: str) -> str:
+    """The sentences are ours either way; a model may only have ordered them."""
+    badge = '<span class="badge">Order picked by AI</span>' if ai_ordered else ""
     return (
         f'<section class="section ai-box"><div class="ai-head"><h2>{esc(title)}</h2>'
-        f'<span class="badge">{esc(tag)}</span></div>{inner}</section>'
+        f"{badge}</div>{inner}</section>"
     )
 
 
@@ -244,7 +243,7 @@ def render_portfolio_report(report: Any, diagnosis: Any) -> str:
         inner = f"<p><strong>{esc(_g(diagnosis, 'headline'))}</strong></p>" + _bullets(
             list(_g(diagnosis, "summary_bullets", []) or [])
         )
-        ai = _ai_box("Executive summary", bool(_g(diagnosis, "ai_generated")), inner)
+        ai = _summary_box("Executive summary", bool(_g(diagnosis, "ai_generated")), inner)
 
     kpis = _kpis(
         [
@@ -358,7 +357,7 @@ def render_portfolio_report(report: Any, diagnosis: Any) -> str:
             empty="No actions flagged.",
         )
         if diagnosis is not None
-        else '<p class="muted">Run the AI diagnosis to populate a monitoring checklist.</p>'
+        else '<p class="muted">Open the risk report first. Its summary fills this list.</p>'
     )
 
     notes = _bullets(list(_g(r, "data_quality_notes", []) or []), empty="No data-quality caveats.")

@@ -129,7 +129,7 @@ internet → Cloudflare → Caddy :80/443 ─┬─► /          → Next.js   
 
 | Technology | Usage |
 |-----------|-------|
-| **DeepSeek API** (default, via the OpenAI client) | `MINDMARKET_LLM_PROVIDER` defaults to `deepseek` (model `deepseek-flash`, reasoning disabled) — risk briefing, market sentiment, scenario narrative, ticker verdict, Copilot. Real `/user/balance` metering feeds the owner dashboard |
+| **DeepSeek API** (default, via the OpenAI client) | `MINDMARKET_LLM_PROVIDER` defaults to `deepseek` (model `deepseek-flash`, reasoning disabled) — picks and orders our own sentences (risk, options, research, Copilot) and rates headlines. Real `/user/balance` metering feeds the owner dashboard |
 | **Anthropic Claude API** (alternate) | Swap in with `MINDMARKET_LLM_PROVIDER=anthropic`, no code change — Sonnet/Haiku routing by token budget. These two are the only backends `services/llm_client.py` implements |
 | **Deterministic boundary** | `build_skeleton()` derives severity/findings/actions in pure Python; the LLM only **rephrases** into JSON. No-key / quota / bad-JSON → deterministic template. The model never originates a number. |
 | **Grounded attribution** | Every Copilot answer ships source-labeled evidence; figures cite the engine output or a named data provider. |
@@ -253,7 +253,7 @@ internet → Cloudflare → Caddy :80/443 ─┬─► /          → Next.js   
 |-----|---------|
 | Massive (Polygon-style) | **Primary** US EOD price + daily history |
 | Yahoo Finance (yfinance) | **Fallback** prices + free fundamentals, news, volume fill-in |
-| DeepSeek | AI narratives, Copilot, ticker verdict (**default LLM**) + live balance metering |
+| DeepSeek | Picks and orders our own sentences, rates headlines (**default LLM**) + live balance metering |
 | Anthropic Claude | Alternate LLM backend, selected by `MINDMARKET_LLM_PROVIDER=anthropic` |
 | Financial Modeling Prep (FMP) | Fundamentals, ratios, growth, analyst consensus, peers, insider, news |
 | FRED + US Treasury | Macro series + yield curve (free) |
@@ -270,8 +270,8 @@ internet → Cloudflare → Caddy :80/443 ─┬─► /          → Next.js   
 - **Layered trust boundary**: `domain/` (Pydantic validation) → `engine/` + `libs/mindmarket_core/`
   (pure math) → FastAPI (envelope) → Next.js (typed client).
 - **Adapter Pattern**: thin fail-soft `services/*` wrappers over each data provider + the legacy engine.
-- **Skeleton → LLM template**: deterministic `build_skeleton()` + `render_template()` fallback;
-  the LLM only rephrases (risk-explain / options-explain / verdict).
+- **Skeleton → LLM choice**: `build_skeleton()` + `render_template()` write every sentence;
+  the LLM only returns ids of ours to pick and order (risk-explain / options-explain / thesis).
 - **Strategy Pattern**: both LLM backends (DeepSeek default / Claude alternate) unified behind one stateless client, selected by env var.
 - **Provider Pattern**: `ProviderResult{data, source, as_of, coverage, warnings}` carries provenance end-to-end.
 - **Separation of Concerns**: Frontend (Next.js/TS) / API (FastAPI) / Domain math (engine) /

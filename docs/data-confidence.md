@@ -41,14 +41,12 @@ One place, applied on every surface:
 - **40–70%** → conviction capped at `low`.
 - **stale or missing critical data** → conviction reduced.
 - **derived estimates are never presented as provider-reported facts** — every
-  `FieldProvenance.source_type` labels derived data, and the Copilot/verdict
-  system prompts forbid dressing an estimate as a reported figure.
+  `FieldProvenance.source_type` labels derived data.
 
 The data sets the conviction CEILING; the LLM can only lower it, never raise it.
 
 ## Surfaces (rule #5)
-`score_from_active` · `report_from_active` · `risk/explain` (the AI verdict now
-has a confidence input for the first time) · research `build_verdict` · Copilot
+`score_from_active` · `report_from_active` · `risk/explain` · research `build_verdict` · Copilot
 `/ask`.
 
 ## Frontend — `components/data-confidence.tsx`
@@ -88,13 +86,8 @@ machinery + tests are ready if a second simultaneous source ever exists.
 `<DataConfidence>` renders each verdict with both raw values.
 
 ## Research provenance UI (unified 2026-07-17)
-`ResearchTrustSummary` (the unified `<DataConfidence>` fed by the coverage
-endpoint) is the ONE research-level confidence block, at the top of /research.
-Deleted as true duplicates: the hand-rolled `TrustStrip` line and the header
-`DataQualityBadge` popover, plus the coverage card's embedded copy. KEPT with
-distinct business meaning: `SourcesCard` (per-figure provenance table), the
-coverage card's dataset matrix, and the verdict panel's own `<DataConfidence>`
-(the AI verdict's directional gate).
+`<DataConfidence>`, fed by the coverage endpoint, is the only research-level confidence block. It sits in the "Sources
+and gaps" section of /research, above the list of every source and gap.
 
 ## Dataset health diagnostics (2026-07-17)
 `metrics.record_dataset(name, *outcomes)` — aggregate per-DATASET counters
