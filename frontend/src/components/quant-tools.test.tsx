@@ -260,7 +260,7 @@ describe("backtest and attribution", () => {
     expect(screen.getByText("2.5 points ahead of the S&P 500")).toBeInTheDocument();
     expect(screen.getByText(/Today's holdings \+12\.5%, the S&P 500 \+10\.0%/)).toBeInTheDocument();
     const rows = screen.getAllByRole("row").slice(1).map((r) => r.textContent);
-    expect(rows).toEqual(["AAA75%+20.0%+7.5", "BBB25%−10.0%−5.0"]);
+    expect(rows).toEqual(["AAA+7.5+20.0%75%", "BBB−5.0−10.0%25%"]);
   });
 
   it("attribution says which period it covers and what it leaves out", async () => {

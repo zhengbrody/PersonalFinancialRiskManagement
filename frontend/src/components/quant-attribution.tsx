@@ -78,7 +78,7 @@ function AttributionResult({ data }: { data: Attribution }) {
       )}
       <AgainstTheMarket data={data} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Kpi label="Against it, per year" value={`${points(data.active_return_annual)} pts`} />
+        <Kpi label="Points ahead, a year" value={points(data.active_return_annual)} />
         <Kpi label="Tracking error" value={pct(data.tracking_error, 2)} />
         <Kpi label="Information ratio" value={num(data.information_ratio)} />
         <Kpi label="Days ahead of it" value={pct(data.hit_ratio, 0)} />
@@ -113,9 +113,9 @@ function AttributionResult({ data }: { data: Attribution }) {
 
 const COLUMNS: Column<HoldingAgainstBenchmark>[] = [
   { key: "ticker", header: "Holding", render: (r) => <TickerBadge ticker={r.ticker} />, sortValue: (r) => r.ticker },
-  { key: "weight", header: "Share", align: "right", render: (r) => pct(r.weight, 0), sortValue: (r) => r.weight },
-  { key: "return", header: "Its return", align: "right", render: (r) => signedPct(r.period_return), sortValue: (r) => r.period_return ?? -Infinity },
   { key: "ahead", header: "Points added", align: "right", render: (r) => points(r.ahead), sortValue: (r) => r.ahead ?? -Infinity },
+  { key: "return", header: "Its return", align: "right", render: (r) => signedPct(r.period_return), sortValue: (r) => r.period_return ?? -Infinity },
+  { key: "weight", header: "Share", align: "right", render: (r) => pct(r.weight, 0), sortValue: (r) => r.weight },
 ];
 
 function AgainstTheMarket({ data }: { data: Attribution }) {
