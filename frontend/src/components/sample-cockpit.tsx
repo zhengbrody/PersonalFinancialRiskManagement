@@ -407,7 +407,7 @@ export function SampleCockpit() {
         <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-2 px-4 py-3 text-sm font-medium">
           How each number is computed
           <span className="text-xs font-normal text-muted-foreground">
-            deterministic math — no AI, nothing invented
+            plain arithmetic, no AI
           </span>
         </summary>
         <div className="space-y-2 border-t border-border p-4 text-sm text-muted-foreground">

@@ -236,8 +236,8 @@ function ScoreSandbox() {
           Score any portfolio
         </h1>
         <p className="text-sm text-muted-foreground">
-          Try the deterministic scoring workflow with illustrative synthetic returns. Sign in and
-          save holdings for a live market-history analysis.
+          Try the score with made-up returns. Sign in and save your holdings to score them on real
+          price history.
         </p>
       </header>
 

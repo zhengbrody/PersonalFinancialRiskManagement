@@ -74,7 +74,7 @@ export function ScoreChangeReport({ score }: { score: ScoreResponse }) {
           <div>
             <CardTitle>What changed?</CardTitle>
             <CardDescription>
-              Vs your own prior score — deterministic, not a benchmark.
+              Against your own earlier score.
             </CardDescription>
           </div>
           <div className="flex gap-1">
@@ -327,7 +327,7 @@ export function ReasonCodes({ score }: { score: ScoreResponse }) {
     <Card>
       <CardHeader className="pb-2">
         <CardTitle>Why this score</CardTitle>
-        <CardDescription>Deterministic reasons — computed, not AI-written.</CardDescription>
+        <CardDescription>Worked out from your figures, not written by AI.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-1.5">
         {codes.map((r, i) => (

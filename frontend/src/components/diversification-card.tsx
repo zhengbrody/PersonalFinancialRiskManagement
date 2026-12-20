@@ -102,9 +102,8 @@ export function DiversificationCard({ correlation }: { correlation: Correlation 
         <CorrHeatmap tickers={c.tickers} matrix={c.matrix} totalTickers={c.total_tickers} />
 
         <p className="text-xs text-muted-foreground">
-          Correlations are estimated on the risk engine&apos;s ~2-year daily-return window; the
-          diversification ratio on the report&apos;s price window (~1 year) — two honest estimates,
-          not one.
+          Correlations use about two years of daily returns. The diversification ratio uses about
+          one year.
         </p>
 
         <LearnHint topic="diversification-correlation" />
