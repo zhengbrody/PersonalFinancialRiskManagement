@@ -233,8 +233,8 @@ def cap_conviction(
                 code="critical_coverage_below_40",
                 severity="high",
                 detail=(
-                    f"Only {critical_coverage:.0%} of the critical inputs are present "
-                    "(< 40%) — not enough to support a directional view."
+                    f"Only {critical_coverage:.0%} of the key figures are available. "
+                    "A conclusion needs at least 40%."
                 ),
             )
         )
@@ -245,8 +245,8 @@ def cap_conviction(
                 code="critical_coverage_40_70",
                 severity="watch",
                 detail=(
-                    f"Critical-input coverage is {critical_coverage:.0%} (40–70%) — "
-                    "conviction is capped at Low."
+                    f"{critical_coverage:.0%} of the key figures are available. "
+                    "Below 70%, confidence stays low."
                 ),
             )
         )
@@ -257,7 +257,7 @@ def cap_conviction(
             ConfidenceReason(
                 code="stale_critical_data",
                 severity="watch",
-                detail="Key data is stale — conviction reduced until it refreshes.",
+                detail="Key data is old, so confidence stays low until it updates.",
             )
         )
     if missing_critical and idx > _CONVICTION_ORDER.index("low"):
@@ -266,7 +266,7 @@ def cap_conviction(
             ConfidenceReason(
                 code="missing_critical_data",
                 severity="watch",
-                detail="A critical dataset is missing — conviction reduced.",
+                detail="A key figure is missing, so confidence stays low.",
             )
         )
 
@@ -363,10 +363,9 @@ def build_data_confidence(
                 code="cross_source_disagreement",
                 severity="watch",
                 detail=(
-                    "Independent sources disagree on "
-                    + ", ".join(disagreements)
-                    + " beyond tolerance — confidence reduced; both reported "
-                    "values are shown unchanged."
+                    "Two sources disagree on "
+                    + ", ".join(d.replace("_", " ") for d in disagreements)
+                    + ". Both values are shown, and confidence is lower."
                 ),
             )
         )

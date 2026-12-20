@@ -26,7 +26,7 @@ describe("<DataConfidence>", () => {
   it("shows the High/Medium/Low label + coverage", () => {
     render(<DataConfidence confidence={base} />);
     expect(screen.getByText(/High confidence/)).toBeInTheDocument();
-    expect(screen.getByText(/critical coverage 92%/)).toBeInTheDocument();
+    expect(screen.getByText(/key figures 92%/)).toBeInTheDocument();
   });
 
   it("blocks the directional read + explains why when critical coverage is too low", () => {
@@ -51,10 +51,10 @@ describe("<DataConfidence>", () => {
       />,
     );
     expect(screen.getByText(/Low confidence/)).toBeInTheDocument();
-    expect(screen.getByText(/Not enough data for a directional read/)).toBeInTheDocument();
+    expect(screen.getByText(/Not enough data to draw a conclusion/)).toBeInTheDocument();
     // the missing dataset + its typed reason are surfaced in plain English
     expect(
-      screen.getByText(/company profile, fundamentals \(no source connected\) · news \(rate limited\)/),
+      screen.getByText(/company profile, fundamentals \(no source connected\) · news \(too many requests to the source\)/),
     ).toBeInTheDocument();
     expect(screen.getByText(/Only 25% of critical inputs/)).toBeInTheDocument();
   });
@@ -65,7 +65,7 @@ describe("<DataConfidence>", () => {
         confidence={{ ...base, label: "medium", critical_coverage: 0.55, conviction_cap: "low", directional_allowed: true }}
       />,
     );
-    expect(screen.getByText(/Conviction capped at/)).toBeInTheDocument();
+    expect(screen.getByText(/any conclusion is/)).toHaveTextContent("low confidence at most");
   });
 });
 
