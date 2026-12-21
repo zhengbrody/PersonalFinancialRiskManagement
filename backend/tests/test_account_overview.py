@@ -312,3 +312,70 @@ def test_a_history_that_could_not_be_read_is_not_an_empty_one(
 
     monkeypatch.setattr(snapshots, "_client", down)
     assert get(test_client, mint_token, path="value_history").status_code == 503
+
+
+CRYPTO_NOTE = (
+    "Crypto trades every day. It is valued on the same date as your stocks, at its latest "
+    "trade or its end-of-day price (UTC), so weekend moves show up on the next market day."
+)
+
+
+def test_a_coin_is_in_the_account_with_its_name_and_moves_with_the_rest(
+    test_client, mint_token, book
+):
+    book.update(
+        holdings={"AAA": {"shares": 100}, "BTC-USD": {"shares": 0.25, "asset_type": "crypto"}},
+        closes={"AAA": closes(99, 100), "BTC-USD": closes(58000, 60000)},
+        cash=5000.0,
+    )
+    data = get(test_client, mint_token).json()["data"]
+    assert (data["valuation"]["status"], data["valuation"]["net_equity"]) == ("complete", 30000)
+    rows = {p["ticker"]: p for p in data["positions"]}
+    assert (rows["BTC-USD"]["asset_class"], rows["BTC-USD"]["kind"]) == ("crypto", "equity")
+    assert (rows["BTC-USD"]["display_name"], rows["BTC-USD"]["display_symbol"]) == (
+        "Bitcoin",
+        "BTC",
+    )
+    assert (rows["AAA"]["asset_class"], rows["AAA"]["display_name"]) == ("security", None)
+    assert rows["AAA"]["display_symbol"] is None
+    assert data["scenario"]["contributions"] == [
+        {"ticker": "BTC-USD", "pnl_usd": -1500},
+        {"ticker": "AAA", "pnl_usd": -1000},
+    ]
+    assert CRYPTO_NOTE in data["notes"]
+
+
+def test_a_stock_account_has_no_coin_note(test_client, mint_token, book):
+    worked_example(book)
+    data = get(test_client, mint_token).json()["data"]
+    assert CRYPTO_NOTE not in data["notes"]
+    assert {p["asset_class"] for p in data["positions"]} == {"security"}
+
+
+def test_a_coin_that_is_not_listed_says_which_are(test_client, mint_token, book):
+    worked_example(book)
+    book["holdings"]["FOO-USD"] = {"shares": 3, "asset_type": "crypto"}
+    # A listed coin recorded in another currency is not "unsupported".
+    book["holdings"]["ETH-USD"] = {"shares": 1, "asset_type": "crypto", "currency": "EUR"}
+    data = get(test_client, mint_token).json()["data"]
+    gaps = {g["ticker"]: g for g in data["valuation"]["gaps"]}
+    gap = gaps["FOO-USD"]
+    assert (gap["ticker"], gap["reason"]) == ("FOO-USD", "unsupported_asset")
+    assert gap["fix"].startswith("This coin isn't supported yet. Supported: BTC, ETH, SOL")
+    assert gaps["ETH-USD"]["reason"] == "unsupported_asset"
+    assert gaps["ETH-USD"]["fix"] == (
+        "Coins are valued in dollars only. Set this row's currency to USD."
+    )
+    assert data["valuation"]["net_equity"] is None
+    # It is never priced: not even asked for.
+    assert all("FOO-USD" not in call for call in book["price_calls"])
+    # No coin is valued, so there is no coin rule to explain.
+    assert CRYPTO_NOTE not in data["notes"]
+
+
+def test_a_coin_saved_under_its_bare_symbol_is_pointed_at_its_pair(test_client, mint_token, book):
+    worked_example(book)
+    book["holdings"]["BTC"] = {"shares": 0.5, "asset_type": "crypto"}
+    data = get(test_client, mint_token).json()["data"]
+    gap = {g["ticker"]: g for g in data["valuation"]["gaps"]}["BTC"]
+    assert gap["fix"] == "Choose Bitcoin (BTC) under Crypto to value this coin."

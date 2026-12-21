@@ -11,6 +11,7 @@ import { FundingRiskInputs } from "./funding-risk-inputs";
 import { FundingAccountRisk } from "./funding-account-risk";
 import type { FundingRiskInputs as RiskInputs } from "@/lib/funding-risk-inputs";
 import { Button } from "./ui/button";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 const money = (value: number) => value.toLocaleString("en-US", { style: "currency", currency: "USD" });
 const titles = { no_action: "Keep unchanged", sale_keep_cash_and_put: "Reduce holding, retain cash, add Put", sale_repay_margin_and_put: "Reduce holding, repay debt, add Put" };
@@ -66,7 +67,7 @@ export function CopilotFunding({ source, token, protectedHoldings }: {
   }
   return <details className="rounded-xl border border-border p-3">
     <summary className="cursor-pointer text-sm font-medium">Compare this reduction with Put funding</summary>
-    <p className="mt-3 text-sm">Use the captured {source.assumptions.ticker} reduction of {money(source.assumptions.amount)} to compare keeping cash and repaying debt. Nothing changes in your account.</p>
+    <p className="mt-3 text-sm">Use the captured {tickerLabel(source.assumptions.ticker)} reduction of {money(source.assumptions.amount)} to compare keeping cash and repaying debt. Nothing changes in your account.</p>
     <p className="mt-2 text-xs text-muted-foreground">Confirm manual option assumptions. Broker buying power and order eligibility are unknown. Existing option protection is preserved; unsupported combinations require another analysis.</p>
     <form className="mt-3 space-y-3" onSubmit={event => { event.preventDefault(); void calculate(); }}>
       <fieldset disabled={busy} className="min-w-0 space-y-3">

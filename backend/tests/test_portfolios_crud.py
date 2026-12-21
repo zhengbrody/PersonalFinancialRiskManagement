@@ -318,3 +318,25 @@ def test_create_survives_journey_stamp_failure(
         headers={"Authorization": f"Bearer {mint_token()}"},
     )
     assert resp.status_code == 200  # bookkeeping failure never fails the create
+
+
+def test_a_coin_saves_with_eight_decimals_and_no_cost(
+    test_client, mint_token, fake_portfolio_mutations
+):
+    fake_portfolio_mutations["create"].set_return(_sample_row(name="Coins"))
+    resp = test_client.post(
+        "/api/v1/portfolios",
+        json={
+            "name": "Coins",
+            "holdings": {
+                "BTC-USD": {"shares": 0.12345678, "asset_type": "crypto"},
+                "ETH-USD": {"shares": 1.5, "avg_cost": 2500.5, "asset_type": "crypto"},
+            },
+        },
+        headers={"Authorization": f"Bearer {mint_token()}"},
+    )
+    assert resp.status_code == 200, resp.json()
+    assert fake_portfolio_mutations["create"].calls[0]["holdings"] == {
+        "BTC-USD": {"shares": 0.12345678, "asset_type": "crypto"},
+        "ETH-USD": {"shares": 1.5, "avg_cost": 2500.5, "asset_type": "crypto"},
+    }

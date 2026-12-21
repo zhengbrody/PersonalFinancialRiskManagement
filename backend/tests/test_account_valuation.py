@@ -218,3 +218,102 @@ def test_rows_with_no_shares_are_ignored_and_share_classes_are_supported():
     )
     assert [h.ticker for h in result.holdings] == ["BRK.B"]
     assert (result.net_equity, result.change.amount) == (Decimal(12), 2)
+
+
+# ── coins: a UTC day, valued on the stocks' session ────────────────
+
+THU, FRI, SAT, SUN = "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"
+
+
+def utc(*args):
+    return datetime(*args, tzinfo=timezone.utc)
+
+
+def test_a_coin_is_valued_on_the_session_the_stocks_are_valued_on():
+    """Sunday: Saturday's coin bar is final but no session; a weekend trade is
+    no session either. Both are valued at Friday's close."""
+    now = utc(2026, 12, 20, 12, 0)
+    result = value(
+        {"AAA": {"shares": 10}, "BTC-USD": {"shares": 0.5}},
+        price("AAA", [(THU, 100), (FRI, 102)]),
+        price(
+            "BTC-USD",
+            [(THU, 60000), (FRI, 62000), (SAT, 70000)],
+            quote=71000,
+            at=utc(2026, 12, 20, 11, 0),
+        ),
+        now=now,
+    )
+    coin = {h.ticker: h for h in result.holdings}["BTC-USD"]
+    assert (coin.price, coin.price_as_of, coin.asset_class) == (62000, FRI, "crypto")
+    assert (result.basis, result.as_of) == ("close", FRI)
+    assert (result.change.from_date, result.change.to_date) == (THU, FRI)
+    assert result.net_equity == Decimal("1020") + Decimal("31000")
+
+
+def test_a_coin_missing_the_sessions_close_falls_back_to_a_session_not_the_weekend():
+    """No Friday bar (it happens): the newest session close is Thursday's. The
+    final Saturday bar and a Sunday trade are no session, so neither is used."""
+    now = utc(2026, 12, 20, 12, 0)
+    result = value(
+        {"AAA": {"shares": 10}, "BTC-USD": {"shares": 1}},
+        price("AAA", [(THU, 100), (FRI, 102)]),
+        price("BTC-USD", [(THU, 60000), (SAT, 70000)], quote=71000, at=utc(2026, 12, 20, 11, 0)),
+        now=now,
+    )
+    coin = {h.ticker: h for h in result.holdings}["BTC-USD"]
+    assert (coin.price, coin.price_as_of) == (60000, THU)
+
+
+def test_a_coin_bar_still_running_is_not_a_close():
+    """17:00 in New York: Wednesday's stock close is in, but the coin's
+    Wednesday runs until midnight UTC. Both are valued on Tuesday."""
+    now = utc(2026, 12, 16, 22, 0)
+    result = value(
+        {"AAA": {"shares": 10}, "BTC-USD": {"shares": 1}},
+        price("AAA", [(MON, 100), (TUE, 101), (WED, 104)]),
+        price("BTC-USD", [(MON, 60000), (TUE, 61000), (WED, 99000)]),
+        now=now,
+    )
+    coin = {h.ticker: h for h in result.holdings}["BTC-USD"]
+    assert (coin.price, coin.price_as_of) == (61000, TUE)
+    assert result.change.to_date == TUE
+
+
+def test_mondays_move_carries_the_coins_weekend():
+    """Monday 20:00 in New York is Tuesday in UTC, so Monday's coin bar is
+    final. The move is Friday's close to Monday's, weekend included."""
+    now = utc(2026, 12, 15, 1, 0)
+    fri, sat, sun, mon = "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"
+    result = value(
+        {"BTC-USD": {"shares": 0.12345678}},
+        price("BTC-USD", [(fri, 100), (sat, 105), (sun, 110), (mon, 120)]),
+        now=now,
+    )
+    assert (result.change.from_date, result.change.to_date) == (fri, mon)
+    assert result.change.amount == Decimal("0.12345678") * 20
+
+
+def test_a_coin_trade_during_a_session_is_used_like_a_stock_trade():
+    result = value(
+        {"BTC-USD": {"shares": 1}},
+        price("BTC-USD", [(MON, 60000), (TUE, 61000)], quote=61500, at=utc(2026, 12, 16, 16, 30)),
+    )
+    assert (result.basis, result.net_equity, result.change.amount) == ("intraday", 61500, 500)
+
+
+def test_a_coin_that_is_not_listed_is_a_named_gap_and_the_total_is_unknown():
+    result = value(
+        {
+            "AAA": {"shares": 10},
+            "FOO-USD": {"shares": 3, "asset_type": "crypto"},
+            "BTC-USD": {"shares": 1, "asset_type": "equity"},  # the pair decides
+        },
+        price("AAA", [(MON, 100), (TUE, 101)]),
+        price("FOO-USD", [(MON, 1), (TUE, 1)]),
+        price("BTC-USD", [(MON, 60000), (TUE, 61000)]),
+    )
+    rows = {h.ticker: h for h in result.holdings}
+    assert (rows["FOO-USD"].gap, rows["FOO-USD"].asset_class) == ("unsupported_asset", "crypto")
+    assert (rows["BTC-USD"].asset_class, rows["BTC-USD"].value) == ("crypto", 61000)
+    assert result.net_equity is None

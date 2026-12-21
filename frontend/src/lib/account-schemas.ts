@@ -56,6 +56,12 @@ export const holdingsPriceChangeSchema = z.looseObject({
 export const overviewPositionSchema = z.looseObject({
   ticker: z.string(),
   kind: z.enum(["equity", "option"]),
+  // A coin is listed with kind "equity" and asset_class "crypto". A server from
+  // before coins sends neither field, so both default to "a security, named by
+  // its ticker".
+  asset_class: z.enum(["security", "crypto"]).default("security"),
+  display_name: z.string().nullish(),
+  display_symbol: z.string().nullish(),
   quantity: maybe,
   price: maybe,
   price_as_of: z.string().nullish(),

@@ -9,7 +9,9 @@ which:
   that window. The loadings are today's (its own, or its sector fund's when it
   has too little history), so this is an estimate, labelled as one.
 * **unavailable** — no prices and no loadings. Its weight is reported and left
-  out; the remaining weights are NOT scaled up to hide it.
+  out; the remaining weights are NOT scaled up to hide it. A coin before it
+  traded is unavailable too: a factor model cannot describe a price that did
+  not exist.
 
 Weights are today's market-value weights, placed at the first day of the
 episode and held. Options are not replayed.
@@ -28,6 +30,7 @@ from libs.mindmarket_core import factor_stress as fs
 from libs.mindmarket_core.market_calendar import spans
 
 from . import factor_stress as stress
+from ._common import has_own_price, is_crypto_holding
 
 BENCHMARK = "SPY"
 MAX_PATH_POINTS = 160
@@ -47,6 +50,10 @@ METHOD = [
     "Factor contributions come from the factor model applied to the realised factor "
     "moves; the remainder is what the factors do not explain.",
 ]
+COIN_METHOD = (
+    "A coin is never reconstructed: in a crisis before it traded it is left out and its "
+    "weight is shown."
+)
 
 
 def run_crisis_replay(
@@ -74,8 +81,10 @@ def run_crisis_replay(
     if not rows:
         raise ValueError("no_priced_holdings")
 
+    coins = {t for t, h in rows.items() if is_crypto_holding(t, h)}
     proxies = {t: stress._sector_proxy(t, h) for t, h in rows.items()}
-    fetch = sorted(set(rows) | set(fs.SERIES) | {p for p in proxies.values() if p})
+    own = {t for t, h in rows.items() if has_own_price(t, h)}
+    fetch = sorted(own | set(fs.SERIES) | {p for p in proxies.values() if p})
     prices = price_fn(fetch, stress._history_days(today))
     if prices is None or prices.empty:
         raise ValueError("no_market_data")
@@ -137,7 +146,7 @@ def run_crisis_replay(
             obs = cr.observed_index(prices[t], idx)
             if obs is not None:
                 paths[t], kinds[t] = obs, "observed"
-            elif t in fits:
+            elif t in fits and t not in coins:
                 paths[t] = cr.reconstructed_index(fits[t].beta, f_win)
                 kinds[t] = "reconstructed"
             else:
@@ -277,6 +286,6 @@ def run_crisis_replay(
         ],
         "episodes": episodes,
         "data_source": "Adjusted daily closing prices (Yahoo Finance, with Massive as backfill).",
-        "method": METHOD,
+        "method": METHOD + ([COIN_METHOD] if coins & set(values) else []),
         "warnings": warnings,
     }

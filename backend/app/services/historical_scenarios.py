@@ -24,6 +24,7 @@ from typing import Optional
 
 import pandas as pd
 
+from libs.mindmarket_core.crypto_assets import is_crypto_pair
 from libs.mindmarket_core.market_calendar import (
     is_session,
     missed_sessions,
@@ -32,7 +33,7 @@ from libs.mindmarket_core.market_calendar import (
 )
 
 from ..core.responses import APIError, server_error
-from ._common import is_option_holding
+from ._common import has_own_price, is_option_holding
 from .quant_backtest import _resolve_active_holdings
 
 # (label, start, end). Dates bracket the peak→trough of each crisis.
@@ -181,8 +182,9 @@ def run_historical_scenarios(user) -> dict:
 
     prov: dict = {}
     try:
+        priced = {t for t, h in holdings.items() if has_own_price(t, h)}
         price_frame = market_data.get_price_history(
-            sorted({*holdings, _BENCH}), days=_history_days(), provenance=prov
+            sorted({*priced, _BENCH}), days=_history_days(), provenance=prov
         )
     except Exception as exc:
         raise server_error("Market data fetch failed.", reason=type(exc).__name__) from exc
@@ -211,13 +213,16 @@ def run_historical_scenarios(user) -> dict:
         "scenarios": scenarios,
         "unpriced": unpriced,
         "options_excluded": options,
-        "notes": _notes(scenarios, options, prov.get("basis") or {}),
+        "notes": _notes(
+            scenarios, options, prov.get("basis") or {}, coins=any(map(is_crypto_pair, holdings))
+        ),
     }
 
 
-def _notes(scenarios: list[dict], options: list[str], basis: dict) -> list[str]:
+def _notes(scenarios: list[dict], options: list[str], basis: dict, *, coins: bool) -> list[str]:
+    held = "stocks, funds and coins" if coins else "stocks and funds"
     notes = [
-        "This replays the stocks and funds you hold today, at today's weights. It is not "
+        f"This replays the {held} you hold today, at today's weights. It is not "
         "what your account earned at the time.",
         (
             "Cash, any margin loan and your options are left out."

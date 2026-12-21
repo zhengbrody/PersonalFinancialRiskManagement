@@ -25,6 +25,7 @@ from libs.mindmarket_core.market_calendar import daily_returns
 
 from ..core.deps_auth import AuthedUser
 from ..core.responses import APIError, server_error
+from ._common import has_own_price
 from .leverage import leverage_factor as _leverage_factor
 
 
@@ -50,6 +51,14 @@ class LoadedCopilotContext:
 
     def __getitem__(self, index: int):
         return (self.positions, self.score)[index]
+
+
+def _nothing_priced() -> APIError:
+    return APIError(
+        status=422,
+        code="no_priced_holdings",
+        message="Could not price any holding (shares=0 or no quote).",
+    )
 
 
 def load_positions_and_score(
@@ -94,9 +103,11 @@ def load_positions_and_score(
             message="No active portfolio. Create one before chatting.",
         )
 
-    tickers = sorted(holdings.keys())
+    tickers = sorted(t for t, h in holdings.items() if has_own_price(t, h))
 
     def _compute():
+        if not tickers:
+            raise _nothing_priced()
         # Pull real price history from the same cached source the risk
         # endpoints use. A fetch failure is a 500 (our/upstream problem),
         # never a 422 (which signals a user-fixable data gap).
@@ -120,11 +131,7 @@ def load_positions_and_score(
 
         positions = build_user_positions(holdings, prices)
         if not positions:
-            raise APIError(
-                status=422,
-                code="no_priced_holdings",
-                message="Could not price any holding (shares=0 or no quote).",
-            )
+            raise _nothing_priced()
 
         # ── Cash + margin leverage (parity with /risk/score_from_active) ──
         # Fold idle cash in as a native `cash` position and lift the book by

@@ -57,8 +57,8 @@ def ask(question: str, monkeypatch, reply: str):
         ("Risk reference — Daily", "(one day in twenty) is 2.1% or more.", "会亏损 2.1% 或更多。"),
         (
             "Risk reference — Largest",
-            "AAPL, your largest holding, is 82.2% of your stocks",
-            "您最大的持仓 AAPL 占股票和基金的 82.2%。",
+            "AAPL, your largest holding, is 82.2% of your invested money",
+            "您最大的持仓 AAPL 占投资金额的 82.2%。",
         ),
         ("↳ Holdings-driven", "Your own changes account for +9 pts", "您的调仓带来 +9 pts"),
         ("TSLA", "You do not hold TSLA.", "您没有持有 TSLA。"),

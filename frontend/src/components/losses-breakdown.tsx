@@ -12,6 +12,7 @@ import { Kpi } from "@/components/ui/kpi";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import type { LossBreakdown, LossFigure } from "@/lib/queries";
 import type { FinancingResilience } from "@/lib/schemas";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 const usd = (v: number | null | undefined): string =>
   v == null ? "—" : (v < 0 ? "−$" : "$") + Math.abs(Math.round(v)).toLocaleString("en-US");
@@ -165,7 +166,7 @@ export function LossesBreakdown({
                   Includes{" "}
                   {financing.cash_equivalents
                     .filter((h) => h.classification_source === "explicit")
-                    .map((h) => h.ticker)
+                    .map((h) => tickerLabel(h.ticker))
                     .join(", ")}
                   , which you classified as cash-like — taken at your word, not verified.
                 </>

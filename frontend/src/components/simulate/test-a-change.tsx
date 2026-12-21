@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { moveSubject } from "@/components/account/names";
 import { CompareResult } from "@/components/simulate/compare-result";
 import { type Gap, KnownParts } from "@/components/simulate/known-parts";
 import { type Holding, MixEditor, OptionEditor } from "@/components/simulate/option-editor";
@@ -196,7 +197,7 @@ function Simulation({
 
       <div className="space-y-4">
         <ChoiceGroup
-          legend="If every stock and fund you hold moved at once by"
+          legend={`If ${moveSubject(account?.positions).every} you hold moved at once by`}
           options={moves.map((m) => ({ value: String(m), label: `${m < 0 ? "−" : "+"}${percentText(m)}` }))}
           value={String(scenario.shockPct)}
           onChange={(m) => scenario.setShock(Number(m))}
@@ -353,7 +354,8 @@ export function KeepCurrent({ overview, limitUsd }: { overview: AccountOverview;
   const left = limitRemaining(move.pnl_usd, limitUsd);
   return (
     <p className="text-sm leading-relaxed" data-testid="keep-current">
-      <span className="font-medium">Keep current:</span> if every stock and fund {moved(move.shock_pct)}, you would{" "}
+      <span className="font-medium">Keep current:</span> if {moveSubject(overview.positions).every}{" "}
+      {moved(move.shock_pct)}, you would{" "}
       {move.pnl_usd < 0 ? "lose" : "gain"}{" "}
       <span className="font-semibold tabular-nums">{money.usd(Math.abs(move.pnl_usd))}</span>
       {move.pct_of_net_equity != null && ` (${pct(Math.abs(move.pct_of_net_equity))} of your net equity)`}.

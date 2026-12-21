@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { Funding } from "@/lib/account-schemas";
 import { type ChangeRow, type MixRow, type OptionDraft, type Side, emptyRow, scaleValue } from "@/lib/whatif";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 const SELECT =
   "h-11 w-full min-w-0 rounded-md border border-input bg-card px-3 text-base text-foreground";
@@ -103,6 +104,12 @@ export function fundingChoices(rows: ChangeRow[], hasLoan: boolean): { value: Fu
   ];
 }
 
+/** "AAA ($10,000)"; a coin reads "Bitcoin (BTC), $11", not "Bitcoin (BTC) ($11)". */
+function holdingOption(ticker: string, value: string): string {
+  const label = tickerLabel(ticker);
+  return label === ticker ? `${ticker} (${value})` : `${label}, ${value}`;
+}
+
 function RowEditor({
   row,
   holdings,
@@ -142,7 +149,7 @@ function RowEditor({
             <option value="">Choose…</option>
             {holdings.map((h) => (
               <option key={h.ticker} value={h.ticker}>
-                {h.value ? `${h.ticker} (${h.value})` : h.ticker}
+                {h.value ? holdingOption(h.ticker, h.value) : tickerLabel(h.ticker)}
               </option>
             ))}
             {row.side !== "sell" && <option value={OTHER}>Another ticker…</option>}
@@ -211,7 +218,7 @@ export function MixEditor({
             className="h-11 text-base uppercase sm:w-32"
           />
           <Input
-            aria-label={`Dollars in ${row.ticker || `line ${i + 1}`}`}
+            aria-label={`Dollars in ${tickerLabel(row.ticker) || `line ${i + 1}`}`}
             inputMode="decimal"
             autoComplete="off"
             value={row.value}
@@ -219,13 +226,13 @@ export function MixEditor({
             className="h-11 text-right text-base tabular-nums sm:w-44"
           />
           <div className="col-span-2 flex justify-end gap-1">
-            <Button type="button" variant="ghost" className="h-11 px-3" aria-label={`${row.ticker || "Line"} down 10%`} onClick={() => setRow(i, { value: scaleValue(row.value, 0.9) })}>
+            <Button type="button" variant="ghost" className="h-11 px-3" aria-label={`${tickerLabel(row.ticker) || "Line"} down 10%`} onClick={() => setRow(i, { value: scaleValue(row.value, 0.9) })}>
               −10%
             </Button>
-            <Button type="button" variant="ghost" className="h-11 px-3" aria-label={`${row.ticker || "Line"} up 10%`} onClick={() => setRow(i, { value: scaleValue(row.value, 1.1) })}>
+            <Button type="button" variant="ghost" className="h-11 px-3" aria-label={`${tickerLabel(row.ticker) || "Line"} up 10%`} onClick={() => setRow(i, { value: scaleValue(row.value, 1.1) })}>
               +10%
             </Button>
-            <Button type="button" variant="ghost" className="h-11 px-3" aria-label={`Remove ${row.ticker || `line ${i + 1}`}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
+            <Button type="button" variant="ghost" className="h-11 px-3" aria-label={`Remove ${tickerLabel(row.ticker) || `line ${i + 1}`}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
               Remove
             </Button>
           </div>

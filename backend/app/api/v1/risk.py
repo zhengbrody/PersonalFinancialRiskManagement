@@ -108,8 +108,19 @@ _is_option_holding = _common_holdings.is_option_holding
 
 
 def _priceable_tickers(holdings: dict) -> list[str]:
-    """Holding keys to fetch equity prices for — excludes option contracts."""
-    return sorted(k for k, v in holdings.items() if not _is_option_holding(v))
+    """Holding keys to fetch prices for (``has_own_price``)."""
+    return sorted(k for k, v in holdings.items() if _common_holdings.has_own_price(k, v))
+
+
+def _require_symbols(tickers: list[str]) -> None:
+    """A book with nothing that has a price of its own (only unsupported coins,
+    say) is a 422 like any unpriced book, not a failed fetch."""
+    if not tickers:
+        raise APIError(
+            status=422,
+            code="no_priced_holdings",
+            message="Could not price any holding (shares=0 or no quote).",
+        )
 
 
 def _price_provenance(price_prov: dict, price_frame, coverage) -> PriceProvenanceOut:
@@ -750,6 +761,7 @@ def score_from_active_endpoint(
     holdings = active_context.holdings
 
     tickers = _priceable_tickers(holdings)
+    _require_symbols(tickers)
 
     # Pull real price history. The same cache underpins /market/prices.
     from ...services import market_data
@@ -2086,6 +2098,7 @@ def compute_active_report(
     # Also fetch any option UNDERLYINGS (even if not held as equity) so the
     # delta-overlay below can price them; equity weights still use `tickers`.
     fetch_tickers = sorted(set(tickers) | set(_option_underlyings(holdings)))
+    _require_symbols(fetch_tickers)
 
     from ...services import market_data
 
@@ -2353,6 +2366,7 @@ def _build_active_engine(user: AuthedUser, body: ReportFromActiveRequest, active
     holdings = active_context.holdings
     tickers = _priceable_tickers(holdings)
     fetch_tickers = sorted(set(tickers) | set(_option_underlyings(holdings)))
+    _require_symbols(fetch_tickers)
 
     from ...services import market_data
 

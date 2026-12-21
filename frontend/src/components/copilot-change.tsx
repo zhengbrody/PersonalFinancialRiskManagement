@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { ChangeComparison, ChangeDraft, ComparisonVerification, HypothesisDraft, SavedComparison } from "@/lib/copilot-compare";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 export function CopilotChangeForm({ draft, disabled, onChange, onSubmit }: {
   draft: ChangeDraft; disabled: boolean; onChange: (draft: ChangeDraft) => void; onSubmit: () => void;
@@ -106,7 +107,7 @@ export function CopilotChangeResult({ result, disabled, onRevise, onVerify, veri
   return (
     <section aria-label="Change comparison" className="space-y-4 rounded-2xl border border-border bg-card p-4">
       <div><h3 className="font-semibold">Keep unchanged vs your assumption</h3>
-        <p className="mt-1 text-sm">Reduce {result.assumptions.ticker} by {money(result.assumptions.amount)} → {result.assumptions.proceeds === "cash" ? "account cash" : "repay margin"}.</p>
+        <p className="mt-1 text-sm">Reduce {tickerLabel(result.assumptions.ticker)} by {money(result.assumptions.amount)} → {result.assumptions.proceeds === "cash" ? "account cash" : "repay margin"}.</p>
         <p className="mt-1 text-xs text-muted-foreground">Hypothetical · stock closes {result.price_as_of} · {mixed ? "option marks captured once for both sides" : `${result.observations} shared daily returns`}. Not live execution prices.</p></div>
       <p className="text-sm">Net equity is conserved before costs. This changes exposure, not investment profit. VaR and expected shortfall are not maximum losses.</p>
       {mixed && <div className="rounded-lg border border-amber-500/40 p-3 text-sm">

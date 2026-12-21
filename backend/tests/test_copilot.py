@@ -155,3 +155,27 @@ def test_a_question_past_the_budget_is_refused_before_a_model_is_built(
     assert resp.status_code == 429
     assert resp.json()["error"]["code"] == "quota_exceeded"
     assert built == []
+
+
+def test_a_coin_that_is_not_listed_is_never_priced_as_a_stock(
+    fake_active_portfolio, fake_price_history
+):
+    fake_active_portfolio.set(
+        {
+            "SPY": {"shares": 100},
+            "BTC-USD": {"shares": 0.5, "asset_type": "crypto"},
+            "FOO-USD": {"shares": 9, "asset_type": "crypto"},
+        }
+    )
+    fake_price_history.set(_make_history(["SPY", "BTC-USD", "FOO-USD"]))
+    positions, _ = load_positions_and_score(_user())
+    assert fake_price_history.calls == [["BTC-USD", "SPY"]]
+    assert {p.ticker for p in positions} == {"SPY", "BTC-USD"}
+
+
+def test_a_book_of_unlisted_coins_has_nothing_to_price(fake_active_portfolio, fake_price_history):
+    fake_active_portfolio.set({"FOO-USD": {"shares": 9, "asset_type": "crypto"}})
+    with pytest.raises(APIError) as exc:
+        load_positions_and_score(_user())
+    assert (exc.value.status, exc.value.code) == (422, "no_priced_holdings")
+    assert fake_price_history.calls == []

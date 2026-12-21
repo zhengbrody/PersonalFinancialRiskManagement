@@ -15894,6 +15894,37 @@
       },
       "OverviewPosition": {
         "properties": {
+          "asset_class": {
+            "default": "security",
+            "enum": [
+              "security",
+              "crypto"
+            ],
+            "title": "Asset Class",
+            "type": "string"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "display_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Symbol"
+          },
           "gap": {
             "anyOf": [
               {
@@ -16100,7 +16131,7 @@
         "type": "object"
       },
       "ParallelShock": {
-        "description": "Every stock and fund moves by ``shock_pct`` at once. NOT a market-index\nmove: no beta is involved. Cash and the loan do not move.",
+        "description": "Every stock, fund and coin moves by ``shock_pct`` at once. NOT a\nmarket-index move: no beta is involved. Cash and the loan do not move.",
         "properties": {
           "cash_usd": {
             "default": 0,

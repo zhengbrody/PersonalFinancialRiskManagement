@@ -17,6 +17,13 @@ import re
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
+from libs.mindmarket_core.crypto_assets import (
+    CRYPTO_ASSETS,
+    display_label,
+    is_crypto_pair,
+    pair_for_coin,
+)
+
 from ..schemas.copilot2 import CopilotAnswer, CopilotAnswerSection, EvidenceItem
 from ._common import safe, snapshot_to_mapping
 from .providers import registry as reg
@@ -706,6 +713,12 @@ def _same_move(context, shock_pct: float):
     return build_overview(context, value, shock_pct=shock_pct, generated_at=now).scenario
 
 
+def _moved(move) -> str:
+    """What the what-if moves: a coin is in it when the account holds one."""
+    coin = any(is_crypto_pair(c.ticker) for c in move.contributions)
+    return "stock, fund and coin" if coin else "stock and fund"
+
+
 def _simulation_evidence(message: str, loaded) -> list[EvidenceItem]:
     """The answer's one what-if, as evidence rows so each figure can be traced. The
     move is the user's own assumption or a stated default. What has no price here
@@ -724,7 +737,7 @@ def _simulation_evidence(message: str, loaded) -> list[EvidenceItem]:
         _compact(
             [
                 _ev(
-                    f"Every stock and fund you hold moves by ({whose} assumption)",
+                    f"Every {_moved(move)} you hold moves by ({whose} assumption)",
                     f"-{shock:.0f}%",
                     "engine",
                 ),
@@ -1113,6 +1126,63 @@ def _dropped_tickers(score) -> set[str]:
     return {str(t).upper() for t in (getattr(m, "dropped_tickers", None) or [])}
 
 
+# A coin's name in a question, longest first so "bitcoin cash" is not "bitcoin".
+_COIN_NAMES = {asset.name.lower(): asset.pair for asset in CRYPTO_ASSETS.values()}
+_COIN_NAME_RE = re.compile(
+    r"\b(" + "|".join(map(re.escape, sorted(_COIN_NAMES, key=len, reverse=True))) + r")\b"
+)
+# Common Chinese names. Chinese has no word boundaries, so these match anywhere,
+# again longest first: "比特币现金" is Bitcoin Cash, "以太坊经典" Ethereum Classic.
+_COIN_NAMES_ZH = {
+    "比特币现金": "BCH-USD",
+    "比特币": "BTC-USD",
+    "以太坊经典": "ETC-USD",
+    "以太坊": "ETH-USD",
+    "索拉纳": "SOL-USD",
+    "瑞波币": "XRP-USD",
+    "艾达币": "ADA-USD",
+    "狗狗币": "DOGE-USD",
+    "莱特币": "LTC-USD",
+    "恒星币": "XLM-USD",
+    "波卡币": "DOT-USD",
+    "柴犬币": "SHIB-USD",
+}
+_COIN_NAME_ZH_RE = re.compile("|".join(sorted(_COIN_NAMES_ZH, key=len, reverse=True)))
+
+
+def _named_holdings(tickers: list[str], message: str, held: set[str]) -> list[str]:
+    """The holdings a question names, matched to the caller's own keys. A typed
+    symbol that is held wins (a held "BTC" fund stays the fund); otherwise a
+    coin's symbol or name finds the held pair ("BTC", "bitcoin" -> "BTC-USD")."""
+    named = []
+    for tk in tickers:
+        pair = pair_for_coin(tk)
+        named.append(pair if tk.upper() not in held and pair in held else tk)
+    text = (message or "").lower()
+    pairs = [_COIN_NAMES[n] for n in _COIN_NAME_RE.findall(text)]
+    pairs += [_COIN_NAMES_ZH[n] for n in _COIN_NAME_ZH_RE.findall(text)]
+    named += [pair for pair in pairs if pair in held]
+    return list(dict.fromkeys(named))
+
+
+def _held_coin(ticker: str, held: set[str]) -> Optional[str]:
+    """The held coin pair a typed ticker means, or None when it means a security:
+    a pair is always a coin; a bare symbol is the coin only when the caller holds
+    the pair and not a security of that name."""
+    symbol = ticker.upper()
+    if is_crypto_pair(symbol):
+        return symbol
+    pair = pair_for_coin(symbol)
+    return pair if pair in held and symbol not in held else None
+
+
+def _held(score_positions, dropped: set[str]) -> set[str]:
+    context = getattr(score_positions, "active_context", None)
+    keys = context.holdings if context is not None else ()
+    tickers = (getattr(p, "ticker", "") for p in score_positions[0] or [])
+    return {str(t).upper() for t in (*keys, *tickers)} | dropped
+
+
 def _ticker_exposure_evidence(
     tickers: list[str], positions, dropped_tickers=()
 ) -> list[EvidenceItem]:
@@ -1126,6 +1196,7 @@ def _ticker_exposure_evidence(
         return []
     dropped = {str(t).upper() for t in (dropped_tickers or [])}
     by_ticker: dict[str, float] = {}
+    cash: set[str] = set()
     total = 0.0
     for p in positions or []:
         tk = str(getattr(p, "ticker", "") or "").upper()
@@ -1133,7 +1204,15 @@ def _ticker_exposure_evidence(
         if tk and mv > 0:
             by_ticker[tk] = by_ticker.get(tk, 0.0) + mv
             total += mv
-    ranked = sorted(by_ticker.items(), key=lambda kv: kv[1], reverse=True)
+            if str(getattr(p, "asset_type", "") or "").lower() == "cash":
+                cash.add(tk)
+    # Cash counts toward the whole (the share matches Holdings) but is not a
+    # holding to rank: copilot_context folds it in as a synthetic position.
+    ranked = sorted(
+        ((tk, mv) for tk, mv in by_ticker.items() if tk not in cash),
+        key=lambda kv: kv[1],
+        reverse=True,
+    )
     rank_of = {tk: i + 1 for i, (tk, _mv) in enumerate(ranked)}
     items: list[EvidenceItem] = []
     for tk in tickers[:2]:
@@ -1142,13 +1221,14 @@ def _ticker_exposure_evidence(
         if mv is not None and total > 0:
             items.append(_ev(f"{u} weight in your book", _pct(mv / total), "engine"))
             items.append(_ev(f"{u} market value", _money(mv), "engine"))
-            items.append(
-                EvidenceItem(
-                    label=f"{u} position rank",
-                    value=f"#{rank_of[u]} of {len(ranked)} holdings",
-                    source="engine",
+            if u in rank_of:
+                items.append(
+                    EvidenceItem(
+                        label=f"{u} position rank",
+                        value=f"#{rank_of[u]} of {len(ranked)} holdings",
+                        source="engine",
+                    )
                 )
-            )
         elif u in dropped:
             # HELD but the current price is unavailable — explicit, never "not held".
             items.append(
@@ -1184,7 +1264,16 @@ def _gather(
 
         ev: list[EvidenceItem] = []
         floors: list[float] = []
-        for tk in (tickers[:3] if intent == "compare_tickers" else tickers[:1]):
+        selected = tickers[:3] if intent == "compare_tickers" else tickers[:1]
+        # "BTC" is also a US-listed fund. When the caller holds the coin and not
+        # the fund, the question is about their coin: it has no company research
+        # and is answered from their own holding instead.
+        sp = None
+        if any(pair_for_coin(tk) for tk in selected):
+            sp = safe("score_pos", lambda: _load_score_positions(user))
+        held = _held(sp, _dropped_tickers(sp[1])) if sp is not None else set()
+        coins = [pair for pair in (_held_coin(tk, held) for tk in selected) if pair]
+        for tk in (tk for tk in selected if _held_coin(tk, held) is None):
             builder = (
                 rf.build_fact_pack_cached if research_context is not None else rf.build_fact_pack
             )
@@ -1209,16 +1298,22 @@ def _gather(
         # Portfolio-aware research: when the question is asked relative to the
         # user's own book ("how much of my risk is this name?"), add the
         # researched ticker's exposure in their portfolio (best-effort).
-        floor = min(floors) if floors else 0.0
-        if _asks_portfolio_relative(message):
-            sp = safe("score_pos", lambda: _load_score_positions(user))
+        if coins and sp is not None:
+            quality = _score_quality(sp[1])
+            if quality is not None:
+                floors.append(quality)
+        floor: Optional[float] = min(floors) if floors else (None if coins else 0.0)
+        if coins or _asks_portfolio_relative(message):
+            if sp is None:
+                sp = safe("score_pos", lambda: _load_score_positions(user))
             if sp is not None:
                 dropped = _dropped_tickers(sp[1])
+                named = _named_holdings(tickers, message, _held(sp, dropped))
                 ev += _stamp(
-                    _ticker_exposure_evidence(tickers, sp[0], dropped) or [], "ticker_exposure"
+                    _ticker_exposure_evidence(named, sp[0], dropped) or [], "ticker_exposure"
                 )
                 ev += safe("simulation", lambda: _simulation_evidence(message, sp)) or []
-                if any(t.upper() in dropped for t in tickers):
+                if any(t.upper() in dropped for t in named):
                     floor = min(floor if floor is not None else 1.0, 0.5)
         return ev, floor
 
@@ -1295,6 +1390,7 @@ def _gather(
     # decomposition when the question is about a change, and per-ticker exposure
     # only when a ticker is in play (message or page context).
     dropped = _dropped_tickers(score)
+    named = _named_holdings(tickers, message, _held(score_positions, dropped))
     if _asks_about_change(message):
         ev += _stamp(
             safe(
@@ -1313,9 +1409,9 @@ def _gather(
             or [],
             "score_change",
         )
-    if tickers:
+    if named:
         ev += _stamp(
-            safe("ticker_exposure", lambda: _ticker_exposure_evidence(tickers, positions, dropped))
+            safe("ticker_exposure", lambda: _ticker_exposure_evidence(named, positions, dropped))
             or [],
             "ticker_exposure",
         )
@@ -1329,7 +1425,7 @@ def _gather(
     # ticker that's HELD BUT UNPRICED makes THIS answer less reliable → clamp the
     # floor so conviction drops (F2).
     floor = _score_quality(score)
-    if any(t.upper() in dropped for t in tickers):
+    if any(t.upper() in dropped for t in named):
         floor = min(floor if floor is not None else 1.0, 0.5)
     return ev, floor
 
@@ -1573,6 +1669,17 @@ _FACT_TXT: dict[str, dict[str, str]] = {
             "下方的模拟假设您持有的每只股票和基金都变动 {v}。",
         ),
         (
+            "Every stock, fund and coin you hold moves by (your assumption)",
+            "The simulation below uses your own assumption: every stock, fund and coin you hold "
+            "moves by {v}.",
+            "下方的模拟采用您的假设：您持有的每只股票、基金和加密货币都变动 {v}。",
+        ),
+        (
+            "Every stock, fund and coin you hold moves by (default assumption)",
+            "The simulation below assumes that every stock, fund and coin you hold moves by {v}.",
+            "下方的模拟假设您持有的每只股票、基金和加密货币都变动 {v}。",
+        ),
+        (
             "Your account would lose",
             "In the simulation below, your account loses about {loss}.",
             "在下方的模拟中，您的账户大约亏损 {loss}。",
@@ -1655,8 +1762,8 @@ _REFERENCE_TXT = {
         "您对市场的贝塔为 {v}。大盘指数基金为 1.0。",
     ),
     "Largest position": (
-        "{t}, your largest holding, is {v} of your stocks and funds. Common guidance keeps one name near 5% to 10%.",
-        "您最大的持仓 {t} 占股票和基金的 {v}。常见的分散建议是单只约 5% 到 10%。",
+        "{t}, your largest holding, is {v} of your invested money. Common guidance keeps one name near 5% to 10%.",
+        "您最大的持仓 {t} 占投资金额的 {v}。常见的分散建议是单只约 5% 到 10%。",
     ),
 }
 _ESTIMATE_TXT = {"en": " This is our estimate.", "zh": "这是我们的估算。"}
@@ -1717,15 +1824,16 @@ def _fact_sentence(e: EvidenceItem, lang: str) -> str:
     for label, ticker in labels:
         text = _FACT_TXT.get(f"{label}: {value}") or _FACT_TXT.get(label)
         if text:
-            lead = ticker + colon if ticker and "{t}" not in text[lang] else ""
-            return lead + text[lang].format(v=value, loss=value.lstrip("-"), t=ticker) + note
+            name = display_label(ticker)
+            lead = name + colon if ticker and "{t}" not in text[lang] else ""
+            return lead + text[lang].format(v=value, loss=value.lstrip("-"), t=name) + note
     if e.label.startswith(_REFERENCE_PREFIX):
         name, _, held = e.label.removeprefix(_REFERENCE_PREFIX).partition(" (")
         # "Daily VaR (95%)" is a name; "Largest position (AAPL)" names a holding.
         text = _REFERENCE_TXT.get(name) or _REFERENCE_TXT.get(f"{name} ({held}")
         if text:
             yours = value.partition(" vs ")[0]
-            return text[lang == "zh"].format(v=yours, t=held.rstrip(")"))
+            return text[lang == "zh"].format(v=yours, t=display_label(held.rstrip(")")))
     return f"{e.label.removeprefix('↳ ')}{colon}{value}{stop}{note}"
 
 
@@ -1977,6 +2085,13 @@ def _det_direct_answer(
             "Data confidence & missing data for why. The evidence that is available is "
             "listed below."
         )
+    # A question about the user's own holding is answered first: its share,
+    # value and rank, or that it is not held.
+    exposure = [_fact_sentence(e, lang) for e in evidence if e.tool == "ticker_exposure"]
+    if exposure:
+        if lang == "zh":
+            return "".join(exposure) + "其余已验证数据见下方证据部分。"
+        return " ".join(exposure) + " The other verified figures are listed under Evidence."
     pretty = intent.replace("_", " ")
     score_v = _find_value(evidence, "Health score")
     if score_v:
@@ -2170,10 +2285,12 @@ def _render_simulation_md(evidence: list[EvidenceItem], lang: str) -> str:
             "stocks and funds you hold, and they are missing here."
         )
     lines = "\n".join(f"- [{e.id}] {e.label}: {e.value}" for e in sims)
+    coin = any(e.label.startswith("Every stock, fund and coin") for e in sims)
     if zh:
         intro = (
             "针对您自己持仓的一次假设计算，与 Today 页面的算法相同："
-            "所有股票和基金同时变动同样的幅度。这个幅度是假设，并非已经发生的涨跌："
+            f"所有{'股票、基金和加密货币' if coin else '股票和基金'}同时变动同样的幅度。"
+            "这个幅度是假设，并非已经发生的涨跌："
         )
         caveat = (
             "这是估算，不是预测：实际上各只持仓的涨跌不会相同。不会执行任何交易。"
@@ -2182,8 +2299,8 @@ def _render_simulation_md(evidence: list[EvidenceItem], lang: str) -> str:
     else:
         intro = (
             "One what-if on your own holdings, worked out the same way as on Today: every "
-            "stock and fund moves by the same amount at once. The move is an assumption, not "
-            "something that happened:"
+            f"{'stock, fund and coin' if coin else 'stock and fund'} moves by the same amount "
+            "at once. The move is an assumption, not something that happened:"
         )
         caveat = (
             "An estimate, not a forecast: real holdings do not all move by the same amount. "

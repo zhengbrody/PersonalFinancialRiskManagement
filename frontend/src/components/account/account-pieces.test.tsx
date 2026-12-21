@@ -43,6 +43,21 @@ describe("the account value", () => {
     expect(value).toHaveTextContent("Closing prices from Dec 17");
   });
 
+  it("shows what the server says about the figures, for a whole and a partial value", () => {
+    const coin =
+      "Crypto trades every day. It is valued on the same date as your stocks, at its latest trade or its end-of-day price (UTC), so weekend moves show up on the next market day.";
+    const o = { ...book1(), notes: [coin] };
+    const { unmount } = headline(o);
+    expect(screen.getByRole("list", { name: "About these figures" })).toHaveTextContent(coin);
+    unmount();
+
+    headline({
+      ...o,
+      valuation: { ...o.valuation, status: "partial", net_equity: null, valued_count: 2 },
+    });
+    expect(screen.getByRole("list", { name: "About these figures" })).toHaveTextContent(coin);
+  });
+
   it("shows no price change when it could not be verified", () => {
     const o = book1();
     headline({ ...o, price_change: { ...o.price_change, amount_usd: null, pct: null } });

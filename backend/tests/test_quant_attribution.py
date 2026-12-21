@@ -184,3 +184,17 @@ def test_attribution_without_benchmark_prices_is_refused(test_client, mint_token
     resp = test_client.post("/api/v1/quant/attribution", headers=_auth(mint_token))
     assert resp.status_code == 422
     assert resp.json()["error"]["code"] == "no_market_data"
+
+
+def test_an_unsupported_coin_is_named_and_not_fetched(
+    test_client, mint_token, late_and_gappy, monkeypatch
+):
+    from backend.app.services import quant_attribution as qa
+
+    _, holdings, asked = late_and_gappy
+    book = {**holdings, "BNB-USD": {"shares": 2, "asset_type": "crypto"}}
+    monkeypatch.setattr(qa, "_resolve_active_holdings", lambda user: book)
+    resp = test_client.post("/api/v1/quant/attribution", headers=_auth(mint_token))
+    assert resp.status_code == 200, resp.json()
+    assert "BNB-USD" not in asked
+    assert "BNB-USD is left out: this coin is not supported yet." in resp.json()["data"]["notes"]

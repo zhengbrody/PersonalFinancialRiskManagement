@@ -8,6 +8,7 @@ import { planReviewSchema, usePlanSessionReview } from "@/lib/use-plan-session-r
 import { classifySaveFailure, FUNDING_PLAN_MISSING_CODE, FUNDING_PLAN_SETTLED_CODES } from "@/lib/copilot-save-outcome";
 import { FundingAccountRisk } from "./funding-account-risk";
 import { Button } from "./ui/button";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 const savedSchema = z.object({ plan_id: z.string().uuid(), portfolio_id: z.string().uuid(), confirmed_at: z.string(), result: fundingResultSchema }).superRefine((saved, ctx) => {
   if (saved.plan_id !== saved.result.result_id || saved.portfolio_id !== saved.result.portfolio_id || saved.result.receipt) ctx.addIssue({ code: "custom", message: "Saved funding evidence mismatch" });
@@ -75,7 +76,7 @@ export function CopilotFundingPlans({ result = null, planId, portfolioId, token 
     <Button size="sm" variant="outline" disabled={busy || !token || !id} onClick={() => void run("read")}>Retrieve saved funding plan</Button>
     {notice && <p ref={noticeRef} tabIndex={-1} role="status">{notice}</p>}
     {saved && <><p>Saved {saved.confirmed_at}. Original account capture {saved.result.captured_at}.</p>
-      <details><summary>Original funding inputs and results</summary><p>Reduce {saved.result.sale_ticker} · fees {usd(saved.result.assumptions.sale_fees)} · Put {saved.result.assumptions.put.underlying} {saved.result.assumptions.put.expiry} · strike {usd(saved.result.assumptions.put.strike)} · {saved.result.assumptions.put.contracts} contract(s).</p>
+      <details><summary>Original funding inputs and results</summary><p>Reduce {tickerLabel(saved.result.sale_ticker)} · fees {usd(saved.result.assumptions.sale_fees)} · Put {saved.result.assumptions.put.underlying} {saved.result.assumptions.put.expiry} · strike {usd(saved.result.assumptions.put.strike)} · {saved.result.assumptions.put.contracts} contract(s).</p>
         <ul className="space-y-2">{saved.result.alternatives.map(row => <li key={row.kind}>{row.kind.replace(/_/g, " ")}: cash {usd(row.cash_before_put)}, debt {usd(row.margin_remaining)}, assignment reserve shortfall {usd(row.assignment_cash_shortfall)}. {row.status.replace(/_/g, " ")}.</li>)}</ul>
         {saved.result.account_risk && <FundingAccountRisk risk={saved.result.account_risk} />}
         <ul className="list-disc pl-4">{saved.result.limitations.map(text => <li key={text}>{text}</li>)}</ul></details>

@@ -637,3 +637,46 @@ def test_a_question_about_the_users_own_puts_reads_their_options(account, questi
     monkeypatch.setattr(cr, "_option_specs", lambda holdings: seen.append(holdings) or [])
     cr.answer(question, user=object(), llm_callable=None)
     assert seen == [account.holdings]
+
+
+def test_a_what_if_with_a_coin_says_the_coin_moves_too(monkeypatch):
+    context = ActivePortfolioContext(
+        "11111111-1111-1111-1111-111111111111",
+        {"AAA": {"shares": 100}, "BTC-USD": {"shares": 0.1, "asset_type": "crypto"}},
+        0.0,
+        0.0,
+        0.0,
+    )
+    prices = {"AAA": 100.0, "BTC-USD": 60000.0}
+
+    def latest(tickers, **_):
+        days = ("2026-12-14", "2026-12-15")
+        return [
+            market_data.LatestPrice(
+                ticker=t,
+                price=prices[t],
+                as_of=days[1],
+                closes=tuple((day, prices[t]) for day in days),
+                close_source="yfinance",
+            )
+            for t in tickers
+            if t in prices
+        ]
+
+    monkeypatch.setattr(market_data, "get_latest_prices", latest)
+    monkeypatch.setattr(risk, "datetime", _Clock)
+    loaded = LoadedCopilotContext(positions=[], score=_Score(), active_context=context)
+    monkeypatch.setattr(cr, "_load_score_positions", lambda user: loaded)
+    ans = cr.answer("how risky is my portfolio", user=object(), llm_callable=None)
+    assert _simulated(ans) == {
+        "Every stock, fund and coin you hold moves by (default assumption)": "-10%",
+        "Your account would lose": "-$1,600",
+        "As a share of your net equity": "-10.0%",
+    }
+    section = next(s for s in ans.sections if s.key == "simulation")
+    assert "every stock, fund and coin moves by the same amount" in section.markdown
+    (move,) = [e for e in ans.evidence if e.label.startswith("Every stock, fund and coin")]
+    assert cr._fact_sentence(move, "en") == (
+        "The simulation below assumes that every stock, fund and coin you hold moves by -10%."
+    )
+    assert "加密货币" in cr._fact_sentence(move, "zh")

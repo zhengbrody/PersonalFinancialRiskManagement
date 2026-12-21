@@ -9,12 +9,13 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
+import { Badge } from "@/components/ui/badge";
 import { WorkspaceIcon } from "@/components/ui/workspace-icon";
-import { day, pct, signedPct, usd as plainUsd } from "@/lib/account-format";
+import { day, pct, quantity, signedPct, usd as plainUsd } from "@/lib/account-format";
 import type { AccountOverview } from "@/lib/account-schemas";
 import { useAmounts } from "@/lib/account-session";
 import { cn } from "@/lib/utils";
-import { gapText, holdingName } from "./names";
+import { gapText, isCryptoPosition, moveSubject, positionName } from "./names";
 import { moveText, TEST_A_CHANGE } from "./scenario-check";
 
 type Position = AccountOverview["positions"][number];
@@ -50,6 +51,7 @@ export function HoldingRows({
   const move = scenario?.scenario;
   const inScenario = new Map(scenario?.positions.map((p) => [p.ticker, p.scenario_pnl_usd]));
   const positions = [...overview.positions].sort(bySize);
+  const subject = moveSubject(overview.positions);
   const cashShare =
     v.status === "complete" && v.gross_assets ? pct(v.cash / v.gross_assets) : null;
 
@@ -63,7 +65,7 @@ export function HoldingRows({
           {(
             [
               ["change", "Price change"],
-              ["scenario", move ? `If stocks ${moveText(move.shock_pct)}` : "Price move"],
+              ["scenario", move ? `If ${subject.short} ${moveText(move.shock_pct)}` : "Price move"],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -89,6 +91,7 @@ export function HoldingRows({
             column={column}
             effect={inScenario.get(p.ticker)}
             move={move}
+            subject={subject.short}
             loading={!scenario && !scenarioFailed}
           />
         ))}
@@ -119,18 +122,22 @@ function HoldingRow({
   column,
   effect,
   move,
+  subject,
   loading,
 }: {
   position: Position;
   column: Column;
   effect: number | null | undefined;
   move: AccountOverview["scenario"];
+  /** "stocks", or "stocks and coins" when coins are in the move. */
+  subject: string;
   loading: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
   const { hidden, usd, signedUsd } = useAmounts();
-  const name = holdingName(p.ticker);
+  const name = positionName(p);
+  const isCoin = isCryptoPosition(p);
   const amount = column === "change" ? p.price_change_usd : effect;
 
   let second: string;
@@ -154,7 +161,15 @@ function HoldingRow({
         className="flex min-h-14 w-full items-center gap-3 py-2 text-left hover:bg-accent/50"
       >
         <span className="min-w-0 flex-1">
-          <span className="block break-words text-[0.9375rem] font-medium">{name}</span>
+          <span className="block break-words text-[0.9375rem] font-medium">
+            {name}
+            {isCoin && (
+              <>
+                {" "}
+                <Badge className="ml-1 align-middle">Crypto</Badge>
+              </>
+            )}
+          </span>
           <span className={cn("block text-[0.8125rem]", p.gap ? "text-warning" : "text-muted-foreground")}>
             {p.gap ? gapText(p.gap) : p.weight != null ? `${pct(p.weight)} of assets` : "Share not known"}
           </span>
@@ -188,13 +203,13 @@ function HoldingRow({
             value={
               p.quantity == null
                 ? "Not known"
-                : `${hidden ? "Hidden" : p.quantity.toLocaleString("en-US", { maximumFractionDigits: 4 })} at ${plainUsd(p.price, { cents: true })}`
+                : `${hidden ? "Hidden" : quantity(p.quantity, { crypto: isCoin })} at ${plainUsd(p.price, { price: true })}`
             }
           />
           <Detail label="Price from" value={p.source ? (SOURCES[p.source] ?? p.source) : "Not known"} />
           <Detail label="Price date" value={p.price_as_of ? day(p.price_as_of) : "Not known"} />
           <Detail
-            label={move ? `If all your stocks ${moveText(move.shock_pct)}` : "In a price move"}
+            label={move ? `If all your ${subject} ${moveText(move.shock_pct)}` : "In a price move"}
             value={
               effect == null
                 ? p.kind === "option"
@@ -217,7 +232,8 @@ function HoldingRow({
           >
             See what drives risk
           </Link>
-          {p.kind === "equity" && (
+          {/* Research is company research; a coin has none. */}
+          {p.kind === "equity" && !isCoin && (
             <Link
               href={`/research?ticker=${encodeURIComponent(p.ticker)}`}
               className="inline-flex min-h-11 items-center text-[0.9375rem] font-medium text-primary hover:underline"

@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { pct } from "@/lib/account-format";
 import { useAccountOverview } from "@/lib/account-queries";
 import { useScenario } from "@/lib/account-session";
+import { holdingName } from "@/components/account/names";
 
 export function AccountSummary({ portfolioId }: { portfolioId: string | null }) {
   const money = useMoney();
@@ -45,7 +46,7 @@ export function AccountSummary({ portfolioId }: { portfolioId: string | null }) 
       <KeepCurrent overview={data} limitUsd={scenario.limitUsd} />
       {worst && worst.pnl_usd !== 0 && (
         <p className="text-sm">
-          <span className="font-medium">Main driver:</span> {worst.ticker}, {money.signedUsd(worst.pnl_usd)} of it
+          <span className="font-medium">Main driver:</span> {holdingName(worst.ticker)}, {money.signedUsd(worst.pnl_usd)} of it
           {total !== 0 && ` (${pct(worst.pnl_usd / total, 0)})`}.
         </p>
       )}

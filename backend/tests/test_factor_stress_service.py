@@ -317,3 +317,22 @@ def test_option_on_an_underlying_without_loadings_is_skipped_not_repriced_blind(
     assert out["coverage"]["option_legs_repriced"] == 0
     assert len(skipped) == 1 and "ZZZ has no factor loadings" in skipped[0]["reason"]
     assert all(s["options"]["pnl_usd"] == 0.0 for s in out["scenarios"])
+
+
+def test_a_coin_that_is_not_listed_is_never_priced_under_its_key():
+    df = _market()
+    df["FOO-USD"] = 1.0  # a price exists under the key; it is still not asked for
+    asked: list[list[str]] = []
+
+    def prices(tickers, days):
+        asked.append(sorted(tickers))
+        return df[[t for t in tickers if t in df.columns]]
+
+    out = svc.run_factor_stress(
+        holdings={**HOLDINGS, "FOO-USD": {"shares": 9, "asset_type": "crypto"}},
+        price_fn=prices,
+        today=TODAY,
+        option_specs_fn=lambda h: [],
+    )
+    assert all("FOO-USD" not in call for call in asked)
+    assert "FOO-USD" in out["coverage"]["unpriced"]

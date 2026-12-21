@@ -1,7 +1,9 @@
 """Made-up daily prices for the local demo. No network.
 
 AAA, BBB and CCC are fictional and end at $100, $60 and $40. DDD is held but
-never has a price. Index, sector and factor funds, yields and volatility get
+never has a price. BTC-USD, ETH-USD and SOL-USD are made-up paths that, like real
+coins, have a close for every calendar day; they start in 2015, so the oldest
+crisis shows them as not covered. Index, sector and factor funds, yields and volatility get
 synthetic paths so every tool has something to read. Nothing here is real data.
 """
 
@@ -26,6 +28,8 @@ FUNDS |= {"XLK", "XLF", "XLE", "XLV", "XLI", "XLC", "XLY", "XLP", "XLU", "XLRE",
 # Quoted in points, not dollars: they move around a level instead of compounding.
 LEVELS = {"^VIX": 16.0, "^VIX3M": 18.0, "^IRX": 3.9, "^FVX": 4.0, "^TNX": 4.3, "^TYX": 4.6}
 START = "2007-01-02"
+COIN_CLOSE = {"BTC-USD": 64000.0, "ETH-USD": 3200.0, "SOL-USD": 150.0}
+COIN_START = "2015-01-01"
 # Rough shape of past crises, so the replay tools show a fall and a recovery.
 CRISES = [
     ("2007-10-09", "2009-03-09", -0.55),
@@ -65,7 +69,19 @@ def level(ticker: str, days: pd.DatetimeIndex) -> pd.Series:
     return pd.Series(LEVELS[ticker] * (1 + shape), index=days, name=ticker)
 
 
+def coin_closes(ticker: str) -> pd.Series:
+    """Every calendar day up to the last finished UTC day (a coin's day ends at
+    midnight UTC), riding the same market with three times the swing."""
+    days = pd.date_range(COIN_START, datetime.now(ZoneInfo("UTC")).date() - timedelta(days=1))
+    market = np.random.default_rng(7).normal(0.0002, 0.006, len(days))
+    noise = np.random.default_rng(zlib.crc32(ticker.encode())).normal(0, 0.03, len(days))
+    path = np.exp(np.cumsum(3 * market + noise))
+    return pd.Series(path * COIN_CLOSE[ticker] / path[-1], index=days, name=ticker)
+
+
 def closes(ticker: str) -> pd.Series | None:
+    if ticker in COIN_CLOSE:
+        return coin_closes(ticker)
     if ticker not in LAST_CLOSE and ticker not in FUNDS and ticker not in LEVELS:
         return None
     days = pd.bdate_range(START, last_session())

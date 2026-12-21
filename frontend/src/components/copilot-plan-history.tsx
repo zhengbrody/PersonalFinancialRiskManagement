@@ -8,6 +8,7 @@ import {
   type MetricReview, type SavedPlanDetail, type SavedPlanItem,
 } from "@/lib/plan-history";
 import { Button } from "./ui/button";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 const KIND = { comparison: "Reduction comparison", cash_secured_put: "Cash-secured Put", funding_scenarios: "Funding scenarios" } as const;
 const BASE = "/api/v1/copilot/saved-plans";
@@ -150,7 +151,7 @@ function Evidence({ detail }: { detail: SavedPlanDetail }) {
         <tr key={key}><td>{label}</td><td>{formatMetric(c.baseline[key], unit)}</td><td>{formatMetric(c.candidate[key], unit)}</td></tr>)}</tbody>
     </table><p>Prices as of {c.price_as_of} · {c.observations} daily returns from {c.history_start}</p></div>}
     {detail.put && <p>Put {detail.put.result.assumptions.underlying} {detail.put.result.assumptions.expiry} · strike ${detail.put.result.assumptions.strike} · original maximum loss ${detail.put.result.maximum_loss.toFixed(2)} · captured {detail.put.result.computed_at}</p>}
-    {detail.funding && <p>Funding scenarios for {detail.funding.result.sale_ticker} · {detail.funding.result.alternatives.length} alternatives · captured {detail.funding.result.captured_at}</p>}
+    {detail.funding && <p>Funding scenarios for {tickerLabel(detail.funding.result.sale_ticker)} · {detail.funding.result.alternatives.length} alternatives · captured {detail.funding.result.captured_at}</p>}
     <p className="break-all">Full evidence fingerprint {detail.item.evidence_sha256}</p>
   </div>;
 }

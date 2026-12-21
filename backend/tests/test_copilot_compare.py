@@ -106,7 +106,10 @@ def test_complete_sale_to_cash_is_valid(context, prices):
 @pytest.mark.parametrize("kind", ["option", "crypto", "real_estate", "cash", "unknown"])
 def test_never_silently_drops_unsupported_assets(context, prices, kind):
     context.holdings["OTHER"] = {"shares": 1, "asset_type": kind}
-    message = "identified US-listed" if kind == "option" else "supports long stocks"
+    message = {
+        "option": "identified US-listed",
+        "crypto": "This coin isn't supported yet. Supported: BTC, ETH",
+    }.get(kind, "supports long stocks")
     with pytest.raises(APIError, match=message):
         compare(context, prices)
 

@@ -11,6 +11,8 @@ import type { CompareSide } from "@/lib/account-schemas";
 import { pct } from "@/lib/account-format";
 import { moved, sameAmount, useMoney } from "@/components/simulate/parts";
 import { cn } from "@/lib/utils";
+import { anyCoin, tickerLabel } from "@/lib/crypto-assets";
+import { everyHoldingIn } from "@/lib/whatif";
 
 export type CompareColumn = {
   key: string;
@@ -72,7 +74,7 @@ export function CompareTable({
 
   const rows: { label: string; hint?: string; cell: (c: CompareColumn, i: number) => Cell }[] = [
     {
-      label: `If every stock and fund ${moved(shockPct)}`,
+      label: `If ${everyHoldingIn(null, columns.map((c) => c.side))} ${moved(shockPct)}`,
       hint: "Dollars, and share of net equity",
       cell: outcome((s) => s.scenario_pnl_usd, (s) => s.scenario_pct_of_net_equity),
     },
@@ -149,6 +151,10 @@ export function CompareTable({
 /** The figures most people do not need first. Values only, no verdicts. */
 export function MoreNumbers({ columns, stacked = false }: { columns: CompareColumn[]; stacked?: boolean }) {
   const money = useMoney();
+  // The largest-holding share is of everything held, coins included.
+  const held = anyCoin(columns.flatMap((c) => c.side.positions.map((p) => p.ticker)))
+    ? "your stocks, funds and coins"
+    : "your stocks and funds";
   const rows: { label: string; read: (s: CompareSide) => string }[] = [
     { label: "Yearly ups and downs (volatility)", read: (s) => (s.historical ? pct(s.historical.annual_volatility) : "Not available") },
     {
@@ -159,10 +165,10 @@ export function MoreNumbers({ columns, stacked = false }: { columns: CompareColu
           : "Not available",
     },
     {
-      label: "Largest holding, share of your stocks and funds",
+      label: `Largest holding, share of ${held}`,
       read: (s) =>
         s.largest_position && s.largest_position_weight != null
-          ? `${s.largest_position} ${pct(s.largest_position_weight)}`
+          ? `${tickerLabel(s.largest_position)} ${pct(s.largest_position_weight)}`
           : "None",
     },
     { label: "Everything you hold compared with net equity (leverage)", read: (s) => `${s.leverage.toFixed(2)}×` },

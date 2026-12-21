@@ -1219,3 +1219,32 @@ def test_a_loan_larger_than_the_account_is_not_calm_leverage():
     assert _account_leverage(gross_assets=25_000, margin_loan=26_000) == 10.0  # was 1.0
     assert _account_leverage(gross_assets=None, margin_loan=3_000) is None
     assert _account_leverage(gross_assets=None, margin_loan=0) == 1.0
+
+
+# ── coins ──────────────────────────────────────────────────────────
+
+
+def test_a_coin_is_weighted_with_the_stocks_and_an_unlisted_one_is_not_priced(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_engine, monkeypatch
+):
+    from backend.app.services import market_data as md
+
+    asked: list[list[str]] = []
+    monkeypatch.setattr(
+        md, "get_price_history", lambda t, **k: asked.append(list(t)) or fake_price_history(t, **k)
+    )
+    fake_active_portfolio.set(
+        {
+            "SPY": {"shares": 10, "avg_cost": 400.0},
+            "BTC-USD": {"shares": 0.12345678, "asset_type": "crypto"},
+            "FOO-USD": {"shares": 3, "asset_type": "crypto"},
+        }
+    )
+    fake_price_history.set(_make_history(["BTC-USD", "SPY", "FOO-USD"]))
+    fake_engine.last_report = _FakeReport()
+
+    _post_report(test_client, mint_token)
+
+    assert asked and all("FOO-USD" not in call for call in asked)
+    weights = fake_engine.last_dp_weights
+    assert set(weights) == {"BTC-USD", "SPY"} and weights["BTC-USD"] > 0

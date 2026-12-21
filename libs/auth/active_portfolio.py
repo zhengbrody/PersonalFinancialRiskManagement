@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 import portfolio_config as _pc
+from libs.mindmarket_core.crypto_assets import is_crypto_pair
 
 from .session import is_authenticated
 
@@ -324,7 +325,10 @@ def _normalise_portfolio_row(
         if "sector" in v and v["sector"]:
             h["sector"] = str(v["sector"]).strip()
         h["account"] = v.get("account", "margin")
-        h["asset_type"] = v.get("asset_type", _infer_asset_type(tk))
+        # A listed coin pair is crypto whatever was saved with it.
+        h["asset_type"] = (
+            "crypto" if is_crypto_pair(tk) else v.get("asset_type", _infer_asset_type(tk))
+        )
         h["currency"] = v.get("currency", "USD")
         h["margin_eligible"] = v.get(
             "margin_eligible", h["asset_type"] not in ("crypto", "inverse_etf")

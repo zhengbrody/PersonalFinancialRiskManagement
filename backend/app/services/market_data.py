@@ -24,6 +24,12 @@ actually used is reported per ticker in ``provenance["basis"]``. What a holding
 is worth always comes from split-adjusted closes (``get_latest_prices``): an
 old dividend-adjusted close is below what the share really traded at.
 
+**Coins.** A dollar pair (``BTC-USD``) is priced by yfinance only: Massive
+serves US stocks. Its daily bar covers a UTC day, so only bars before today's
+UTC date are asked for, and only its session-dated closes are kept: a coin is
+measured on the same days as the stocks, and a weekend move shows up in the
+next session's close-to-close change.
+
 This module is the only place that talks to ``data_provider``
 internals; routes and schemas don't import yfinance / pandas
 directly. That keeps the seam between "external market data" and
@@ -42,11 +48,13 @@ from typing import Iterable, NamedTuple, Optional
 
 import pandas as pd
 
+from libs.mindmarket_core.crypto_assets import trades_every_day
 from libs.mindmarket_core.market_calendar import (
     close_is_final,
     exchange_time,
     last_completed_session,
     previous_session,
+    session_rows,
 )
 
 _logger = logging.getLogger(__name__)
@@ -253,12 +261,15 @@ def _keep_massive(ticker: str, res: object, frames: dict, src_map: dict) -> None
 
 def _window(ticker: str, days: int) -> tuple[str, str]:
     """``(start, end)`` of a daily history, ``end`` not included. Today is in it
-    once the session is over; a pair that trades round the clock has no close
-    until the day is."""
+    once the session is over; a pair's day is a UTC day, so every bar before
+    today's UTC date is final and today's is not."""
     now = datetime.now(timezone.utc)
-    end = exchange_time(now).date()
-    if not ticker.endswith("-USD") and close_is_final(end, now):
-        end += timedelta(days=1)
+    if trades_every_day(ticker):
+        end = now.date()
+    else:
+        end = exchange_time(now).date()
+        if close_is_final(end, now):
+            end += timedelta(days=1)
     return (end - timedelta(days=days)).isoformat(), end.isoformat()
 
 
@@ -279,6 +290,8 @@ def _fill_from_yfinance(
             t = futures[fut]
             df = fut.result()
             series = None if df is None or df.empty else _extract_close_series(df)
+            if series is not None and trades_every_day(t):
+                series = session_rows(series)
             if series is None or series.empty:
                 continue
             frames[t] = series
@@ -427,8 +440,9 @@ def get_price_history(
     # only backfills what yfinance could not serve (a short series beats none,
     # and provenance still says "massive" for those).
     long_window = days > _massive_max_days()
+    stocks = [t for t in tk if not trades_every_day(t)]
     if cache_provider is None and not long_window:
-        _massive_primary(tk, days, frames, src_map)
+        _massive_primary(stocks, days, frames, src_map)
 
     from data_provider import SPLIT_ADJUSTED
 
@@ -447,7 +461,7 @@ def get_price_history(
 
     # Legacy/test path: if a test cache provider produced gaps and Massive is
     # configured, preserve the old backfill behaviour.
-    missing = [t for t in tk if t not in frames]
+    missing = [t for t in stocks if t not in frames]
     if cache_provider is not None:
         _massive_fallback(missing, days, frames, src_map)
     elif long_window:

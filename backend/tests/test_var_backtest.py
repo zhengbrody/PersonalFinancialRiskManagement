@@ -73,3 +73,44 @@ def test_var_backtest_too_short(test_client, mint_token, monkeypatch):
     monkeypatch.setattr(md, "get_price_history", lambda *a, **k: frame)
     resp = test_client.post("/api/v1/risk/var_backtest", headers=_auth(mint_token))
     assert resp.status_code == 422
+
+
+def test_an_unsupported_coin_and_an_option_are_not_fetched(
+    test_client, mint_token, fake_vb, monkeypatch
+):
+    from backend.app.services import market_data as md
+    from backend.app.services import var_backtest as vb
+
+    holdings = {
+        "AAPL": {"shares": 10},
+        "BNB-USD": {"shares": 2, "asset_type": "crypto"},
+        "AAPL270115C00150000": {"shares": 1, "asset_type": "option"},
+    }
+    monkeypatch.setattr(vb, "_resolve_active_holdings", lambda user: holdings)
+    asked: list[list[str]] = []
+
+    def history(tickers, *, days=550, **k):
+        asked.append(list(tickers))
+        return fake_vb
+
+    monkeypatch.setattr(md, "get_price_history", history)
+    resp = test_client.post("/api/v1/risk/var_backtest", headers=_auth(mint_token))
+    assert resp.status_code == 200, resp.json()
+    assert asked == [["AAPL"]]
+
+
+def test_nothing_with_a_price_history_is_a_422_before_any_fetch(
+    test_client, mint_token, fake_vb, monkeypatch
+):
+    from backend.app.services import market_data as md
+    from backend.app.services import var_backtest as vb
+
+    monkeypatch.setattr(
+        vb,
+        "_resolve_active_holdings",
+        lambda user: {"BNB-USD": {"shares": 2, "asset_type": "crypto"}},
+    )
+    monkeypatch.setattr(md, "get_price_history", lambda *a, **k: pytest.fail("fetched"))
+    resp = test_client.post("/api/v1/risk/var_backtest", headers=_auth(mint_token))
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "no_priced_holdings"

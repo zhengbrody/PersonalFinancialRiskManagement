@@ -4,7 +4,7 @@
  *  how to fix it. Never a whole-account figure. */
 
 import Link from "next/link";
-import { holdingName } from "@/components/account/names";
+import { holdingName, moveSubject } from "@/components/account/names";
 import { moved, useMoney } from "@/components/simulate/parts";
 import { day } from "@/lib/account-format";
 import type { AccountOverview } from "@/lib/account-schemas";
@@ -20,6 +20,7 @@ export function KnownParts({
 }) {
   const money = useMoney();
   const scenario = overview?.scenario;
+  const subject = moveSubject(overview?.positions);
   return (
     <div role="status" className="space-y-3 rounded-xl border border-warning/50 bg-warning/10 p-4 text-sm">
       <p className="font-medium">Some holdings have no usable value, so we cannot compare your whole account.</p>
@@ -28,7 +29,7 @@ export function KnownParts({
           Known so far: {money.usd(overview.valuation.known_value)} across {overview.valuation.valued_count} of{" "}
           {overview.valuation.holdings_count} holdings and your cash, before the loan.
           {scenario &&
-            ` If only the valued stocks and funds ${moved(scenario.shock_pct)}, that part would change by ${money.signedUsd(scenario.pnl_usd)}.`}
+            ` If only the valued ${subject.plural} ${moved(scenario.shock_pct)}, that part would change by ${money.signedUsd(scenario.pnl_usd)}.`}
         </p>
       )}
       {gaps.length > 0 && (

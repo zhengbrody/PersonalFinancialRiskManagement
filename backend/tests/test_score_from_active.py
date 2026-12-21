@@ -1029,3 +1029,58 @@ def test_failed_score_never_stamps_the_milestone(
     )
     assert resp.status_code == 422
     assert stamped == []
+
+
+# ── coins ──────────────────────────────────────────────────────────
+
+
+def test_a_coin_is_scored_with_the_stocks(
+    test_client, mint_token, fake_active_portfolio, fake_price_history
+):
+    fake_active_portfolio.set(
+        {"SPY": {"shares": 100}, "BTC-USD": {"shares": 0.12345678, "asset_type": "crypto"}}
+    )
+    fake_price_history.set(_make_history(["SPY", "BTC-USD"]))
+    resp = test_client.post(
+        "/api/v1/risk/score_from_active",
+        json={},
+        headers={"Authorization": f"Bearer {mint_token(sub='coin-score')}"},
+    )
+    assert resp.status_code == 200, resp.json()
+    data = resp.json()["data"]
+    assert fake_price_history.calls[0] == ["BTC-USD", "SPY"]
+    assert data["metrics"]["dropped_tickers"] == []
+    assert data["metrics"]["unvalued_holdings"] == []
+
+
+def test_a_coin_that_is_not_listed_is_never_priced_as_a_stock(
+    test_client, mint_token, fake_active_portfolio, fake_price_history
+):
+    fake_active_portfolio.set(
+        {"SPY": {"shares": 100}, "FOO-USD": {"shares": 3, "asset_type": "crypto"}}
+    )
+    # Even if a price existed under its key, it is not asked for.
+    fake_price_history.set(_make_history(["SPY", "FOO-USD"]))
+    resp = test_client.post(
+        "/api/v1/risk/score_from_active",
+        json={},
+        headers={"Authorization": f"Bearer {mint_token(sub='coin-unlisted')}"},
+    )
+    assert resp.status_code == 200, resp.json()
+    assert all("FOO-USD" not in call for call in fake_price_history.calls)
+    metrics = resp.json()["data"]["metrics"]
+    assert (metrics["dropped_tickers"], metrics["confidence"]) == (["FOO-USD"], "medium")
+
+
+def test_a_book_of_only_unlisted_coins_has_nothing_to_price(
+    test_client, mint_token, fake_active_portfolio, fake_price_history
+):
+    fake_active_portfolio.set({"FOO-USD": {"shares": 3, "asset_type": "crypto"}})
+    resp = test_client.post(
+        "/api/v1/risk/score_from_active",
+        json={},
+        headers={"Authorization": f"Bearer {mint_token(sub='coin-only-unlisted')}"},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "no_priced_holdings"
+    assert fake_price_history.calls == []

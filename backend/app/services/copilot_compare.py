@@ -2,6 +2,7 @@
 
 Stock-only books reuse canonical quant metrics. Mixed option books use a
 full-leg stress adapter, never label stock-only VaR as whole-account risk.
+A supported coin is held like a stock; it is measured on stock-market sessions.
 """
 
 import hashlib
@@ -19,6 +20,13 @@ import pandas as pd
 
 from engine.quant import compute_portfolio_metrics
 from libs.auth.active_portfolio import ActivePortfolioContext
+from libs.mindmarket_core.crypto_assets import (
+    SUPPORTED_COINS,
+    bar_is_final,
+    is_crypto_pair,
+    trades_every_day,
+)
+from libs.mindmarket_core.market_calendar import session_rows
 from libs.mindmarket_core.portfolio_scoring import AssetPosition
 from libs.mindmarket_core.score_version import SCORE_VERSION
 
@@ -30,6 +38,7 @@ from ..schemas.copilot_compare import (
     HypothesisScenario,
 )
 from . import comparison_options
+from ._common import is_crypto_holding
 
 
 def _reject(code: str, message: str) -> NoReturn:
@@ -58,22 +67,29 @@ def validate_holdings(
         kind = str(holding.get("asset_type") or "public_security").lower()
         if kind == "option":
             continue
-        if str(holding.get("currency") or "USD").upper() != "USD" or not re.fullmatch(
-            r"[A-Z]{1,12}(?:[.\-][AB])?", ticker
+        coin = is_crypto_pair(ticker)
+        if is_crypto_holding(ticker, holding) and not coin:
+            _reject(
+                "unsupported_comparison",
+                f"This coin isn't supported yet. Supported: {SUPPORTED_COINS}.",
+            )
+        if str(holding.get("currency") or "USD").upper() != "USD" or not (
+            coin or re.fullmatch(r"[A-Z]{1,12}(?:[.\-][AB])?", ticker)
         ):
             _reject(
                 "unsupported_comparison",
                 "This comparison assumes US-listed, USD-priced securities. Foreign-currency "
                 "holdings and exchange-suffixed symbols require an FX-aware comparison.",
             )
-        if kind not in {"public_security", "equity", "stock", "etf"} or any(
+        if (kind not in {"public_security", "equity", "stock", "etf"} and not coin) or any(
             holding.get(key) is not None for key in ("option_type", "strike", "expiry")
         ):
             _reject(
                 "unsupported_comparison",
-                "This comparison currently supports long stocks/ETFs, standard options and account cash. "
-                "Your book includes other assets. No positions were removed or treated as zero risk. "
-                "Use Check my portfolio to inspect strategy and account risk together.",
+                "This comparison currently supports long stocks/ETFs, the listed coins, "
+                "standard options and account cash. Your book includes other assets. No "
+                "positions were removed or treated as zero risk. Use Check my portfolio to "
+                "inspect strategy and account risk together.",
             )
         try:
             if isinstance(holding.get("shares"), bool):
@@ -137,6 +153,13 @@ def prepare_prices(
     ):
         _reject("comparison_data_missing", "Price history contains nonnumeric values.")
     frame = frame.astype(float).replace([np.inf, -np.inf], np.nan).where(lambda x: x > 0)
+    if any(trades_every_day(s) for s in symbols):
+        frame = coin_days(frame, now)
+        if frame.empty:
+            _reject(
+                "comparison_data_missing",
+                "Price history is missing. No partial-account comparison was calculated.",
+            )
     last = frame.index[-1]
     age = (now.date() - last.date()).days
     if age < 0 or age > 7 or frame.iloc[-1].isna().any():
@@ -160,6 +183,14 @@ def prepare_prices(
             "At least 60 common daily returns with 95% date coverage are required.",
         )
     return frame, returns
+
+
+def coin_days(frame: pd.DataFrame, now: datetime) -> pd.DataFrame:
+    """A coin trades every day. Keep the session closes, so its returns span the
+    same days as a stock's, and drop a day whose coin bar (a UTC day) is still
+    running: that session has no common close yet."""
+    frame = session_rows(frame)
+    return frame[[bar_is_final(day.date(), now) for day in frame.index]]
 
 
 def _hypothesis_scenario(
