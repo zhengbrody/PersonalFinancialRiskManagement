@@ -189,7 +189,8 @@ def test_anything_else_leaves_our_order_untouched(answer):
     plain = _thesis()
     out = rt.order_thesis(plain, _answer(answer))
     assert out == plain
-    assert "999" not in out.model_dump_json()
+    # generated_at is a clock reading and can contain "999" by chance.
+    assert "999" not in out.model_dump_json(exclude={"generated_at"})
 
 
 def test_a_failed_call_leaves_our_order_untouched():
