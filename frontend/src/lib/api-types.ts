@@ -10435,6 +10435,11 @@ export interface components {
             points?: components["schemas"]["SeriesPointOut"][];
             /** Series Id */
             series_id: string;
+            /**
+             * Source
+             * @default FRED
+             */
+            source?: string;
         };
         /** SettlementEvent */
         SettlementEvent: {

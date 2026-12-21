@@ -21,6 +21,16 @@ def _reset_cache():
     md.reset_cache()
 
 
+@pytest.fixture(autouse=True)
+def _no_fred_api_key(monkeypatch):
+    """The keyless CSV path is the default these tests describe; a developer
+    shell with FRED_API_KEY set must not silently switch them to the API."""
+    from backend.app.core.config import reset_settings_cache
+
+    monkeypatch.delenv("FRED_API_KEY", raising=False)
+    reset_settings_cache()
+
+
 @pytest.fixture
 def fake_http(monkeypatch):
     """Patch ``_http_get`` so tests serve fixed CSV bodies."""
@@ -123,6 +133,185 @@ def test_cache_avoids_duplicate_http_calls(test_client, fake_http):
     assert resp1.status_code == 200
     assert resp2.status_code == 200
     assert len(fake_http.calls) == 1
+
+
+# ── FRED API key + Treasury fallback ──────────────────────────────
+
+_SECRET = "abcdef0123456789abcdef0123456789"  # shaped like a FRED key; fake
+
+
+def _forbidden(url: str):
+    """What ``requests`` raises on FRED's 403: the message quotes the URL."""
+    import requests
+
+    resp = requests.Response()
+    resp.status_code = 403
+    return requests.HTTPError(f"403 Client Error: Forbidden for url: {url}", response=resp)
+
+
+def _treasury_rows() -> list[tuple]:
+    """(date, 2Y, 10Y) for the last ~400 calendar days, newest first, so the
+    fixture always spans this year and last year whatever today is."""
+    import pandas as pd
+
+    today = pd.Timestamp.today().normalize()
+    rows = []
+    for k in range(1, 400, 7):
+        d = today - pd.Timedelta(days=k)
+        rows.append((d, round(4.00 + k / 1000, 2), round(4.50 + k / 2000, 2)))
+    return rows
+
+
+def _treasury_csv(year: int) -> str:
+    lines = ['Date,"1 Mo","2 Yr","10 Yr","30 Yr"']
+    for d, two, ten in _treasury_rows():
+        if d.year == year:
+            lines.append(f"{d:%m/%d/%Y},4.30,{two:.2f},{ten:.2f},5.00")
+    return "\n".join(lines) + "\n"
+
+
+@pytest.fixture
+def upstream(monkeypatch):
+    """``_http_get`` stub routed by host: FRED answers 403 unless a test sets
+    ``fred``; the Treasury serves one CSV per calendar year in the URL."""
+    import re
+
+    class _Upstream:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+            self.fred = None  # callable(url) -> body, or None for 403
+            self.treasury_down = False
+
+        def __call__(self, url: str) -> str:
+            self.calls.append(url)
+            if "treasury.gov" in url:
+                if self.treasury_down:
+                    raise TimeoutError("Treasury timeout")
+                year = int(re.search(r"daily-treasury-rates\.csv/(\d{4})/", url).group(1))
+                return _treasury_csv(year)
+            if self.fred is None:
+                raise _forbidden(url)
+            return self.fred(url)
+
+    stub = _Upstream()
+    from backend.app.services import macro_data as md
+
+    monkeypatch.setattr(md, "_http_get", stub)
+    return stub
+
+
+def test_fred_down_serves_ten_year_and_spread_from_treasury(test_client, upstream):
+    """Production today: FRED's public CSV 403s our server. The 10-year yield
+    and the 10Y−2Y spread are Treasury numbers to begin with, so they are
+    rebuilt from the Treasury curve — labelled as such — over the requested
+    window, which here reaches back into last year's CSV."""
+    import pandas as pd
+
+    resp = test_client.get("/api/v1/macro/series?series=DFF,DGS10,T10Y2Y&days=380")
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    by_id = {s["series_id"]: s for s in data["series"]}
+
+    # DFF has no Treasury twin: it stays unavailable rather than invented.
+    assert set(by_id) == {"DGS10", "T10Y2Y"}
+    assert by_id["DGS10"]["source"] == "U.S. Treasury"
+    assert by_id["T10Y2Y"]["source"] == "U.S. Treasury"
+    assert data["source"] == "U.S. Treasury"
+
+    start = pd.Timestamp.today().normalize() - pd.Timedelta(days=380)
+    expected = sorted((d, two, ten) for d, two, ten in _treasury_rows() if d >= start)
+    ten = by_id["DGS10"]["points"]
+    assert [p["date"] for p in ten] == [f"{d:%Y-%m-%d}" for d, _, _ in expected]
+    assert [p["value"] for p in ten] == [t for _, _, t in expected]
+    assert by_id["DGS10"]["latest_value"] == expected[-1][2]
+    assert by_id["DGS10"]["latest_date"] == f"{expected[-1][0]:%Y-%m-%d}"
+    spread = by_id["T10Y2Y"]["points"]
+    assert [p["value"] for p in spread] == [round(t - w, 2) for _, w, t in expected]
+    # Both calendar years were read, and each only once for both series.
+    years = {d.year for d, _, _ in expected}
+    assert len(years) == 2
+    assert sum("treasury.gov" in u for u in upstream.calls) == 2
+
+
+def test_fred_answering_is_never_replaced_by_treasury(test_client, upstream):
+    """The Treasury is a fallback, not a replacement."""
+    upstream.fred = lambda url: "observation_date,DGS10\n2026-05-27,4.45\n"
+    resp = test_client.get("/api/v1/macro/series?series=DGS10")
+    assert resp.status_code == 200
+    s = resp.json()["data"]["series"][0]
+    assert s["source"] == "FRED"
+    assert s["latest_value"] == pytest.approx(4.45)
+    assert resp.json()["data"]["source"] == "FRED"
+    assert not any("treasury.gov" in u for u in upstream.calls)
+
+
+def test_fred_and_treasury_both_down_is_still_a_503(test_client, upstream):
+    upstream.treasury_down = True
+    resp = test_client.get("/api/v1/macro/series?series=DGS10,T10Y2Y")
+    assert resp.status_code == 503
+
+
+def test_fred_api_key_uses_the_official_api(test_client, upstream, monkeypatch):
+    from backend.app.core.config import reset_settings_cache
+
+    monkeypatch.setenv("FRED_API_KEY", _SECRET)
+    reset_settings_cache()
+    upstream.fred = lambda url: (
+        '{"observations":['
+        '{"date":"2026-05-26","value":"."},'
+        '{"date":"2026-05-27","value":"4.31"}]}'
+    )
+    resp = test_client.get("/api/v1/macro/series?series=DFF")
+    assert resp.status_code == 200
+    s = resp.json()["data"]["series"][0]
+    assert s["source"] == "FRED"
+    assert s["points"] == [{"date": "2026-05-27", "value": 4.31}]  # "." dropped
+    (url,) = upstream.calls
+    assert url.startswith("https://api.stlouisfed.org/fred/series/observations?")
+    assert "series_id=DFF" in url and "file_type=json" in url
+    assert f"api_key={_SECRET}" in url
+    assert "observation_start=" in url
+    assert _SECRET not in resp.text
+
+
+def test_fred_api_failure_never_leaks_the_key(test_client, upstream, monkeypatch, caplog):
+    """``requests`` errors quote the full URL — key included. Neither the log
+    nor the response may carry it, whichever way the request ends."""
+    import logging
+
+    from backend.app.core.config import reset_settings_cache
+
+    monkeypatch.setenv("FRED_API_KEY", _SECRET)
+    reset_settings_cache()
+    upstream.fred = lambda url: (_ for _ in ()).throw(_forbidden(url))
+
+    with caplog.at_level(logging.DEBUG):
+        served = test_client.get("/api/v1/macro/series?series=DGS10")
+        down = test_client.get("/api/v1/macro/series?series=DFF")
+
+    assert served.status_code == 200
+    assert served.json()["data"]["series"][0]["source"] == "U.S. Treasury"
+    assert down.status_code == 503
+    assert any("FRED API request failed" in r.getMessage() for r in caplog.records)
+    for record in caplog.records:
+        assert _SECRET not in record.getMessage()
+        assert record.exc_info is None or _SECRET not in str(record.exc_info[1])
+    assert _SECRET not in served.text and _SECRET not in down.text
+
+
+def test_fred_api_error_traceback_does_not_carry_the_key(upstream):
+    """A traceback logged or reported anywhere prints the exception chain;
+    the original ``requests`` error (URL + key) must not be on it."""
+    import traceback
+
+    from backend.app.services import macro_data as md
+
+    upstream.fred = lambda url: (_ for _ in ()).throw(_forbidden(url))
+    with pytest.raises(md.FredUnavailable) as caught:
+        md._fred_api_points("DFF", "2026-01-01", _SECRET)
+    rendered = "".join(traceback.format_exception(caught.value))
+    assert "HTTP 403" in rendered
+    assert _SECRET not in rendered
 
 
 # ── /macro/yield_curve ────────────────────────────────────────────

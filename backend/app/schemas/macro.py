@@ -20,12 +20,17 @@ class SeriesResultOut(BaseModel):
     latest_value: Optional[float] = None
     latest_date: Optional[str] = None
     points: list[SeriesPointOut] = Field(default_factory=list)
+    # Who served THIS series: "FRED", or "U.S. Treasury" when FRED failed and
+    # the Treasury's own yield curve stood in (10-year yield, 10Y−2Y spread).
+    source: str = "FRED"
 
 
 class SeriesBatchResponse(BaseModel):
     """Payload for ``GET /api/v1/macro/series``."""
 
     series: list[SeriesResultOut]
+    # Every source that served a series in this batch, e.g. "FRED + U.S.
+    # Treasury". Per-series ``source`` says which figure came from where.
     source: str = "FRED"
     cache_ttl_seconds: int = 3600
     refresh_policy: str = (

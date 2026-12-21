@@ -23676,6 +23676,11 @@
           "series_id": {
             "title": "Series Id",
             "type": "string"
+          },
+          "source": {
+            "default": "FRED",
+            "title": "Source",
+            "type": "string"
           }
         },
         "required": [

@@ -97,9 +97,11 @@ def get_series(
                 latest_value=r.latest_value,
                 latest_date=r.latest_date,
                 points=[SeriesPointOut(date=p.date, value=p.value) for p in r.points],
+                source=r.source,
             )
             for r in results
         ],
+        source=" + ".join(dict.fromkeys(r.source for r in results)) or macro_data.FRED_SOURCE,
         cache_ttl_seconds=macro_data.CACHE_TTL_SECONDS,
     )
     return ok(payload.model_dump(), request=request, started_at=started)

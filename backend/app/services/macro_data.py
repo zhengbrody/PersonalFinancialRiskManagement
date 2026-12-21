@@ -20,21 +20,36 @@ Both calls go through a small in-process LRU + 1h TTL cache. Macro
 series update daily (FRED) or daily (Treasury), so a 1h TTL is plenty
 without giving up freshness. The cache also protects us if either
 upstream goes down briefly — stale-but-recent is much better than 500.
+
+FRED's keyless CSV endpoint answers our production server with 403. With
+``FRED_API_KEY`` configured the series come from the official FRED API
+instead; and whether or not FRED answers, the two series the Treasury
+publishes itself (the 10-year yield, and 10-year minus 2-year) fall back
+to the Treasury's daily par yield curve. Each result says which source
+served it.
 """
 
 from __future__ import annotations
 
 import io
+import json
 import logging
+import math
 import re
 import time
 from dataclasses import dataclass, replace
 from typing import Iterable, Optional
+from urllib.parse import urlencode
 
 import pandas as pd
 import requests
 
+from ..core.config import get_settings
+
 _logger = logging.getLogger(__name__)
+
+FRED_SOURCE = "FRED"
+TREASURY_SOURCE = "U.S. Treasury"
 
 # ── tunables ───────────────────────────────────────────────────────
 
@@ -76,6 +91,18 @@ ALLOWED_FRED_SERIES: dict[str, str] = {
     "VIXCLS": "CBOE Volatility Index — VIX (daily)",
 }
 
+# Series the Treasury's own daily par yield curve already carries, as
+# (minuend column, subtrahend column or None). FRED's DGS10 is the 10-year
+# constant-maturity yield from that curve and T10Y2Y is its 10-year minus
+# 2-year spread, so when FRED fails these two need not go blank.
+_TREASURY_DERIVED: dict[str, tuple[str, Optional[str]]] = {
+    "DGS10": ("10 Yr", None),
+    "T10Y2Y": ("10 Yr", "2 Yr"),
+}
+
+_FRED_API_URL = "https://api.stlouisfed.org/fred/series/observations"
+_FRED_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+
 
 # ── result shapes ──────────────────────────────────────────────────
 
@@ -97,6 +124,9 @@ class SeriesResult:
     latest_value: Optional[float]
     latest_date: Optional[str]
     points: list[SeriesPoint]
+    # Who actually served these numbers: FRED_SOURCE, or TREASURY_SOURCE
+    # when FRED failed and the Treasury's own curve stood in.
+    source: str = FRED_SOURCE
 
 
 @dataclass(frozen=True)
@@ -206,36 +236,32 @@ def _validate_series_id(series_id: str) -> str:
     return s
 
 
-def get_fred_series(series_id: str, *, days: int = 365) -> SeriesResult:
-    """Return the trailing window of a FRED series.
+class FredUnavailable(RuntimeError):
+    """A FRED API request failed.
 
-    ``days`` clamps to a reasonable max so a buggy caller can't ask
-    for "all history since 1947". Window is approximate — FRED
-    publishes weekdays only for daily series; we send back whatever
-    they return.
-    """
-    sid = _validate_series_id(series_id)
-    window = max(30, min(days, 365 * 10))
-    cache_key = f"fred::{sid}::{window}"
-    cached = _cache_get(cache_key)
-    if cached is not None:
-        return cached  # type: ignore[return-value]
+    Deliberately carries no URL and no chained exception: the API key travels
+    in the query string, and ``requests`` errors quote the full URL — which
+    would put the key in our logs."""
 
-    start = (pd.Timestamp.today().normalize() - pd.Timedelta(days=window)).strftime("%Y-%m-%d")
-    url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={sid}&cosd={start}"
-    text = _http_get(url)
+
+def _series_result(sid: str, points: list[SeriesPoint], source: str) -> SeriesResult:
+    return SeriesResult(
+        series_id=sid,
+        label=ALLOWED_FRED_SERIES[sid],
+        latest_value=points[-1].value if points else None,
+        latest_date=points[-1].date if points else None,
+        points=points,
+        source=source,
+    )
+
+
+def _fred_csv_points(sid: str, start: str) -> list[SeriesPoint]:
+    """FRED's keyless public CSV download."""
+    text = _http_get(f"{_FRED_CSV_URL}?id={sid}&cosd={start}")
 
     df = pd.read_csv(io.StringIO(text))
     if df.empty or df.shape[1] < 2:
-        result = SeriesResult(
-            series_id=sid,
-            label=ALLOWED_FRED_SERIES[sid],
-            latest_value=None,
-            latest_date=None,
-            points=[],
-        )
-        _cache_set(cache_key, result)
-        return result
+        return []
 
     # FRED uses "." as a sentinel for "no value reported"; coerce to NaN
     # and drop. Older FRED CSVs also use lower-case column names.
@@ -252,16 +278,79 @@ def get_fred_series(series_id: str, *, days: int = 365) -> SeriesResult:
         except Exception:
             continue
         points.append(SeriesPoint(date=d, value=v))
+    return points
 
-    latest_value = points[-1].value if points else None
-    latest_date = points[-1].date if points else None
-    result = SeriesResult(
-        series_id=sid,
-        label=ALLOWED_FRED_SERIES[sid],
-        latest_value=latest_value,
-        latest_date=latest_date,
-        points=points,
+
+def _fred_api_points(sid: str, start: str, api_key: str) -> list[SeriesPoint]:
+    """FRED's official API (needs a free key). Same "." sentinel as the CSV."""
+    query = urlencode(
+        {
+            "series_id": sid,
+            "api_key": api_key,
+            "file_type": "json",
+            "observation_start": start,
+        }
     )
+    try:
+        observations = json.loads(_http_get(f"{_FRED_API_URL}?{query}"))["observations"]
+    except Exception as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        detail = f" (HTTP {status})" if status else ""
+        raise FredUnavailable(f"FRED API request failed: {type(exc).__name__}{detail}") from None
+
+    points: list[SeriesPoint] = []
+    for obs in observations if isinstance(observations, list) else []:
+        try:
+            d = pd.Timestamp(obs["date"]).strftime("%Y-%m-%d")
+            v = float(obs["value"])
+        except (KeyError, TypeError, ValueError):
+            continue  # "." = no value reported that day
+        if math.isfinite(v):
+            points.append(SeriesPoint(date=d, value=v))
+    return points
+
+
+def _fetch_fred(sid: str, start: str) -> SeriesResult:
+    api_key = get_settings().fred_api_key
+    if api_key:
+        points = _fred_api_points(sid, start, api_key)
+    else:
+        points = _fred_csv_points(sid, start)
+    return _series_result(sid, points, FRED_SOURCE)
+
+
+def get_fred_series(series_id: str, *, days: int = 365) -> SeriesResult:
+    """Return the trailing window of a FRED series.
+
+    ``days`` clamps to a reasonable max so a buggy caller can't ask
+    for "all history since 1947". Window is approximate — FRED
+    publishes weekdays only for daily series; we send back whatever
+    they return.
+
+    When FRED fails, a series in ``_TREASURY_DERIVED`` is rebuilt from
+    the Treasury's daily par yield curve (``source`` says so). Any other
+    series, or a Treasury that fails too, raises FRED's error.
+    """
+    sid = _validate_series_id(series_id)
+    window = max(30, min(days, 365 * 10))
+    cache_key = f"fred::{sid}::{window}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached  # type: ignore[return-value]
+
+    start = (pd.Timestamp.today().normalize() - pd.Timedelta(days=window)).strftime("%Y-%m-%d")
+    try:
+        result = _fetch_fred(sid, start)
+    except Exception as fred_exc:
+        if sid not in _TREASURY_DERIVED:
+            raise
+        try:
+            result = _series_from_treasury(sid, start)
+        except Exception as treasury_exc:
+            _logger.warning("macro.fred.treasury_fallback_failed sid=%s err=%s", sid, treasury_exc)
+            raise fred_exc from None
+        _logger.warning("macro.fred.served_from_treasury sid=%s fred_err=%s", sid, fred_exc)
+
     _cache_set(cache_key, result)
     return result
 
@@ -304,17 +393,71 @@ _TENOR_MAP: dict[str, str] = {
 }
 
 
-def _fetch_yield_curve(year: int) -> YieldCurveResult:
-    """Download + parse one calendar year's Treasury CSV. Raises on any
-    network/parse failure; caching and fallback live in the caller."""
+def _download_treasury_year(year: int) -> pd.DataFrame:
+    """One calendar year of the Treasury's daily par yield curve CSV,
+    newest row first. Raises on any network/parse failure."""
     url = (
         "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
         f"daily-treasury-rates.csv/{year}/all?"
         "type=daily_treasury_yield_curve"
         f"&field_tdr_date_value={year}&page&_format=csv"
     )
-    text = _http_get(url)
-    df = pd.read_csv(io.StringIO(text))
+    return pd.read_csv(io.StringIO(_http_get(url)))
+
+
+def _treasury_year_cached(year: int) -> pd.DataFrame:
+    """``_download_treasury_year`` behind the module cache. The series
+    fallback reads it; callers must not mutate the frame. A year with no
+    business day yet (early January) is an empty frame, not an error."""
+    cache_key = f"treasury::rates::{year}"
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached  # type: ignore[return-value]
+    try:
+        frame = _download_treasury_year(year)
+    except pd.errors.EmptyDataError:
+        frame = pd.DataFrame()
+    _cache_set(cache_key, frame)
+    return frame
+
+
+def _series_from_treasury(sid: str, start: str) -> SeriesResult:
+    """Rebuild a ``_TREASURY_DERIVED`` series for the window starting at
+    ``start`` from the current — and, when the window reaches back into
+    it, the previous — calendar year of the Treasury curve. Windows older
+    than that come back shorter; the points' dates say so. Raises when
+    nothing usable comes back."""
+    minuend, subtrahend = _TREASURY_DERIVED[sid]
+    start_ts = pd.Timestamp(start)
+    this_year = pd.Timestamp.today().year
+    years = [this_year - 1, this_year] if start_ts.year < this_year else [this_year]
+    frame = pd.concat([_treasury_year_cached(y) for y in years], ignore_index=True)
+
+    dates = pd.to_datetime(frame["Date"], format="%m/%d/%Y", errors="coerce")
+    values = pd.to_numeric(frame[minuend], errors="coerce")
+    if subtrahend is not None:
+        values = values - pd.to_numeric(frame[subtrahend], errors="coerce")
+    series = pd.Series(values.to_numpy(), index=dates)
+    keep = series.index.notna() & series.notna().to_numpy() & (series.index >= start_ts)
+    series = series[keep]
+    series = series.sort_index()
+    series = series[~series.index.duplicated(keep="last")]
+
+    # The Treasury publishes two decimals; round away float noise from the
+    # subtraction (4.98 - 4.81 = 0.17000000000000037).
+    points = [
+        SeriesPoint(date=d.strftime("%Y-%m-%d"), value=round(float(v), 2))
+        for d, v in series.items()
+    ]
+    if not points:
+        raise ValueError(f"no Treasury observations for {sid} since {start}")
+    return _series_result(sid, points, TREASURY_SOURCE)
+
+
+def _fetch_yield_curve(year: int) -> YieldCurveResult:
+    """Download + parse one calendar year's Treasury CSV. Raises on any
+    network/parse failure; caching and fallback live in the caller."""
+    df = _download_treasury_year(year)
 
     if df.empty:
         return YieldCurveResult(as_of="", points=[])

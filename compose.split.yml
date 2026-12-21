@@ -91,6 +91,9 @@ services:
       # tests/unit/test_deploy_config.py.)
       - SUPABASE_SERVICE_KEY=${SUPABASE_SERVICE_KEY:-}
       - FMP_API_KEY=${FMP_API_KEY:-}
+      # FRED API key — OPTIONAL. FRED's keyless CSV endpoint 403s our server;
+      # with a key the macro series use the official FRED API instead.
+      - FRED_API_KEY=${FRED_API_KEY:-}
       # Massive Stocks (Basic) — OPTIONAL fallback market price/history source.
       # Blank → yfinance remains the source. Base URL / endpoint paths are
       # overridable so the live Basic contract can be corrected without a rebuild.

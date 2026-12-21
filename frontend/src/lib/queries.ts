@@ -88,6 +88,9 @@ export const macroSeriesSchema = z.looseObject({
   latest_value: z.number().nullable(),
   latest_date: z.string().nullable(),
   points: z.array(macroSeriesPointSchema),
+  // Who served THIS series — "FRED", or "U.S. Treasury" when FRED failed and
+  // the Treasury's own curve stood in. Older payloads omit it.
+  source: z.string().optional(),
 });
 export type MacroSeries = z.infer<typeof macroSeriesSchema>;
 

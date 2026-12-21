@@ -26,4 +26,9 @@ def before_send(event: dict[str, Any], _hint: dict[str, Any]) -> dict[str, Any]:
             for key in ("url", "from", "to"):
                 if isinstance(data.get(key), str):
                     data[key] = _strip(data[key])
+            # The SDK's outgoing-HTTP breadcrumbs keep the query string in
+            # separate fields; provider keys (FRED's api_key, Massive's
+            # apiKey) travel there.
+            data.pop("http.query", None)
+            data.pop("http.fragment", None)
     return event

@@ -7,3 +7,13 @@ export const SENTRY_DSN =
 
 // Errors-only, production-only — dev/test never emit.
 export const SENTRY_ENABLED = process.env.NODE_ENV === "production";
+
+// Events that are neither our bug nor fixable by us. Sentry matches these
+// against the event message and the exception value; anchored with ^…$ so an
+// ordinary error that merely mentions the text still reaches us.
+export const SENTRY_IGNORE_ERRORS: RegExp[] = [
+  // Microsoft Outlook / Defender SafeLinks scanners open links in an embedded
+  // (CEFSharp) Chromium that rejects with this object. Sentry already drops
+  // the `MethodName:simulateEvent` variant by default; this is the `update` one.
+  /^Non-Error promise rejection captured with value: Object Not Found Matching Id:\d+, MethodName:update, ParamCount:4$/,
+];
