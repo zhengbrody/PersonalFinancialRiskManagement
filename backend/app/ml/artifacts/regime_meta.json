@@ -1,8 +1,8 @@
 {
   "model_version": "regime-v1.1.0",
-  "trained_at": "2026-12-15T00:09:27.827212+00:00",
+  "trained_at": "2026-12-21T13:58:38.044896+00:00",
   "sklearn_version": "1.8.0",
-  "git_sha": "4640f092fe749362543a7715eece4dad949d192d",
+  "git_sha": "3dddf09e91e534eadbf77a79b53aba44a6efdb0e",
   "estimator": "HistGradientBoostingClassifier",
   "config": {
     "model_version": "regime-v1.1.0",
@@ -58,69 +58,69 @@
     ]
   },
   "training_window": {
-    "start": "2012-11-23",
-    "end": "2026-11-30",
-    "rows": 3525
+    "start": "2012-11-28",
+    "end": "2026-12-04",
+    "rows": 3526
   },
   "class_distribution": {
-    "risk_on": 1878,
-    "neutral": 895,
-    "volatile": 554,
+    "risk_on": 1875,
+    "neutral": 896,
+    "volatile": 557,
     "stress": 198
   },
   "metrics": {
-    "cv_macro_f1_mean": 0.2745,
-    "cv_accuracy_mean": 0.4409,
-    "holdout_accuracy": 0.5149,
-    "holdout_macro_f1": 0.3755,
-    "elevated_risk_auc": 0.7656,
+    "cv_macro_f1_mean": 0.2876,
+    "cv_accuracy_mean": 0.4528,
+    "holdout_accuracy": 0.534,
+    "holdout_macro_f1": 0.3964,
+    "elevated_risk_auc": 0.7607,
     "baseline_majority_class": "risk_on",
-    "baseline_accuracy": 0.5021,
+    "baseline_accuracy": 0.5014,
     "per_class": {
       "risk_on": {
-        "precision": 0.625,
-        "recall": 0.777,
-        "f1-score": 0.693
+        "precision": 0.637,
+        "recall": 0.774,
+        "f1-score": 0.699
       },
       "neutral": {
-        "precision": 0.38,
-        "recall": 0.21,
-        "f1-score": 0.271
+        "precision": 0.435,
+        "recall": 0.26,
+        "f1-score": 0.325
       },
       "volatile": {
-        "precision": 0.283,
-        "recall": 0.395,
-        "f1-score": 0.33
+        "precision": 0.319,
+        "recall": 0.427,
+        "f1-score": 0.365
       },
       "stress": {
-        "precision": 0.312,
+        "precision": 0.263,
         "recall": 0.156,
-        "f1-score": 0.208
+        "f1-score": 0.196
       }
     },
     "confusion_matrix": [
       [
-        275,
-        53,
-        26,
-        0
+        274,
+        59,
+        19,
+        2
       ],
       [
-        136,
-        49,
-        44,
-        4
+        125,
+        60,
+        43,
+        3
       ],
       [
-        28,
-        17,
-        34,
-        7
+        30,
+        12,
+        38,
+        9
       ],
       [
         1,
-        10,
-        16,
+        7,
+        19,
         5
       ]
     ],
@@ -130,41 +130,41 @@
       "volatile",
       "stress"
     ],
-    "holdout_size": 705
+    "holdout_size": 706
   },
   "feature_importances": {
-    "vix_level": 0.16063,
-    "vol_63d": 0.10806,
-    "mom_60d": 0.1034,
-    "vol_ratio": 0.09545,
-    "yield_slope": 0.09315,
-    "golden_cross": 0.0904,
-    "vol_21d": 0.06587,
-    "qqq_spy_spread": 0.05756,
-    "qqq_trend": 0.04967,
-    "vix_change_5d": 0.0401,
-    "trend_sma50": 0.03426,
-    "mom_20d": 0.02853,
-    "drawdown": 0.02816,
-    "vix_term": 0.0262,
-    "trend_sma200": 0.00929
+    "vix_level": 0.1739,
+    "vol_63d": 0.13038,
+    "mom_60d": 0.09732,
+    "vol_ratio": 0.09645,
+    "yield_slope": 0.08878,
+    "golden_cross": 0.08733,
+    "vol_21d": 0.07142,
+    "qqq_spy_spread": 0.06054,
+    "drawdown": 0.0414,
+    "qqq_trend": 0.0399,
+    "vix_change_5d": 0.0355,
+    "mom_20d": 0.03418,
+    "vix_term": 0.02667,
+    "trend_sma50": 0.01985,
+    "trend_sma200": 0.00865
   },
   "feature_medians": {
-    "trend_sma200": 0.067299,
-    "trend_sma50": 0.018983,
-    "golden_cross": 0.049378,
-    "mom_20d": 0.016277,
-    "mom_60d": 0.040753,
-    "vol_21d": 0.119002,
-    "vol_63d": 0.124951,
-    "vol_ratio": 0.82825,
-    "drawdown": -0.014073,
-    "vix_level": 16.059999,
+    "trend_sma200": 0.067266,
+    "trend_sma50": 0.018977,
+    "golden_cross": 0.049374,
+    "mom_20d": 0.016239,
+    "mom_60d": 0.040748,
+    "vol_21d": 0.119005,
+    "vol_63d": 0.124993,
+    "vol_ratio": 0.828341,
+    "drawdown": -0.014083,
+    "vix_level": 16.07,
     "vix_change_5d": -0.17,
-    "vix_term": 0.881935,
-    "qqq_trend": 0.08656,
-    "qqq_spy_spread": 0.00425,
-    "yield_slope": 1.067
+    "vix_term": 0.882018,
+    "qqq_trend": 0.086559,
+    "qqq_spy_spread": 0.004257,
+    "yield_slope": 1.0625
   },
   "data_coverage": {
     "sources_present": [
@@ -176,12 +176,12 @@
       "vix3m"
     ],
     "sources_missing": [],
-    "spy_start": "2011-11-21",
-    "spy_end": "2026-12-14",
-    "observations": 3787
+    "spy_start": "2011-11-25",
+    "spy_end": "2026-12-18",
+    "observations": 3788
   },
   "artifact_sha256": {
-    "model": "4bd5bc180a68e1b7ad4f83c73045453e39f7d7bc0fc6a174b301f4c071aa13e4",
-    "reference": "cdb8ce6600af04243ac5a707d70c49ce81f4c98e7c032705011546babbba1a12"
+    "model": "c5e51ec4811d6e200157961562345febe4e6832c7fd980a9d6df78b6fe530403",
+    "reference": "eff1c2ada5ca0ddb0e2cac05ef480b7165b5457743e27352c4dab6ee9c3c0aa9"
   }
 }
