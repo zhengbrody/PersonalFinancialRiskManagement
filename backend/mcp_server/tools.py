@@ -223,6 +223,7 @@ async def get_macro_series(arguments: dict[str, Any]) -> dict[str, Any]:
                 "latest_value": r.latest_value,
                 "latest_date": r.latest_date,
                 "n_points": len(r.points),
+                "source": r.source,
             }
             for r in results
         ]

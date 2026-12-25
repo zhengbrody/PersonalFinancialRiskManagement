@@ -284,6 +284,13 @@ class Settings:
     # See libs/analysis/equity_research.build_company_dossier.
     fmp_api_key: str = field(default_factory=lambda: _env_str("FMP_API_KEY"))
 
+    # FRED API key (free, from fred.stlouisfed.org). Optional: FRED's keyless
+    # public CSV download answers our server with 403, so with a key the macro
+    # series come from the official FRED API instead. Blank → the CSV attempt,
+    # and the 10-year yield + 10Y−2Y spread can still come from the U.S.
+    # Treasury (services/macro_data.py). Never logged or returned.
+    fred_api_key: str = field(default_factory=lambda: _env_str("FRED_API_KEY"))
+
     # Optional Redis URL for the shared JSON cache (services/cache.py). When
     # blank — or when the `redis` package isn't installed / the server is
     # unreachable — the cache transparently falls back to an in-process TTL+LRU

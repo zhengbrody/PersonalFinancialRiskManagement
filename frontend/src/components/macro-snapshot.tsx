@@ -60,26 +60,44 @@ export function MacroSnapshot() {
           <MacroErrorTile message="Could not load FRED data." />
         )}
 
-        {snapshot.data?.series.map((s) => (
-          <Card key={s.series_id}>
-            <CardHeader className="space-y-1 p-4">
-              <CardTitle className="text-sm font-medium">
-                {FRIENDLY_LABEL[s.series_id] ?? s.label}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-1 p-4 pt-0">
-              <p className="font-mono text-2xl">
-                {fmtValue(s.latest_value)}
-                <span className="ml-0.5 text-xs text-muted-foreground">
-                  {FRIENDLY_UNIT[s.series_id] ?? ""}
-                </span>
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {day(s.latest_date)} · {snapshot.data?.source ?? "FRED"}
-              </p>
-            </CardContent>
-          </Card>
-        ))}
+        {snapshot.data &&
+          SERIES.map((id) => {
+            // A series the backend could not get from any source is left out
+            // of the batch: say so instead of silently dropping the tile.
+            const s = snapshot.data.series.find((x) => x.series_id === id);
+            return (
+              <Card key={id}>
+                <CardHeader className="space-y-1 p-4">
+                  <CardTitle className="text-sm font-medium">
+                    {FRIENDLY_LABEL[id] ?? s?.label ?? id}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-1 p-4 pt-0">
+                  {s ? (
+                    <>
+                      <p className="font-mono text-2xl">
+                        {fmtValue(s.latest_value)}
+                        <span className="ml-0.5 text-xs text-muted-foreground">
+                          {FRIENDLY_UNIT[id] ?? ""}
+                        </span>
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {day(s.latest_date)} ·{" "}
+                        {s.source ?? snapshot.data.source ?? "FRED"}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-mono text-2xl text-muted-foreground">—</p>
+                      <p className="text-xs text-muted-foreground">
+                        Unavailable right now
+                      </p>
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
       </div>
 
       {/* Yield curve mini-bar */}

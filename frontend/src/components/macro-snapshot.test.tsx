@@ -9,7 +9,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { renderWithQuery } from "@/test-utils";
 import { MacroSnapshot } from "./macro-snapshot";
 
@@ -145,6 +145,62 @@ describe("MacroSnapshot", () => {
     ).toBeInTheDocument();
     // The curve itself still renders — stale beats blank.
     expect(screen.getByText("4.45%")).toBeInTheDocument();
+  });
+
+  it("names each figure's own source and marks missing series unavailable", async () => {
+    // FRED down in production: the backend rebuilds the 10-year yield from the
+    // Treasury curve and leaves out what nobody could serve.
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/macro/series")) {
+        return mockJson({
+          data: {
+            source: "FRED + U.S. Treasury",
+            cache_ttl_seconds: 3600,
+            series: [
+              {
+                series_id: "DFF",
+                label: "Fed funds",
+                latest_value: 4.31,
+                latest_date: "2026-05-27",
+                points: [],
+                source: "FRED",
+              },
+              {
+                series_id: "DGS10",
+                label: "10-Year Treasury",
+                latest_value: 4.45,
+                latest_date: "2026-05-27",
+                points: [],
+                source: "U.S. Treasury",
+              },
+            ],
+          },
+          error: null,
+          meta: { request_id: "r-7" },
+        });
+      }
+      return mockJson({
+        data: { as_of: "2026-05-28", points: [] },
+        error: null,
+        meta: { request_id: "r-8" },
+      });
+    });
+
+    renderWithQuery(<MacroSnapshot />);
+
+    // The tile is the Card around the title.
+    const tile = async (title: string) =>
+      (await screen.findByText(title)).closest(".rounded-2xl") as HTMLElement;
+    const fed = await tile("Fed Funds");
+    expect(within(fed).getByText(/· FRED$/)).toBeInTheDocument();
+    const ten = await tile("10Y Treasury");
+    expect(within(ten).getByText(/· U\.S\. Treasury$/)).toBeInTheDocument();
+    expect(within(ten).getByText("4.45")).toBeInTheDocument();
+    for (const missing of ["CPI (level)", "Unemployment"]) {
+      const t = await tile(missing);
+      expect(within(t).getByText(/unavailable right now/i)).toBeInTheDocument();
+    }
   });
 
   it("shows a friendly notice when the FRED endpoint errors out", async () => {
