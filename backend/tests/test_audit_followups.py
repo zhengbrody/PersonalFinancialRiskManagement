@@ -127,6 +127,20 @@ class TestOneOptionPredicate:
         monkeypatch.setattr(ap, "get_active_holdings", lambda access_token=None: holdings)
         assert _common.active_tickers("tok") == ["AAPL"]
 
+    def test_active_tickers_leaves_coins_out_of_company_discovery(self, monkeypatch):
+        # "BTC" is the Grayscale fund and stays; the coin pair, a mislabelled
+        # pair and an unsupported coin are not companies.
+        holdings = {
+            "BTC": {"asset_type": "public_security"},
+            "BTC-USD": {"asset_type": "crypto"},
+            "ETH-USD": {"asset_type": "public_security"},
+            "PEPE-USD": {"asset_type": "crypto"},
+        }
+        import libs.auth.active_portfolio as ap
+
+        monkeypatch.setattr(ap, "get_active_holdings", lambda access_token=None: holdings)
+        assert _common.active_tickers("tok") == ["BTC"]
+
     def test_non_dict_holding_is_not_an_option(self):
         assert _common.is_option_holding(None) is False
         assert _common.is_option_holding("AAPL") is False

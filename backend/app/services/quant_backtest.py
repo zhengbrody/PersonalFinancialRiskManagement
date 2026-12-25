@@ -31,7 +31,7 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, Optional
 
 from ..core.responses import APIError, server_error
-from ._common import is_option_holding
+from ._common import has_own_price, is_option_holding
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     import pandas as pd
@@ -194,9 +194,11 @@ def unused_holdings(holdings: dict, tickers: list[str], used) -> list[str]:
     return [t for t in tickers if t not in used and (holdings[t] or {}).get("shares")]
 
 
-def left_out_notes(unpriced: list[str], options: bool) -> list[str]:
-    """Which holdings the replay does not cover."""
+def left_out_notes(holdings: dict, tickers: list[str], used) -> list[str]:
+    """Which holdings the replay does not cover: priced ones without usable
+    prices, coins we do not support, and options."""
     notes = []
+    unpriced = unused_holdings(holdings, tickers, used)
     if unpriced:
         many = bool(unpriced[1:])
         notes.append(
@@ -204,7 +206,18 @@ def left_out_notes(unpriced: list[str], options: bool) -> list[str]:
             f"{'they have' if many else 'it has'} no usable prices here. The other holdings "
             f"fill {'their' if many else 'its'} place."
         )
-    if options:
+    coins = sorted(
+        k
+        for k, h in holdings.items()
+        if not has_own_price(k, h) and not is_option_holding(h) and (h or {}).get("shares")
+    )
+    if coins:
+        many = bool(coins[1:])
+        notes.append(
+            f"{_names(coins)} {'are' if many else 'is'} left out: "
+            f"{'these coins are' if many else 'this coin is'} not supported yet."
+        )
+    if any(is_option_holding(h) for h in holdings.values()):
         notes.append("Your options are left out.")
     return notes
 
@@ -259,13 +272,13 @@ def run_active_backtest(
 
     holdings = _resolve_active_holdings(user)
     # An option has no history to replay as a share, and would end the window
-    # at its own listing.
-    tickers = sorted(k for k, h in holdings.items() if not is_option_holding(h))
+    # at its own listing. A coin we do not support is never priced as a stock.
+    tickers = sorted(k for k, h in holdings.items() if has_own_price(k, h))
     if not tickers:
         raise APIError(
             status=422,
             code="no_priced_holdings",
-            message="Only options are held, and a backtest replays shares.",
+            message="No holding has a share price history to replay. Options and unsupported coins are left out.",
         )
 
     # Lazy import: keeps the heavy numpy/yfinance import off the hot path
@@ -322,9 +335,7 @@ def run_active_backtest(
         # TYPE only (never the raw message, which may leak ticker/path detail).
         raise server_error("Backtest failed.", reason=type(exc).__name__) from exc
 
-    notes = window_notes(result.window) + left_out_notes(
-        unused_holdings(holdings, tickers, result.tickers), options=len(tickers) < len(holdings)
-    )
+    notes = window_notes(result.window) + left_out_notes(holdings, tickers, result.tickers)
     return _serialize_result(result, strategy=strategy, benchmark=benchmark, notes=notes)
 
 

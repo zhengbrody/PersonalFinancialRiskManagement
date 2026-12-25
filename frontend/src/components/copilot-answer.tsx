@@ -10,6 +10,7 @@ import type {
   CopilotEvidence,
   CopilotSection,
 } from "@/lib/queries";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 const SOURCE_STYLE: Record<string, string> = {
   engine: "border-primary/40 bg-primary/10 text-primary",
@@ -62,7 +63,7 @@ export function CopilotAnswerCard({ answer, onTestHypothesis }: {
             key={t}
             className="rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium"
           >
-            {t}
+            {tickerLabel(t)}
           </span>
         ))}
         {answer.data_only && (

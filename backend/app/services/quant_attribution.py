@@ -10,13 +10,12 @@ which every holding has a price.
 from __future__ import annotations
 
 from ..core.responses import APIError, server_error, unprocessable
-from ._common import is_option_holding
+from ._common import has_own_price
 from .quant_backtest import (
     _finite,
     _resolve_active_holdings,
     left_out_notes,
     too_short,
-    unused_holdings,
     window_notes,
 )
 
@@ -83,7 +82,7 @@ def run_attribution(user, *, history_days: int = 730) -> dict:
     and return a serialized attribution summary. Raises the shared 422/500
     envelope codes."""
     holdings = _resolve_active_holdings(user)
-    tickers = sorted(k for k, h in holdings.items() if not is_option_holding(h))
+    tickers = sorted(k for k, h in holdings.items() if has_own_price(k, h))
     if len(tickers) < 2:
         raise unprocessable("Need at least 2 holdings to attribute performance.")
 
@@ -126,8 +125,5 @@ def run_attribution(user, *, history_days: int = 730) -> dict:
         "as_of": f"{window.end:%Y-%m-%d}",
         "observations": window.returns,
         "start_limited_by": window.start_limited_by,
-        "notes": window_notes(window)
-        + left_out_notes(
-            unused_holdings(holdings, tickers, weights), options=len(tickers) < len(holdings)
-        ),
+        "notes": window_notes(window) + left_out_notes(holdings, tickers, weights),
     }

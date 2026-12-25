@@ -7,7 +7,8 @@ import type { AccountComparison, PlanResult } from "@/lib/account-schemas";
 import { type CompareColumn, CompareTable, MoreNumbers } from "@/components/simulate/compare-table";
 import { moved, sameAmount, useMoney } from "@/components/simulate/parts";
 import { SavePlan } from "@/components/simulate/save-plan";
-import { describePlan, isComparable, isExampleData } from "@/lib/whatif";
+import { describePlan, everyHoldingIn, isComparable, isExampleData } from "@/lib/whatif";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 export function CompareResult({
   comparison,
@@ -73,7 +74,7 @@ export function CompareResult({
           {snapshot.observations > 0 &&
             ` Past risk is measured from ${day(snapshot.history_start)}, ${snapshot.observations} trading days.`}
           {snapshot.window_limited_by.length > 0 &&
-            ` ${snapshot.window_limited_by.join(", ")} has a shorter history, so every side uses the shorter period. These figures can differ from Today.`}
+            ` ${snapshot.window_limited_by.map(tickerLabel).join(", ")} has a shorter history, so every side uses the shorter period. These figures can differ from Today.`}
         </p>
       </div>
 
@@ -132,7 +133,11 @@ function Summary({ comparison, plan }: { comparison: AccountComparison; plan: Pl
   const amount = (v: number) => money.usd(Math.abs(v));
   const left = plan.side.limit_remaining_usd;
   const wasOver = (comparison.baseline.limit_remaining_usd ?? 0) < 0;
-  const lead = `If every stock and fund ${moved(comparison.shock_pct)},`;
+  const every = everyHoldingIn(comparison.snapshot.sources, [
+    comparison.baseline,
+    ...comparison.plans.map((p) => p.side),
+  ]);
+  const lead = `If ${every} ${moved(comparison.shock_pct)},`;
   return (
     <p className="text-sm leading-relaxed">
       {sameAmount(now, then)

@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/card";
 import { DataProvenance } from "@/components/data-provenance";
 import type { ScoreResponse } from "@/lib/schemas";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 /** A score computed from seeded synthetic returns rather than market history. */
 export function isSyntheticDemo(result: ScoreResponse): boolean {
@@ -178,7 +179,7 @@ function MarginImpact({ result }: { result: ScoreResponse }) {
           {financing.cash_equivalents
             .map(
               (h) =>
-                `${h.ticker} (${
+                `${tickerLabel(h.ticker)} (${
                   h.classification_source === "explicit" ? "you classified" : "auto"
                 })`,
             )

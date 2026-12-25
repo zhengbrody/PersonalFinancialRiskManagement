@@ -1000,3 +1000,138 @@ def test_answer_keeps_a_portfolio_question_on_the_portfolio_with_a_stock_on_scre
         ticker="NVDA",
     )
     assert ans.intent == "portfolio_diagnosis"
+
+
+# ── coins: a question names the coin, the book holds the pair ──────
+
+
+def _book_with(monkeypatch, *tickers):
+    positions = [SimpleNamespace(ticker=t, market_value=v) for t, v in tickers]
+    monkeypatch.setattr(cr, "_load_score_positions", lambda user: (positions, _ScoreFull()))
+
+
+def _exposure(ans):
+    return {e.label: e.value for e in ans.evidence if e.tool == "ticker_exposure"}
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "how much of my portfolio is bitcoin?",
+        "how much BTC is in my book?",
+        "我的持仓里比特币 BTC 占多少？",
+    ],
+)
+def test_a_question_about_a_coin_finds_the_held_pair(monkeypatch, question):
+    _book_with(monkeypatch, ("BTC-USD", 30000.0), ("AAPL", 70000.0))
+    ans = cr.answer(question, user=object(), llm_callable=None)
+    assert _exposure(ans)["BTC-USD weight in your book"] == "30.0%"
+
+
+def test_a_held_ticker_called_btc_stays_that_ticker(monkeypatch):
+    _book_with(monkeypatch, ("BTC", 20000.0), ("BTC-USD", 30000.0), ("AAPL", 50000.0))
+    ans = cr.answer("how much BTC is in my book?", user=object(), llm_callable=None)
+    exposure = _exposure(ans)
+    assert exposure["BTC weight in your book"] == "20.0%"
+    assert "BTC-USD weight in your book" not in exposure
+
+
+def test_a_longer_coin_name_wins_over_a_shorter_one(monkeypatch):
+    _book_with(monkeypatch, ("BTC-USD", 30000.0), ("BCH-USD", 10000.0), ("AAPL", 60000.0))
+    ans = cr.answer("how much bitcoin cash is in my portfolio?", user=object(), llm_callable=None)
+    exposure = _exposure(ans)
+    assert exposure["BCH-USD weight in your book"] == "10.0%"
+    assert "BTC-USD weight in your book" not in exposure
+
+
+def test_a_chinese_coin_name_alone_finds_the_held_pair(monkeypatch):
+    # No Latin symbol in the question, and no word boundary around the name.
+    _book_with(monkeypatch, ("BTC-USD", 30000.0), ("BCH-USD", 10000.0), ("AAPL", 60000.0))
+    ans = cr.answer("我的比特币现金占多少？", user=object(), llm_callable=None)
+    exposure = _exposure(ans)
+    assert exposure["BCH-USD weight in your book"] == "10.0%"
+    assert "BTC-USD weight in your book" not in exposure
+
+    ans = cr.answer("我持有的比特币占组合多少？", user=object(), llm_callable=None)
+    assert _exposure(ans)["BTC-USD weight in your book"] == "30.0%"
+
+
+def _direct(ans) -> str:
+    return next(s.markdown for s in ans.sections if s.key == "direct_answer")
+
+
+def test_a_question_about_a_holding_is_answered_first_with_its_share(monkeypatch):
+    # 30,000 of 100,000 is 30.0%; the coin is named, not keyed.
+    _book_with(monkeypatch, ("BTC-USD", 30000.0), ("AAPL", 70000.0))
+    ans = cr.answer("how much of my portfolio is bitcoin?", user=object(), llm_callable=None)
+    direct = _direct(ans)
+    assert direct.startswith("Bitcoin (BTC) is 30.0% of your portfolio.")
+    assert "#2 of 2 holdings" in direct
+    assert "BTC-USD" not in direct
+
+    ans = cr.answer("我的比特币占组合多少？", user=object(), llm_callable=None)
+    assert _direct(ans).startswith("Bitcoin (BTC) 占您组合的 30.0%。")
+
+
+def test_the_largest_holding_reference_names_a_coin_plainly():
+    e = cr.EvidenceItem(
+        label="Risk reference — Largest position (BTC-USD)",
+        value="30.0% vs common diversification references keep single names near 5-10% (above it)",
+        source="reference",
+    )
+    assert cr._fact_sentence(e, "en").startswith("Bitcoin (BTC), your largest holding, is 30.0%")
+
+
+def test_cash_counts_toward_the_share_but_is_not_ranked_as_a_holding(monkeypatch):
+    # The real context folds idle cash in as a position, as copilot_context does.
+    positions = [
+        SimpleNamespace(ticker="BTC-USD", market_value=30000.0, asset_type="crypto"),
+        SimpleNamespace(ticker="AAPL", market_value=50000.0, asset_type="equity"),
+        SimpleNamespace(ticker="CASH", market_value=20000.0, asset_type="cash"),
+    ]
+    monkeypatch.setattr(cr, "_load_score_positions", lambda user: (positions, _ScoreFull()))
+    ans = cr.answer("how much of my portfolio is bitcoin?", user=object(), llm_callable=None)
+    exposure = _exposure(ans)
+    assert exposure["BTC-USD weight in your book"] == "30.0%"
+    assert exposure["BTC-USD position rank"] == "#2 of 2 holdings"
+
+
+@pytest.mark.parametrize("question", ["Is my BTC position too big?", "How is BTC doing?"])
+def test_a_held_coin_is_not_researched_as_the_fund_of_the_same_name(monkeypatch, question):
+    from backend.app.services import research_factpack as rf
+
+    researched: list[str] = []
+    monkeypatch.setattr(rf, "build_fact_pack", lambda tk: researched.append(tk))
+    _book_with(monkeypatch, ("BTC-USD", 30000.0), ("AAPL", 70000.0))
+    ans = cr.answer(question, user=object(), llm_callable=None)
+    assert researched == []
+    assert _exposure(ans)["BTC-USD weight in your book"] == "30.0%"
+    assert _direct(ans).startswith("Bitcoin (BTC) is 30.0% of your portfolio.")
+
+
+def test_a_held_fund_named_btc_is_still_researched(monkeypatch):
+    from backend.app.services import research_factpack as rf
+
+    researched: list[str] = []
+    monkeypatch.setattr(rf, "build_fact_pack", lambda tk: researched.append(tk))
+    _book_with(monkeypatch, ("BTC", 30000.0), ("BTC-USD", 10000.0))
+    cr.answer("How is BTC doing?", user=object(), llm_callable=None)
+    assert researched == ["BTC"]
+
+
+def test_a_held_stock_keeps_its_ticker_in_the_direct_answer(monkeypatch):
+    _book_with(monkeypatch, ("AAPL", 25000.0), ("MSFT", 75000.0))
+    ans = cr.answer("how much of my portfolio is AAPL?", user=object(), llm_callable=None)
+    assert _direct(ans).startswith("AAPL is 25.0% of your portfolio.")
+
+
+def test_every_chinese_coin_name_points_at_a_supported_pair():
+    from libs.mindmarket_core.crypto_assets import CRYPTO_ASSETS
+
+    assert set(cr._COIN_NAMES_ZH.values()) <= set(CRYPTO_ASSETS)
+
+
+def test_a_coin_that_is_not_held_is_answered_as_the_symbol_asked(monkeypatch):
+    _book_with(monkeypatch, ("AAPL", 60000.0))
+    ans = cr.answer("how much ETH is in my portfolio?", user=object(), llm_callable=None)
+    assert _exposure(ans) == {"ETH in your book": "not held"}

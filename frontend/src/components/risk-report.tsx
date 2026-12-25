@@ -58,6 +58,7 @@ import {
 import { alertsInputFromReport } from "@/lib/risk-alerts-input";
 import { explainInputFromReport } from "@/lib/risk-explain-input";
 import { portfolioBeta } from "@/lib/portfolio-beta";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 export function ReportSections({ report, overallScore }: { report: RiskReport; overallScore?: number }) {
   const explainInput = useMemo(() => explainInputFromReport(report, overallScore), [report, overallScore]);
@@ -244,7 +245,7 @@ function ConcentrationCard({
             label="Top holding"
             value={
               c.top_holding_ticker
-                ? `${c.top_holding_ticker} ${fmtPct(topWeight)}`
+                ? `${tickerLabel(c.top_holding_ticker)} ${fmtPct(topWeight)}`
                 : "—"
             }
             tone={highSingleName ? "bad" : undefined}
@@ -297,7 +298,7 @@ function RiskDrivers({ report }: { report: RiskReport }) {
 
   const top = sorted.slice(0, 6);
   const bars: BarDatum[] = top.map((r) => ({
-    label: r.ticker,
+    label: tickerLabel(r.ticker),
     value: Math.round(r.pct * 1000) / 10,
     color: "hsl(var(--primary))",
   }));
@@ -320,7 +321,7 @@ function RiskDrivers({ report }: { report: RiskReport }) {
             >
               <span className="flex items-center gap-2">
                 <span className="text-xs text-muted-foreground">#{i + 1}</span>
-                <span className="font-mono font-medium">{r.ticker}</span>
+                <span className="font-mono font-medium">{tickerLabel(r.ticker)}</span>
               </span>
               <span className="flex items-center gap-3">
                 <span className="text-xs text-muted-foreground">{driverNote(r.pct)}</span>
@@ -426,7 +427,7 @@ function ScenarioExplorer() {
                 <ul className="space-y-1 text-sm">
                   {point.asset_losses.slice(0, 5).map((a) => (
                     <li key={a.ticker} className="flex justify-between gap-2">
-                      <span className="font-mono">{a.ticker}</span>
+                      <span className="font-mono">{tickerLabel(a.ticker)}</span>
                       <span className="font-mono text-destructive">{fmtPct(a.loss_pct)}</span>
                     </li>
                   ))}
@@ -590,7 +591,7 @@ function StressSummary({ report }: { report: RiskReport }) {
     .sort((a, b) => a.loss_pct - b.loss_pct)
     .slice(0, 10)
     .map((r) => ({
-      label: r.ticker,
+      label: tickerLabel(r.ticker),
       value: Math.round(r.loss_pct * 1000) / 10,
       color: "hsl(var(--destructive))",
     }));

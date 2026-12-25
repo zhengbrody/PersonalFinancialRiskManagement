@@ -272,3 +272,37 @@ describe("the list", () => {
     expect(screen.getByRole("button", { name: "Delete for good" })).toBeVisible();
   });
 });
+
+describe("a plan for an account with a coin", () => {
+  const coinBook = { ...BOOK, stocks: { AAA: 10000, "BTC-USD": 6000, CCC: 4000 } };
+  const coinSaved = savedPlan(
+    compare(coinBook, {
+      expected_portfolio_id: BOOK.id,
+      plans: [{ changes: [{ ticker: "BTC-USD", amount_usd: -2000 }], funding: "cash" }],
+      shock_pct: -0.1,
+      loss_limit_usd: 1800,
+      risk_preference: null,
+    }),
+  );
+
+  it("names the coin and says the move covers coins too", async () => {
+    server.plans = [savedPlanRow(coinSaved)];
+    server.open = () => reply(coinSaved);
+    show();
+    await openPlan();
+    expect(await screen.findByText(/Sell \$2,000 of Bitcoin \(BTC\)\./)).toBeInTheDocument();
+    expect(document.body.textContent).toContain(
+      "If every stock, fund and coin fell 10%, you expected −$1,800 with the change instead of −$2,000.",
+    );
+  });
+
+  it("keeps the stock-and-fund wording for an account without one", async () => {
+    server.plans = [verified];
+    show();
+    await openPlan();
+    expect(await screen.findByText(/Sell \$2,000 of AAA\./)).toBeInTheDocument();
+    expect(document.body.textContent).toContain(
+      "If every stock and fund fell 10%, you expected −$1,800 with the change instead of −$2,000.",
+    );
+  });
+});

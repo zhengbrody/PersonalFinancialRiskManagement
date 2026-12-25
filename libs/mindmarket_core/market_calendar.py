@@ -25,6 +25,8 @@ from pandas.tseries.holiday import (
     sunday_to_monday,
 )
 
+from .crypto_assets import trades_every_day
+
 EXCHANGE_TZ = ZoneInfo("America/New_York")
 # The 16:00 close, plus the 15 minutes a delayed feed needs to show it.
 CLOSE_IS_KNOWN = time(16, 20)
@@ -117,25 +119,35 @@ def spans(days: pd.Index, start: str, end: str) -> bool:
     return bool(days[0] <= pd.Timestamp(first) and days[-1] >= pd.Timestamp(last))
 
 
+def _on_session(index: pd.Index) -> np.ndarray:
+    days = pd.DatetimeIndex(index).tz_localize(None).normalize().values.astype("datetime64[D]")
+    return np.is_busday(days, holidays=_holidays())
+
+
+def session_rows(prices: pd.DataFrame | pd.Series) -> pd.DataFrame | pd.Series:
+    """The rows dated on a session. Something that trades at weekends keeps its
+    session closes, so its next return spans the weekend."""
+    return prices[_on_session(prices.index)]
+
+
 def daily_returns(prices: pd.DataFrame | pd.Series) -> pd.DataFrame | pd.Series:
     """Simple one-session returns. Prices are never filled, so the move across
     a halt, a missing day or the time before a listing is unknown, not one
     large (or zero) day.
 
-    A book mixing stocks with something that trades at weekends is measured on
-    sessions only, so every column covers the same span."""
+    A book mixing stocks with something that trades at weekends, and any coin,
+    is measured on sessions only: every column covers the same span, and a
+    coin's year has as many returns as a stock's."""
     frame = prices[~prices.index.duplicated(keep="last")].sort_index()
     if len(frame) == 0:
         return frame
-    days = (
-        pd.DatetimeIndex(frame.index).tz_localize(None).normalize().values.astype("datetime64[D]")
-    )
-    on_session = np.is_busday(days, holidays=_holidays())
+    on_session = _on_session(frame.index)
     off = frame[~on_session]
-    if len(off) and bool(np.asarray(off.isna()).any()):
-        frame, days = frame[on_session], days[on_session]
+    names = frame.columns if isinstance(frame, pd.DataFrame) else [frame.name]
+    if len(off) and (bool(np.asarray(off.isna()).any()) or any(map(trades_every_day, names))):
+        frame = frame[on_session]
     returns = frame.pct_change(fill_method=None)
-    if len(days) > 1:
+    if len(frame) > 1:
         missed = missed_sessions(frame.index)
         returns.iloc[1:] = returns.iloc[1:].where(
             pd.Series(missed <= 0, index=returns.index[1:]), axis=0

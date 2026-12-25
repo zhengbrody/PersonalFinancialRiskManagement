@@ -166,6 +166,12 @@ def _is_option(h: Mapping[str, Any]) -> bool:
     return is_option_holding(h)
 
 
+def _has_own_price(ticker: str, h: Mapping[str, Any]) -> bool:
+    from ._common import has_own_price
+
+    return has_own_price(ticker, h)
+
+
 def _sector_proxy(ticker: str, holding: Mapping[str, Any]) -> Optional[str]:
     try:
         from portfolio_config import infer_sector
@@ -291,9 +297,8 @@ def run_factor_stress(
 
     proxies = {t: _sector_proxy(t, h) for t, h in stock_rows.items()}
     proxies.update({u: _sector_proxy(u, {}) for u in underlyings if u not in proxies})
-    fetch = sorted(
-        set(stock_rows) | set(underlyings) | set(fs.SERIES) | {p for p in proxies.values() if p}
-    )
+    own = {t for t, h in stock_rows.items() if _has_own_price(t, h)}
+    fetch = sorted(own | set(underlyings) | set(fs.SERIES) | {p for p in proxies.values() if p})
     prices = price_fn(fetch, _history_days(today))
     if prices is None or prices.empty:
         raise ValueError("no_market_data")

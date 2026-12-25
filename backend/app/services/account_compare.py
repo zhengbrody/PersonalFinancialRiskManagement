@@ -19,6 +19,7 @@ import pandas as pd
 
 from engine.quant import score_portfolio
 from libs.auth.active_portfolio import ActivePortfolioContext
+from libs.mindmarket_core.crypto_assets import SUPPORTED_COINS, is_crypto_pair, trades_every_day
 from libs.mindmarket_core.portfolio_scoring import AssetPosition
 from libs.mindmarket_core.score_version import SCORE_VERSION
 
@@ -36,7 +37,7 @@ from ..schemas.account_compare import (
 from ..schemas.account_overview import GapReason, ValuationGap
 from ..schemas.copilot_compare import CompareChange
 from . import copilot_compare
-from ._common import is_option_holding
+from ._common import is_crypto_holding, is_option_holding
 from .account_math import limit_remaining, parallel_shock, usd
 
 # Bump when any figure below changes meaning. Saved plans name the version they
@@ -199,6 +200,17 @@ def _is_fresh(prices: pd.DataFrame, ticker: str, now: datetime) -> bool:
     return last is not None and 0 <= (now.date() - last.date()).days <= MAX_PRICE_AGE_DAYS
 
 
+def _fix(context: ActivePortfolioContext, ticker: str, reason: GapReason) -> str:
+    holding = context.holdings[ticker]
+    if (
+        reason == "unsupported_asset"
+        and is_crypto_holding(ticker, holding)
+        and not is_crypto_pair(ticker)
+    ):
+        return f"This coin isn't supported yet. Supported: {SUPPORTED_COINS}."
+    return _FIXES[reason]
+
+
 def require_complete(context: ActivePortfolioContext, prices: pd.DataFrame, now: datetime) -> None:
     """422 ``account_incomplete`` naming what is known and what is missing.
 
@@ -223,7 +235,12 @@ def require_complete(context: ActivePortfolioContext, prices: pd.DataFrame, now:
                 continue
             reason, last = _price_gap(prices, ticker)
         gaps.append(
-            ValuationGap(ticker=ticker, reason=reason, last_price_date=last, fix=_FIXES[reason])
+            ValuationGap(
+                ticker=ticker,
+                reason=reason,
+                last_price_date=last,
+                fix=_fix(context, ticker, reason),
+            )
         )
     if gaps:
         names = ", ".join(g.ticker for g in gaps[:5]) + (" and others" if len(gaps) > 5 else "")
@@ -256,6 +273,8 @@ def _shared_window(prices: pd.DataFrame, now: datetime) -> _Window:
     """One set of days for every side: from the latest first price to the last
     day on which every ticker has a close."""
     symbols = list(prices.columns)
+    if any(map(trades_every_day, symbols)):
+        prices = copilot_compare.coin_days(prices, now)
     complete = prices.dropna(how="any")
     if complete.empty or (now.date() - complete.index[-1].date()).days > MAX_PRICE_AGE_DAYS:
         raise APIError(
@@ -560,11 +579,16 @@ def compare(
 def _limitations(
     window: _Window, sides: list[CompareSide], has_history: bool, basis: str
 ) -> list[str]:
+    moved = (
+        "stock, fund and coin"
+        if any(is_crypto_pair(s) for s in window.closes)
+        else "stock and fund"
+    )
     notes = [
         "This is a calculation on paper. Nothing was bought, sold or moved.",
         f"Every side uses the closing prices of {window.price_as_of}. Fees, taxes and the gap "
         "between buying and selling prices are counted as zero.",
-        "The scenario moves every stock and fund by the same percentage at once. Real prices "
+        f"The scenario moves every {moved} by the same percentage at once. Real prices "
         "move by different amounts.",
     ]
     if window.last_is_older:

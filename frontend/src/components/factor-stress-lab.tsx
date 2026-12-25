@@ -60,6 +60,7 @@ import {
   usd,
   usdShort,
 } from "@/components/stress-shared";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 
 export function FactorStressLab() {
@@ -311,13 +312,13 @@ function CoverageNotes({ data }: { data: FactorStress }) {
   const notes: string[] = [];
   if (c.proxied.length)
     notes.push(
-      `${c.proxied.join(", ")}: too little price history, so the sector fund's loadings are used (marked "proxy").`,
+      `${c.proxied.map(tickerLabel).join(", ")}: too little price history, so the sector fund's loadings are used (marked "proxy").`,
     );
   if (c.unmodelled.length)
     notes.push(
-      `${c.unmodelled.map((u) => `${u.ticker} (${pct(u.weight, 0)})`).join(", ")} could not be modelled and is left out of every scenario — it is not assumed to move with the market.`,
+      `${c.unmodelled.map((u) => `${tickerLabel(u.ticker)} (${pct(u.weight, 0)})`).join(", ")} could not be modelled and is left out of every scenario — it is not assumed to move with the market.`,
     );
-  if (c.unpriced.length) notes.push(`No price for ${c.unpriced.join(", ")}.`);
+  if (c.unpriced.length) notes.push(`No price for ${c.unpriced.map(tickerLabel).join(", ")}.`);
   for (const leg of c.option_legs_skipped) notes.push(`${leg.contract}: ${leg.reason}.`);
   const all = [...notes, ...data.warnings];
   if (!all.length) return null;
@@ -541,7 +542,7 @@ function ScenarioDetail({
                       }`}
                     >
                       <span className="font-mono font-medium">
-                        {h.ticker}
+                        {tickerLabel(h.ticker)}
                         {h.source !== "own" ? <span className="ml-1 text-[9px] uppercase text-warning">proxy</span> : null}
                       </span>
                       <span className="relative h-3">
@@ -904,8 +905,8 @@ function ExposureHeatmap({
                 className={`cursor-pointer ${holding === r.ticker ? "outline outline-1 outline-primary" : ""}`}
               >
                 <td className="px-1 py-1 text-left font-medium text-foreground">
-                  <button type="button" className="text-left" aria-label={`Inspect ${r.ticker}`}>
-                    {r.ticker}
+                  <button type="button" className="text-left" aria-label={`Inspect ${tickerLabel(r.ticker)}`}>
+                    {tickerLabel(r.ticker)}
                   </button>
                   {r.source !== "own" ? <span className="ml-1 text-[9px] uppercase text-warning">proxy</span> : null}
                 </td>
@@ -918,7 +919,7 @@ function ExposureHeatmap({
                   return (
                     <td
                       key={f}
-                      title={`${r.ticker} · ${SHORT[f]} beta ${b.toFixed(2)}${t == null ? "" : ` (t = ${t.toFixed(1)})`}`}
+                      title={`${tickerLabel(r.ticker)} · ${SHORT[f]} beta ${b.toFixed(2)}${t == null ? "" : ` (t = ${t.toFixed(1)})`}`}
                       className={`h-7 w-14 rounded-sm text-center ${weak ? "text-muted-foreground/70" : "text-foreground"}`}
                       style={{
                         backgroundColor: weak
@@ -942,7 +943,7 @@ function ExposureHeatmap({
       {sel ? (
         <div className="rounded-md border border-border px-3 py-2 text-xs" data-testid="stress-holding-detail">
           <p className="font-medium text-foreground">
-            {sel.ticker} — {usd(sel.value_usd)} ({pct(sel.weight)} of the stock book)
+            {tickerLabel(sel.ticker)} — {usd(sel.value_usd)} ({pct(sel.weight)} of the stock book)
           </p>
           <p className="mt-1 text-muted-foreground">
             {sel.source === "own"

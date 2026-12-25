@@ -29,6 +29,7 @@ import { AXIS, GAIN, GRID, INK, LOSS, SHORT, Seg, Tip, dayTick, pct, signedPct }
 import { ApiError } from "@/lib/api";
 import { useCrisisReplay, type CrisisReplay, type ReplayEpisode } from "@/lib/crisis-replay";
 import { usePortfolioContext } from "@/lib/portfolio-context";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 const RECON = "hsl(var(--warning))";
 const MUTED = "hsl(var(--muted-foreground) / 0.45)";
@@ -316,7 +317,7 @@ function EpisodeDetail({ e, benchmark }: { e: ReplayEpisode; benchmark: string }
               {holdings.map((h) => (
                 <li key={h.ticker} className="rounded px-1.5 py-1 text-xs" data-testid={`replay-holding-${h.ticker}`}>
                   <div className="grid grid-cols-[4.5rem_1fr_4rem_4rem] items-center gap-2">
-                    <span className="font-mono font-medium">{h.ticker}</span>
+                    <span className="font-mono font-medium">{tickerLabel(h.ticker)}</span>
                     <span className="relative h-3">
                       {h.contribution_pct != null ? (
                         <span

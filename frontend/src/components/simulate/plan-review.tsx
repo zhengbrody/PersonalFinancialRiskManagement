@@ -9,7 +9,7 @@ import { moved, sameAmount, useMoney } from "@/components/simulate/parts";
 import { Button } from "@/components/ui/button";
 import { day } from "@/lib/account-format";
 import type { AccountPlanReview, SavedAccountPlan } from "@/lib/account-schemas";
-import { describePlan } from "@/lib/whatif";
+import { describePlan, everyHoldingIn } from "@/lib/whatif";
 
 export function PlanReview({
   saved,
@@ -34,7 +34,8 @@ export function PlanReview({
           <span className="font-medium">What you tested:</span> {describePlan(saved.plan.plan, money.usd)}
         </p>
         <p className="text-muted-foreground">
-          If every stock and fund {moved(saved.shock_pct)}, you expected{" "}
+          If {everyHoldingIn(saved.snapshot.sources, [saved.baseline, saved.plan.side])}{" "}
+          {moved(saved.shock_pct)}, you expected{" "}
           {sameAmount(expected, saved.baseline.scenario_pnl_usd)
             ? `no change: ${money.signedUsd(expected)} either way.`
             : `${money.signedUsd(expected)} with the change instead of ${money.signedUsd(saved.baseline.scenario_pnl_usd)}.`}

@@ -16,7 +16,7 @@ import { limitRemaining, useAccountOverview } from "@/lib/account-queries";
 import { useAmounts, useScenario } from "@/lib/account-session";
 import { cn } from "@/lib/utils";
 import { LoadProblem } from "./load-problem";
-import { holdingName } from "./names";
+import { holdingName, moveSubject } from "./names";
 import { splitScenario } from "./scenario-split";
 
 export const TEST_A_CHANGE = "/analyze?view=stress#test-a-change";
@@ -36,6 +36,7 @@ export function ScenarioCheck({ portfolioId }: { portfolioId: string }) {
   const scenario = query.data?.scenario;
   const whole = scenario?.covers_whole_account === true;
   const split = scenario ? splitScenario(scenario) : null;
+  const subject = moveSubject(query.data?.positions);
   // A size chosen elsewhere is kept, not silently changed to a listed one.
   const sizes = FALLS.includes(shockPct) ? FALLS : [shockPct, ...FALLS];
 
@@ -43,7 +44,7 @@ export function ScenarioCheck({ portfolioId }: { portfolioId: string }) {
     <section aria-labelledby={titleId} className="border-t border-border pt-4">
       <div className="flex flex-wrap items-center gap-x-2">
         <h2 id={titleId} className="text-lg font-semibold">
-          If all your stocks <span className="sr-only">{moveText(shockPct)}</span>
+          If all your {subject.short} <span className="sr-only">{moveText(shockPct)}</span>
         </h2>
         <select
           aria-label="Size of the move"

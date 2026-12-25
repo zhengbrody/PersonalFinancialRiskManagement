@@ -388,3 +388,23 @@ def test_a_portfolio_of_options_only_has_nothing_to_replay(
     assert resp.status_code == 422
     assert resp.json()["error"]["code"] == "no_priced_holdings"
     assert fake_download.calls == []
+
+
+def test_an_unsupported_coin_is_named_and_never_priced_as_a_stock(
+    test_client, mint_token, fake_active_portfolio, fake_download
+):
+    fake_active_portfolio.set(
+        {
+            "AAA": {"shares": 10},
+            "BBB": {"shares": 5},
+            "BNB-USD": {"shares": 2, "asset_type": "crypto"},
+        }
+    )
+    fake_download.set(["AAA", "BBB", "SPY"])
+    resp = _run(test_client, mint_token)
+    assert resp.status_code == 200, resp.json()
+    notes = resp.json()["data"]["notes"]
+    assert "BNB-USD is left out: this coin is not supported yet." in notes
+    # Not an option, so the options note stays out.
+    assert "Your options are left out." not in notes
+    assert all("BNB-USD" not in asked for asked in fake_download.calls)

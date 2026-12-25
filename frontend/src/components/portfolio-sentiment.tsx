@@ -22,6 +22,7 @@ import { BETA_LIMIT_MESSAGE, isBillingEnabled } from "@/lib/billing-flag";
 import { useAuth } from "@/lib/auth-context";
 import { usePortfolioSentiment, type SentimentRow } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 function tone(score: number): string {
   if (score >= 60) return "text-emerald-600 dark:text-emerald-400";
@@ -107,7 +108,7 @@ export function PortfolioSentiment() {
         {sentiment.data?.sentiments.map((s: SentimentRow) => (
           <div key={s.ticker} className="rounded-md border border-border bg-muted/20 p-3">
             <div className="flex items-center justify-between gap-3">
-              <span className="font-mono font-medium">{s.ticker}</span>
+              <span className="font-mono font-medium">{tickerLabel(s.ticker)}</span>
               <span
                 className={cn(
                   "text-sm font-semibold",
@@ -120,7 +121,7 @@ export function PortfolioSentiment() {
             {s.score !== null && (
               <div
                 role="meter"
-                aria-label={`${s.ticker} headlines, ${s.score} of 100`}
+                aria-label={`${tickerLabel(s.ticker)} headlines, ${s.score} of 100`}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={s.score}

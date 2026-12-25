@@ -5,6 +5,7 @@
  */
 
 import type { AccountComparison, Funding, PlanResult, UserPlan } from "@/lib/account-schemas";
+import { anyCoin, everyHolding, tickerLabel } from "@/lib/crypto-assets";
 
 type HoldingEntry = Record<string, unknown>;
 
@@ -172,11 +173,26 @@ export function fundingWords(funding: Funding, netUsd: number): string {
   return netUsd < 0 ? "The money stays in the account as cash." : "Paid from your cash.";
 }
 
+/**
+ * What the compared price move covers, in words: "every stock and fund", or
+ * "every stock, fund and coin" when any side holds a coin. Read from the
+ * comparison itself (its priced symbols and each side's holdings), the same
+ * test the server uses for its own notes.
+ */
+export function everyHoldingIn(
+  sources: Record<string, string> | null | undefined,
+  sides: readonly { positions: readonly { ticker: string }[] }[],
+): string {
+  return everyHolding(
+    anyCoin([...Object.keys(sources ?? {}), ...sides.flatMap((s) => s.positions.map((p) => p.ticker))]),
+  );
+}
+
 /** "Sell $2,000 of AAA. The money stays in the account as cash." */
 export function describePlan(plan: UserPlan, money: (v: number) => string): string {
   if (plan.changes.length === 0) return "No change to your holdings.";
   const parts = plan.changes.map(
-    (c) => `${c.amount_usd < 0 ? "Sell" : "Buy"} ${money(Math.abs(c.amount_usd))} of ${c.ticker}`,
+    (c) => `${c.amount_usd < 0 ? "Sell" : "Buy"} ${money(Math.abs(c.amount_usd))} of ${tickerLabel(c.ticker)}`,
   );
   const net = plan.changes.reduce((sum, c) => sum + c.amount_usd, 0);
   return `${parts.join(", ")}. ${fundingWords(plan.funding, net)}`;

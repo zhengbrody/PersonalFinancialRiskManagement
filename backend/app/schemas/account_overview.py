@@ -67,6 +67,12 @@ class HoldingsPriceChange(BaseModel):
 class OverviewPosition(BaseModel):
     ticker: str
     kind: Literal["equity", "option"]
+    # A coin is held and priced under its dollar pair (``ticker`` "BTC-USD");
+    # ``display_symbol`` "BTC" and ``display_name`` "Bitcoin" are for showing it.
+    # Both are None for a security and for a coin that is not supported.
+    asset_class: Literal["security", "crypto"] = "security"
+    display_name: str | None = None
+    display_symbol: str | None = None
     quantity: FiniteFloat | None = None
     price: FiniteFloat | None = None
     price_as_of: str | None = None
@@ -86,8 +92,8 @@ class ScenarioContribution(BaseModel):
 
 
 class ParallelShock(BaseModel):
-    """Every stock and fund moves by ``shock_pct`` at once. NOT a market-index
-    move: no beta is involved. Cash and the loan do not move."""
+    """Every stock, fund and coin moves by ``shock_pct`` at once. NOT a
+    market-index move: no beta is involved. Cash and the loan do not move."""
 
     shock_pct: FiniteFloat
     covers_whole_account: bool

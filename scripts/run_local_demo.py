@@ -49,6 +49,12 @@ def stock(shares: float, cost: float) -> dict:
 
 
 THREE = {"AAA": stock(100, 82), "BBB": stock(100, 55), "CCC": stock(100, 41)}
+# Coins are held under their dollar pair, in fractions; one has no cost on file.
+COINS = {
+    "BTC-USD": {"shares": 0.12345678, "avg_cost": 52000, "asset_type": "crypto"},
+    "ETH-USD": {"shares": 1.5, "asset_type": "crypto"},
+    "SOL-USD": {"shares": 20, "avg_cost": 95, "asset_type": "crypto"},
+}
 PROTECTIVE_PUT = {
     "shares": 1,
     "avg_cost": 3.2,
@@ -74,6 +80,13 @@ def books() -> list[dict]:
             "cash": 5000,
             "loan": 0,
             "in": 21000,
+        },
+        {
+            "name": "Stocks and coins",
+            "holdings": {**THREE, **COINS},
+            "cash": 2000,
+            "loan": 0,
+            "in": 32000,
         },
     ]
 

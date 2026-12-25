@@ -292,3 +292,124 @@ def test_intraday_quotes_fail_soft(monkeypatch):
 
     monkeypatch.setitem(__import__("sys").modules, "yfinance", _Boom())
     assert md._intraday_quotes(["SPY"]) == {}
+
+
+# ── coins: yfinance only, UTC days, session closes ─────────────────
+
+
+def _daily(start: str, end: str, freq: str) -> pd.DataFrame:
+    days = pd.date_range(start, end, freq=freq)
+    return pd.DataFrame({"Close": [100.0 + i for i in range(len(days))]}, index=days)
+
+
+@pytest.mark.parametrize(
+    "days,legacy",
+    [(30, False), (2000, False), (30, True)],
+    ids=["massive_first", "long_window", "test_cache_backfill"],
+)
+def test_a_coin_is_never_sent_to_massive(monkeypatch, days, legacy):
+    """Whichever path asks Massive, it is asked for the stock only, even when
+    yfinance has nothing for the coin either."""
+    from backend.app.schemas.providers import ProviderResult
+    from backend.app.services import market_data as md
+    from backend.app.services.providers import massive_provider as mp
+
+    asked: list[str] = []
+    monkeypatch.setattr(mp, "is_configured", lambda: True)
+    monkeypatch.setattr(
+        mp,
+        "get_daily_history",
+        lambda t, *, days=365: asked.append(t) or ProviderResult(data=None, source="massive"),
+    )
+
+    class _Nothing:
+        def fetch_with_cache(self, *a, **k):
+            return None
+
+    monkeypatch.setattr(md, "_build_cache_provider", lambda: _Nothing())
+    prov: dict = {}
+    md.get_price_history(
+        ["AAA", "BTC-USD"],
+        days=days,
+        cache_provider=_Nothing() if legacy else None,
+        provenance=prov,
+    )
+    assert asked == ["AAA"]
+    assert "BTC-USD" in prov["missing"]
+
+
+def test_a_coins_prices_come_from_yfinance(monkeypatch):
+    from backend.app.schemas.providers import PriceBar, ProviderResult
+    from backend.app.services import market_data as md
+    from backend.app.services.providers import massive_provider as mp
+
+    monkeypatch.setattr(mp, "is_configured", lambda: True)
+    monkeypatch.setattr(
+        mp,
+        "get_daily_history",
+        lambda t, *, days=365: ProviderResult(
+            data=[PriceBar(date="2026-12-15", close=10.0)], source="massive"
+        ),
+    )
+
+    class _Yfinance:
+        def fetch_with_cache(self, ticker, start, end, **kw):
+            return _daily("2026-12-01", "2026-12-15", "D")
+
+    monkeypatch.setattr(md, "_build_cache_provider", lambda: _Yfinance())
+    prov: dict = {}
+    frame = md.get_price_history(["AAA", "BTC-USD"], days=30, provenance=prov)
+    assert prov["by_ticker"] == {"AAA": "massive", "BTC-USD": "yfinance"}
+    assert frame["BTC-USD"].dropna().iloc[-1] == 114.0
+
+
+@pytest.mark.parametrize(
+    "now_utc, stock_end, coin_end",
+    [
+        # 21:00 New York on Wednesday is Thursday in UTC: Wednesday's coin bar is
+        # final, and so is the stock's Wednesday close. Both end the same day.
+        (datetime(2026, 12, 17, 2, 0, tzinfo=timezone.utc), "2026-12-17", "2026-12-17"),
+        # 17:00 New York on Thursday is still Thursday in UTC: the stock's close
+        # is final, the coin's Thursday bar is not. Only this hour tells the two
+        # rules apart.
+        (datetime(2026, 12, 17, 22, 0, tzinfo=timezone.utc), "2026-12-18", "2026-12-17"),
+    ],
+)
+def test_a_coins_day_ends_at_utc_midnight_not_at_the_us_close(
+    monkeypatch, now_utc, stock_end, coin_end
+):
+    """The window's end is exclusive: the last bar asked for is the day before."""
+    from backend.app.services import market_data as md
+
+    class At(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now_utc.astimezone(tz)
+
+    asked = []
+
+    class _Cache:
+        def fetch_with_cache(self, ticker, start, stop, **kw):
+            asked.append((ticker, stop))
+
+    monkeypatch.setattr(md, "datetime", At)
+    md.get_price_history(["BTC-USD", "AAA"], cache_provider=_Cache())
+    assert sorted(asked) == [("AAA", stock_end), ("BTC-USD", coin_end)]
+
+
+def test_a_coins_weekend_closes_never_reach_the_frame():
+    from backend.app.services import market_data as md
+
+    class _Cache:
+        def fetch_with_cache(self, ticker, start, end, **kw):
+            return _daily("2026-12-10", "2026-12-15", "D")
+
+    frame = md.get_price_history(["BTC-USD"], days=30, cache_provider=_Cache())
+    assert [d.date().isoformat() for d in frame.index] == [
+        "2026-12-10",
+        "2026-12-11",
+        "2026-12-14",
+        "2026-12-15",
+    ]
+    # Monday's close carries the weekend: 104 is the close dated Monday.
+    assert frame["BTC-USD"].tolist() == [100.0, 101.0, 104.0, 105.0]

@@ -348,4 +348,25 @@ describe("ResearchPage", () => {
     renderWithQuery(<ResearchPage />);
     expect((await screen.findAllByText(/NVDA Corp/i)).length).toBeGreaterThanOrEqual(1);
   });
+  it("does not research a coin: no fetch, no portfolio test, no Copilot handoff", async () => {
+    const fetchSpy = routeFetch();
+    searchParamsHolder.value = new URLSearchParams("ticker=btc-usd");
+    renderWithQuery(<ResearchPage />);
+
+    expect(await screen.findByText(/Bitcoin \(BTC\) is a coin, and Research covers companies/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to Holdings" })).toHaveAttribute("href", "/portfolios");
+    await new Promise((r) => setTimeout(r, 30));
+    expect(urls(fetchSpy).filter((u) => u.includes("/research/"))).toEqual([]);
+    expect(screen.queryByRole("button", { name: /in my portfolio/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ask Copilot about/)).not.toBeInTheDocument();
+  });
+
+  it("researches BTC, the fund, as usual", async () => {
+    const fetchSpy = routeFetch();
+    searchParamsHolder.value = new URLSearchParams("ticker=BTC");
+    renderWithQuery(<ResearchPage />);
+    expect((await screen.findAllByText(/BTC Corp/i)).length).toBeGreaterThanOrEqual(1);
+    expect(urls(fetchSpy).some((u) => u.includes("/research/BTC/bundle"))).toBe(true);
+    expect(screen.queryByText(/is a coin/)).not.toBeInTheDocument();
+  });
 });

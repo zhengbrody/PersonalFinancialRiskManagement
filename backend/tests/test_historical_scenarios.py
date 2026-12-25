@@ -222,3 +222,35 @@ def test_the_notes_say_whether_dividends_are_in_it(monkeypatch):
     )
     data, _ = _run(monkeypatch, holdings, frame, basis="split_adjusted_price")
     assert any("dividends are not included" in n for n in data["notes"])
+
+
+def test_a_coin_before_it_traded_is_not_covered_and_never_zero(monkeypatch):
+    """BTC-USD trades every day from 2018-09-24 here: the 2018 Q4 selloff
+    starts before that, so it is named missing and the share is below one."""
+    days = pd.date_range("2018-09-24", "2026-12-15")
+    coin = pd.Series(np.linspace(6000.0, 60000.0, len(days)), index=days)
+    asked: list[list[str]] = []
+
+    def history(tickers, **k):
+        asked.append(sorted(tickers))
+        return _frame(AAA=100.0, SPY=100.0).join(coin.rename("BTC-USD"), how="outer")
+
+    holdings = {
+        "AAA": {"shares": 30},
+        "BTC-USD": {"shares": 0.05, "asset_type": "crypto"},
+        "FOO-USD": {"shares": 9, "asset_type": "crypto"},
+    }
+    from backend.app.services import historical_scenarios as hs
+    from backend.app.services import market_data as md
+
+    monkeypatch.setattr(hs, "_resolve_active_holdings", lambda user: holdings)
+    monkeypatch.setattr(md, "get_price_history", history)
+    data = hs.run_historical_scenarios(user=None)
+    rows = {row["label"]: row for row in data["scenarios"]}
+    q4 = rows["2018 Q4 selloff"]
+    assert set(q4["missing"]) == {"BTC-USD", "FOO-USD"} and q4["coverage"] is None
+    covid = rows["COVID-19 crash"]
+    assert covid["missing"] == ["FOO-USD"] and covid["portfolio_return"] is not None
+    assert asked == [["AAA", "BTC-USD", "SPY"]]
+    assert data["unpriced"] == ["FOO-USD"]
+    assert data["notes"][0].startswith("This replays the stocks, funds and coins you hold")

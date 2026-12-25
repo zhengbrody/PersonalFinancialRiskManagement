@@ -16,6 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { track } from "@/lib/analytics";
 import { holdingsBand } from "@/lib/analytics-events";
+import { usd } from "@/lib/account-format";
+import { CRYPTO_ASSETS, cryptoAsset, cryptoLabel, isCryptoPair, pairForCoin } from "@/lib/crypto-assets";
 import { BrokerImport, type BrokerImportApply } from "@/components/broker-import/broker-import";
 import type { PendingHistory } from "@/lib/ledger";
 import { useMarketPrices } from "@/lib/queries";
@@ -30,7 +32,9 @@ type Row = {
   avg_cost: string;
   // Optional so callers (and tests) can build a plain equity row with just
   // {ticker, shares, avg_cost}; an absent `kind` is treated as "equity".
-  kind?: "equity" | "option";
+  // A crypto row's `ticker` is the coin's pair ("BTC-USD"), its storage key,
+  // and `shares` is the number of coins.
+  kind?: "equity" | "option" | "crypto";
   option_type?: "call" | "put";
   option_side?: "long" | "short"; // bought vs sold/written
   strike?: string;
@@ -40,7 +44,59 @@ type Row = {
   liquidity_class?: "auto" | "risk_asset" | "cash_equivalent";
 };
 
-const rowKind = (r: Row): "equity" | "option" => r.kind ?? "equity";
+const rowKind = (r: Row): "equity" | "option" | "crypto" => r.kind ?? "equity";
+
+/** A coin quantity is a plain decimal with at most this many places. */
+export const COIN_DECIMALS = 8;
+
+/** Why a typed coin quantity cannot be saved, or null. Blank is unfinished, not wrong. */
+export function coinQuantityError(text: string): string | null {
+  const t = text.trim();
+  if (t === "") return null;
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(t)) return "Enter the number of coins, such as 0.25.";
+  if ((t.split(".")[1] ?? "").length > COIN_DECIMALS) {
+    return `Use at most ${COIN_DECIMALS} decimal places.`;
+  }
+  if (!(Number(t) > 0)) return "Enter more than zero coins.";
+  return null;
+}
+
+function cryptoRowComplete(r: Row): boolean {
+  return (
+    rowKind(r) === "crypto" &&
+    r.ticker.trim() !== "" &&
+    r.shares.trim() !== "" &&
+    coinQuantityError(r.shares) == null
+  );
+}
+
+/** A form row that will be saved under a coin's key, or null. A stock row
+ *  typed as "BTC-USD" counts: it would be saved under the same key. A bare
+ *  "BTC" is the fund, not the coin. */
+function coinKey(r: Row): string | null {
+  const key = r.ticker.trim().toUpperCase();
+  if (!key) return null;
+  if (rowKind(r) === "crypto") return key;
+  return rowKind(r) === "equity" && isCryptoPair(key) ? key : null;
+}
+
+/** Coin keys entered on more than one row. Saving would keep only one of them. */
+export function duplicateCoinKeys(rows: Row[]): Set<string> {
+  const seen = new Set<string>();
+  const twice = new Set<string>();
+  for (const r of rows) {
+    const key = coinKey(r);
+    if (key == null) continue;
+    if (seen.has(key)) twice.add(key);
+    seen.add(key);
+  }
+  return twice;
+}
+
+/** A number as a plain decimal (never "1e-8"), with at most `places` decimals. */
+function decimalText(n: number, places: number): string {
+  return n.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: places });
+}
 
 /**
  * Build an OCC-style option contract symbol — the synthetic key an option
@@ -108,7 +164,20 @@ export function rowsFromHoldings(
       shares: String(Number.isFinite(rawShares) ? Math.abs(rawShares) : ""),
       avg_cost: h.avg_cost == null ? "" : String(h.avg_cost),
     };
-    if (String(h.asset_type ?? "").toLowerCase() === "option") {
+    const assetType = String(h.asset_type ?? "").toLowerCase();
+    // A coin is known by its pair key whatever its stored type says; a coin
+    // the app does not support keeps its stored key, so editing other rows
+    // never drops it.
+    if (assetType === "crypto" || (assetType !== "option" && isCryptoPair(key))) {
+      const cost = Number(h.avg_cost);
+      return {
+        kind: "crypto" as const,
+        ticker: key.toUpperCase(),
+        shares: Number.isFinite(rawShares) ? decimalText(Math.abs(rawShares), COIN_DECIMALS) : "",
+        avg_cost: h.avg_cost == null || !Number.isFinite(cost) ? "" : decimalText(cost, 12),
+      };
+    }
+    if (assetType === "option") {
       // Show the UNDERLYING in the ticker field; the contract key (`key`) is
       // re-derived on submit from underlying + expiry + type + strike.
       return {
@@ -155,6 +224,14 @@ export function valuesToCreateInput(
     const shares = Number(r.shares);
     if (!Number.isFinite(shares) || shares <= 0) continue;
     const avg = Number(r.avg_cost);
+
+    if (rowKind(r) === "crypto") {
+      if (!cryptoRowComplete(r)) continue; // no coin chosen, or a quantity that is not one
+      const out: PortfolioHoldingInput = { shares, asset_type: "crypto" }; // number of coins
+      if (Number.isFinite(avg) && avg > 0) out.avg_cost = avg; // USD per coin
+      holdings[r.ticker.trim().toUpperCase()] = out;
+      continue;
+    }
 
     if (rowKind(r) === "option") {
       if (!optionRowComplete(r)) continue; // drop half-specified contracts
@@ -278,6 +355,12 @@ export function PortfolioForm({
       ],
     }));
   }
+  function addCoinRow() {
+    setValues((prev) => ({
+      ...prev,
+      rows: [...prev.rows, { ticker: "", shares: "", avg_cost: "", kind: "crypto" }],
+    }));
+  }
   function removeRow(i: number) {
     setValues((prev) => ({
       ...prev,
@@ -288,13 +371,23 @@ export function PortfolioForm({
   // Disable submit until the form has enough to send: a name and at
   // least one well-formed row. Avoids a 422 round-trip on obvious-
   // empty submissions.
+  // A coin on two rows, or a coin quantity that is not a number of coins,
+  // would be saved wrong or dropped, so either one stops the form.
+  const duplicates = duplicateCoinKeys(values.rows);
+  const badCoinQuantity = values.rows.some(
+    (r) => rowKind(r) === "crypto" && coinQuantityError(r.shares) != null,
+  );
   const canSubmit =
     !busy &&
     values.name.trim().length > 0 &&
+    duplicates.size === 0 &&
+    !badCoinQuantity &&
     values.rows.some((r) =>
       rowKind(r) === "option"
         ? optionRowComplete(r)
-        : r.ticker.trim() !== "" && Number(r.shares) > 0,
+        : rowKind(r) === "crypto"
+          ? cryptoRowComplete(r)
+          : r.ticker.trim() !== "" && Number(r.shares) > 0,
     );
 
   const accountFields = (
@@ -395,6 +488,9 @@ export function PortfolioForm({
             <Button type="button" variant="outline" size="sm" onClick={addOptionRow}>
               + add option
             </Button>
+            <Button type="button" variant="outline" size="sm" onClick={addCoinRow}>
+              + add crypto
+            </Button>
           </div>
         </div>
         <div className="space-y-2">
@@ -406,6 +502,7 @@ export function PortfolioForm({
               // The financing role only explains a margin loan.
               showFinancingRole={!guided || Number(values.margin_loan) > 0}
               row={row}
+              duplicate={coinKey(row) != null && duplicates.has(coinKey(row)!)}
               price={priceOf(row.ticker)}
               onChange={(patch) => updateRow(i, patch)}
               onRemove={() => removeRow(i)}
@@ -487,6 +584,7 @@ function HoldingRow({
   inputRef,
   showFinancingRole,
   row,
+  duplicate,
   price,
   onChange,
   onRemove,
@@ -495,12 +593,27 @@ function HoldingRow({
   inputRef?: React.Ref<HTMLInputElement>;
   showFinancingRole: boolean;
   row: Row;
+  /** The same coin is on another row too. */
+  duplicate: boolean;
   price: number | undefined;
   onChange: (patch: Partial<Row>) => void;
   onRemove: () => void;
 }) {
   const isOption = rowKind(row) === "option";
   const i = index;
+  if (rowKind(row) === "crypto") {
+    return (
+      <CoinRow
+        index={i}
+        row={row}
+        duplicate={duplicate}
+        price={price}
+        onKind={(kind) => onChange(switchKind(row, kind))}
+        onChange={onChange}
+        onRemove={onRemove}
+      />
+    );
+  }
   return (
     <div className="space-y-0.5 rounded-md border border-transparent">
       <div className="flex flex-wrap items-center gap-2 sm:grid sm:grid-cols-[auto_1fr_1fr_1fr_auto]">
@@ -508,22 +621,9 @@ function HoldingRow({
           aria-label={`Kind ${i + 1}`}
           className="h-9 rounded-md border border-input bg-background px-2 text-xs font-medium uppercase tracking-wide"
           value={rowKind(row)}
-          onChange={(e) =>
-            onChange(
-              e.target.value === "option"
-                ? {
-                    kind: "option",
-                    option_type: row.option_type ?? "call",
-                    option_side: row.option_side ?? "long",
-                    strike: row.strike ?? "",
-                    expiry: row.expiry ?? "",
-                  }
-                : { kind: "equity" },
-            )
-          }
+          onChange={(e) => onChange(switchKind(row, e.target.value as Kind))}
         >
-          <option value="equity">Stock</option>
-          <option value="option">Option</option>
+          <KindOptions />
         </select>
         <Input
           ref={inputRef}
@@ -643,6 +743,148 @@ function HoldingRow({
   );
 }
 
+type Kind = "equity" | "option" | "crypto";
+
+function KindOptions() {
+  return (
+    <>
+      <option value="equity">Stock</option>
+      <option value="option">Option</option>
+      <option value="crypto">Crypto</option>
+    </>
+  );
+}
+
+/**
+ * The fields a row needs after its kind changes. A coin's pair is never kept
+ * as a stock ticker ("BTC" as a stock is the fund, not the coin); a stock typed
+ * as a coin symbol ("BTC") becomes that coin when the row is switched to Crypto.
+ */
+function switchKind(row: Row, kind: Kind): Partial<Row> {
+  const fromCoin = rowKind(row) === "crypto";
+  if (kind === "crypto") {
+    const typed = row.ticker.trim().toUpperCase();
+    return { kind: "crypto", ticker: isCryptoPair(typed) ? typed : (pairForCoin(typed) ?? "") };
+  }
+  if (kind === "option") {
+    return {
+      kind: "option",
+      ...(fromCoin ? { ticker: "" } : {}),
+      option_type: row.option_type ?? "call",
+      option_side: row.option_side ?? "long",
+      strike: row.strike ?? "",
+      expiry: row.expiry ?? "",
+    };
+  }
+  return fromCoin ? { kind: "equity", ticker: "" } : { kind: "equity" };
+}
+
+const SUPPORTED_COINS = CRYPTO_ASSETS.map((a) => a.coin).join(", ");
+
+/** One coin: which coin, how many (up to 8 decimals), and the optional cost per coin. */
+function CoinRow({
+  index: i,
+  row,
+  duplicate,
+  price,
+  onKind,
+  onChange,
+  onRemove,
+}: {
+  index: number;
+  row: Row;
+  duplicate: boolean;
+  price: number | undefined;
+  onKind: (kind: Kind) => void;
+  onChange: (patch: Partial<Row>) => void;
+  onRemove: () => void;
+}) {
+  const quantityErrorId = useId();
+  const duplicateId = useId();
+  const key = row.ticker.trim().toUpperCase();
+  const coin = cryptoAsset(key);
+  // A stored coin the app does not support keeps its own entry, so the
+  // picker shows what is saved instead of silently showing "Choose a coin".
+  const unsupported = key !== "" && coin == null;
+  const quantityError = coinQuantityError(row.shares);
+  return (
+    <div className="space-y-0.5 rounded-md border border-transparent">
+      <div className="flex flex-wrap items-center gap-2 sm:grid sm:grid-cols-[auto_1fr_1fr_1fr_auto]">
+        <select
+          aria-label={`Kind ${i + 1}`}
+          className="h-9 rounded-md border border-input bg-background px-2 text-xs font-medium uppercase tracking-wide"
+          value="crypto"
+          onChange={(e) => onKind(e.target.value as Kind)}
+        >
+          <KindOptions />
+        </select>
+        <select
+          aria-label={`Coin ${i + 1}`}
+          aria-invalid={duplicate || undefined}
+          aria-describedby={duplicate ? duplicateId : undefined}
+          className="ui-control min-h-11 min-w-[9rem] flex-1 rounded-md border border-input bg-card px-2 text-sm text-foreground"
+          value={key}
+          onChange={(e) => onChange({ ticker: e.target.value })}
+        >
+          <option value="">Choose a coin</option>
+          {unsupported && <option value={key}>{key} (not supported yet)</option>}
+          {CRYPTO_ASSETS.map((a) => (
+            <option key={a.pair} value={a.pair}>
+              {cryptoLabel(a)}
+            </option>
+          ))}
+        </select>
+        <Input
+          aria-label={`Coins ${i + 1}`}
+          aria-invalid={quantityError != null || undefined}
+          aria-describedby={quantityError ? quantityErrorId : undefined}
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder="coins"
+          className="min-w-[5rem] flex-1 font-mono"
+          value={row.shares}
+          onChange={(e) => onChange({ shares: e.target.value })}
+        />
+        <Input
+          aria-label={`Avg cost per coin ${i + 1}`}
+          type="number"
+          step="any"
+          min="0"
+          placeholder="avg cost per coin"
+          className="min-w-[5rem] flex-1 font-mono"
+          value={row.avg_cost}
+          onChange={(e) => onChange({ avg_cost: e.target.value })}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label={`Remove row ${i + 1}`}
+          onClick={onRemove}
+        >
+          ×
+        </Button>
+      </div>
+      {quantityError && (
+        <p id={quantityErrorId} className="pl-1 text-[11px] text-destructive">
+          {quantityError}
+        </p>
+      )}
+      {duplicate && (
+        <p id={duplicateId} className="pl-1 text-[11px] text-destructive">
+          {coin ? cryptoLabel(coin) : key} is on more than one row. Put the total on one row.
+        </p>
+      )}
+      {unsupported && (
+        <p className="pl-1 text-[11px] text-warning">
+          This coin isn&apos;t supported yet, so it has no price. Supported: {SUPPORTED_COINS}.
+        </p>
+      )}
+      {!quantityError && <ImpliedPnl row={row} price={price} />}
+    </div>
+  );
+}
+
 function CapitalInput({
   label,
   value,
@@ -695,7 +937,7 @@ function ImpliedPnl({ row, price }: { row: Row; price: number | undefined }) {
         big ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"
       }`}
     >
-      ≈ {usd(mv)} at ${price.toFixed(2)}
+      ≈ {usd(mv)} at {usd(price, { price: true })}
       {pnl != null && (
         <>
           {" · "}
@@ -707,8 +949,4 @@ function ImpliedPnl({ row, price }: { row: Row; price: number | undefined }) {
       {big && " — double-check the avg cost"}
     </p>
   );
-}
-
-function usd(v: number): string {
-  return `$${v.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
 }

@@ -199,3 +199,34 @@ def test_a_holding_with_no_price_is_named_not_dropped_silently():
     assert out["unpriced"] == ["GHOST"]
     assert any("No current price is available for GHOST" in w for w in out["warnings"])
     assert "GHOST" not in {h["ticker"] for h in out["episodes"][0]["holdings"]}
+
+
+def test_a_coin_is_never_reconstructed_before_it_traded():
+    """BTC-USD has years of its own prices, so a factor fit exists; a crisis
+    before it traded still shows it as not covered, never a modelled path.
+    A coin that is not listed is never fetched under its key."""
+    df = _market()
+    df["BTC-USD"] = 400 * np.cumprod(1 + 2.5 * np.diff(np.log(df["SPY"]), prepend=0.0))
+    df.loc[:"2014-09-16", "BTC-USD"] = np.nan
+    df["FOO-USD"] = 1.0
+    holdings = {
+        **HOLDINGS,
+        "BTC-USD": {"shares": 0.5, "asset_type": "crypto"},
+        "FOO-USD": {"shares": 9, "asset_type": "crypto"},
+    }
+    out = svc.run_crisis_replay(holdings=holdings, price_fn=_prices(df), today=TODAY)
+    kinds = {
+        e["id"]: {h["ticker"]: h["kind"] for h in e["holdings"]}["BTC-USD"] for e in out["episodes"]
+    }
+    assert kinds["gfc_2008"] == "unavailable"
+    assert kinds["covid_2020"] == "observed"
+    gfc = next(e for e in out["episodes"] if e["id"] == "gfc_2008")
+    btc = next(h for h in gfc["holdings"] if h["ticker"] == "BTC-USD")
+    assert btc["return_pct"] is None and btc["weight"] > 0
+    assert svc.COIN_METHOD in out["method"]
+    assert out["unpriced"] == ["FOO-USD"]
+
+
+def test_a_book_without_coins_keeps_the_method_text(replay):
+    out, _ = replay
+    assert out["method"] == svc.METHOD

@@ -12,6 +12,10 @@ a live price for one holding is never added to yesterday's close for another:
   the holdings. A holding without a price on that day keeps its own last close
   for a week, and is left out of the price change.
 
+**Coins** are valued on that same day. A coin's daily bar is a UTC day and
+final at the next UTC midnight; a weekend or holiday bar is never used, so a
+coin's weekend move is in the next session's price change.
+
 **Unknown is not zero.** A holding that cannot be valued becomes a named gap,
 and every whole-account figure is ``None`` until it is closed.
 """
@@ -20,11 +24,12 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal, Mapping, Optional
 
+from libs.mindmarket_core.crypto_assets import bar_is_final, is_crypto_pair
 from libs.mindmarket_core.market_calendar import (
     close_is_final,
     exchange_time,
@@ -34,7 +39,7 @@ from libs.mindmarket_core.market_calendar import (
 from libs.mindmarket_core.options_positions import signed_option_quantity
 
 from ..schemas.account_overview import GapReason
-from ._common import is_option_holding, normalize_asset_type
+from ._common import is_crypto_holding, is_option_holding, normalize_asset_type
 
 _STALE_AFTER = timedelta(days=7)
 
@@ -62,6 +67,7 @@ class ValuedHolding:
     previous_value: Optional[Decimal] = None  # the same quantity at the earlier close
     gap: Optional[GapReason] = None
     last_price_date: Optional[str] = None
+    asset_class: Literal["security", "crypto"] = "security"
 
     @property
     def change(self) -> Optional[Decimal]:
@@ -148,7 +154,7 @@ def value_account(
     ``prices`` maps an upper-case ticker to a ``market_data.LatestPrice``;
     ``option_values`` maps a holding's key to its signed market value, ``None``
     when no market price was found. Rows with a quantity of zero are ignored."""
-    stocks: list[tuple[str, float, _Prices]] = []
+    stocks: list[tuple[ValuedHolding, _Prices]] = []
     rows: dict[str, ValuedHolding] = {}
     for key, raw in holdings.items():
         holding = raw if isinstance(raw, Mapping) else {}
@@ -156,18 +162,26 @@ def value_account(
         if is_option_holding(holding):
             row = _option(ticker, holding, option_values.get(key))
         else:
-            quantity = _number(holding.get("shares"))
-            row = ValuedHolding(ticker, "equity", quantity, gap=_unusable(ticker, holding))
-            if row.gap is None and quantity:
-                stocks.append((ticker, quantity, _Prices.read(prices.get(ticker), now)))
+            coin = is_crypto_holding(ticker, holding)
+            row = ValuedHolding(
+                ticker,
+                "equity",
+                _number(holding.get("shares")),
+                gap=_unusable(ticker, holding),
+                asset_class="crypto" if coin else "security",
+            )
+            if row.gap is None and row.quantity:
+                stocks.append((row, _Prices.read(prices.get(ticker), now, coin=coin)))
         if row.quantity != 0:
             rows[ticker] = row
 
-    day = _valuation_day([p for _, _, p in stocks])
-    for ticker, quantity, known in stocks:
-        rows[ticker] = _stock(ticker, quantity, known, day, now)
+    day = _valuation_day([p for _, p in stocks])
+    for row, known in stocks:
+        rows[row.ticker] = _stock(row, known, day, now)
 
-    quoted = [p.quote_time for t, _, p in stocks if rows[t].value is not None and p.quoted_on(day)]
+    quoted = [
+        p.quote_time for r, p in stocks if rows[r.ticker].value is not None and p.quoted_on(day)
+    ]
     return AccountValue(
         holdings=tuple(rows.values()),
         cash=_money(cash),
@@ -190,19 +204,25 @@ class _Prices:
     close_source: Optional[str] = None
 
     @classmethod
-    def read(cls, row: Any, now: datetime) -> "_Prices":
+    def read(cls, row: Any, now: datetime, *, coin: bool = False) -> "_Prices":
+        """A coin keeps only what is dated on a session, so a weekend can never
+        become its valuation day."""
         if row is None:
             return cls({})
+        final = bar_is_final if coin else close_is_final
         closes = {}
         for day_text, value in row.closes:
             day, price = date.fromisoformat(day_text), _number(value)
-            if price and price > 0 and close_is_final(day, now):
+            if price and price > 0 and final(day, now) and (not coin or is_session(day)):
                 closes[day] = price
         quote, at = _number(row.price), row.quote_time
         close_source = row.close_source or row.source
         if not quote or quote <= 0 or at is None or at > now:
             return cls(closes, close_source=close_source)
-        return cls(closes, quote, exchange_time(at).date(), at, row.source, close_source)
+        day = exchange_time(at).date()
+        if coin and not is_session(day):
+            return cls(closes, close_source=close_source)
+        return cls(closes, quote, day, at, row.source, close_source)
 
     def quoted_on(self, day: Optional[date]) -> bool:
         return day is not None and self.quote_day == day and day not in self.closes
@@ -228,23 +248,17 @@ def _valuation_day(known: list[_Prices]) -> Optional[date]:
     return earlier if comparable(earlier) > comparable(newest) else newest
 
 
-def _stock(
-    ticker: str, quantity: float, known: _Prices, day: Optional[date], now: datetime
-) -> ValuedHolding:
+def _stock(row: ValuedHolding, known: _Prices, day: Optional[date], now: datetime) -> ValuedHolding:
     used = day if day is not None and known.on(day) is not None else known.newest()
     price = known.on(used) if used is not None else None
     if used is None or price is None:
-        return ValuedHolding(ticker, "equity", quantity, gap="no_price")
+        return replace(row, gap="no_price")
     if exchange_time(now).date() - used > _STALE_AFTER:
-        return ValuedHolding(
-            ticker, "equity", quantity, gap="stale_price", last_price_date=used.isoformat()
-        )
+        return replace(row, gap="stale_price", last_price_date=used.isoformat())
     before = known.on(previous_session(used)) if used == day else None
-    shares = Decimal(str(quantity))
-    return ValuedHolding(
-        ticker=ticker,
-        kind="equity",
-        quantity=quantity,
+    shares = Decimal(str(row.quantity))
+    return replace(
+        row,
         price=price,
         price_as_of=used.isoformat(),
         source=known.source if known.quoted_on(used) else known.close_source,
@@ -267,6 +281,8 @@ def _option(key: str, holding: Mapping[str, Any], value: Optional[float]) -> Val
 
 def _unusable(ticker: str, holding: Mapping[str, Any]) -> Optional[GapReason]:
     if normalize_asset_type(holding.get("asset_type")) in {"cash", "real_estate"}:
+        return "unsupported_asset"
+    if is_crypto_holding(ticker, holding) and not is_crypto_pair(ticker):
         return "unsupported_asset"
     suffix = ticker.rpartition(".")[2] if "." in ticker else ""
     in_dollars = str(holding.get("currency") or "USD").upper() == "USD"

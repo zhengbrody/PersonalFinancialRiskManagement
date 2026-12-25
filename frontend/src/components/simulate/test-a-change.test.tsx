@@ -571,3 +571,82 @@ it("sends analytics without tickers or amounts", async () => {
   expect(events).toContain('"stress_test_completed",{"outcome":"comparable"}');
   expect(events).not.toMatch(/AAA|2000|1111/);
 });
+
+it("names coins in the move when the account holds one", async () => {
+  server.overview = () => {
+    const o = overview(BOOK, -0.1) as { positions: object[] };
+    return {
+      data: {
+        ...o,
+        positions: [
+          ...o.positions,
+          { ...o.positions[0], ticker: "BTC-USD", asset_class: "crypto", display_name: "Bitcoin", display_symbol: "BTC" },
+        ],
+      },
+    };
+  };
+  show();
+  expect(await screen.findByText("If every stock, fund and coin you hold moved at once by")).toBeInTheDocument();
+});
+
+it("keeps the stock-and-fund wording without a coin", async () => {
+  show();
+  expect(await screen.findByText("If every stock and fund you hold moved at once by")).toBeInTheDocument();
+});
+
+describe("a coin in the compared account", () => {
+  const COIN_BOOK: Book = {
+    ...BOOK,
+    id: "44444444-4444-4444-8444-444444444444",
+    name: "With a coin",
+    stocks: { AAA: 10000, "BTC-USD": 6000, CCC: 4000 },
+  };
+  const lead = (words: string) => `${words} fell 10%, you would lose $1,800 instead of $2,000.`;
+
+  it("names the coin wherever it is listed, and sends the pair", async () => {
+    server.books = [COIN_BOOK];
+    show();
+    const box = within(await screen.findByRole("region", { name: "Your change" }));
+    await user.click(box.getByRole("radio", { name: "Sell" }));
+    const picker = box.getByLabelText("Holding");
+    await waitFor(() => expect(within(picker).getByRole("option", { name: "Bitcoin (BTC), $6,000" })).toHaveValue("BTC-USD"));
+    expect(within(picker).getByRole("option", { name: "AAA ($10,000)" })).toBeInTheDocument();
+    await user.selectOptions(picker, "BTC-USD");
+    await user.clear(box.getByLabelText("Amount in dollars"));
+    await user.type(box.getByLabelText("Amount in dollars"), "2000");
+    await user.click(box.getByRole("radio", { name: "Keep it as cash" }));
+    await run();
+    const shown = await result();
+    expect(shown).toHaveTextContent("Sell $2,000 of Bitcoin (BTC). The money stays in the account as cash.");
+    expect(shown).toHaveTextContent(lead("If every stock, fund and coin"));
+    expect(within(shown).getByRole("rowheader", { name: /^If every stock, fund and coin fell 10%/ })).toBeInTheDocument();
+    expect(ran().at(-1)!.body!.plans[0].changes).toEqual([{ ticker: "BTC-USD", amount_usd: -2000 }]);
+
+    await user.click(await screen.findByRole("button", { name: "Save as a plan" }));
+    const form = await screen.findByRole("form", { name: "Save as a plan" });
+    expect(form).toHaveTextContent("Sell $2,000 of Bitcoin (BTC). The money stays in the account as cash.");
+    expect(form).toHaveTextContent("Every stock, fund and coin fell 10% at once, from prices on Dec 14.");
+    expect(JSON.stringify(vi.mocked(track).mock.calls)).not.toMatch(/BTC|Bitcoin|2000/);
+  });
+
+  it("says coin when only the priced symbols include one", async () => {
+    server.compare = (body) => {
+      last = compare(BOOK, body);
+      return { data: { ...last, snapshot: { ...last.snapshot, sources: { ...last.snapshot.sources, "ETH-USD": "fixture" } } } };
+    };
+    show();
+    await sellAAA("2000");
+    await run();
+    expect(await result()).toHaveTextContent(lead("If every stock, fund and coin"));
+  });
+
+  it("keeps the stock-and-fund wording for an account without a coin", async () => {
+    show();
+    await sellAAA("2000");
+    await run();
+    const shown = await result();
+    expect(shown).toHaveTextContent(lead("If every stock and fund"));
+    expect(within(shown).getByRole("rowheader", { name: /^If every stock and fund fell 10%/ })).toBeInTheDocument();
+    expect(shown).not.toHaveTextContent(/coin/i);
+  });
+});

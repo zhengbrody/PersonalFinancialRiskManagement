@@ -133,6 +133,8 @@ def implementation_fingerprint() -> str:
     """Pin calculation source AND numeric runtime, not merely the score label."""
     modules = (
         "backend.app.services.copilot_compare",
+        # Which holdings count as options and coins decides what is compared.
+        "backend.app.services._common",
         "backend.app.services.comparison_options",
         "backend.app.services.options_analytics",
         "backend.app.services.options_scenarios",
@@ -141,6 +143,8 @@ def implementation_fingerprint() -> str:
         "backend.app.services.comparison_replay",
         "backend.app.schemas.copilot_compare",
         "libs.mindmarket_core.black_scholes",
+        "libs.mindmarket_core.crypto_assets",
+        "libs.mindmarket_core.market_calendar",
         "libs.mindmarket_core.options_positions",
         "libs.mindmarket_core.portfolio_scoring",
         "libs.mindmarket_core.portfolio_math",

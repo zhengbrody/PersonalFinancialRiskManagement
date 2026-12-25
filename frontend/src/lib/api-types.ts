@@ -7679,6 +7679,16 @@ export interface components {
         };
         /** OverviewPosition */
         OverviewPosition: {
+            /**
+             * Asset Class
+             * @default security
+             * @enum {string}
+             */
+            asset_class?: "security" | "crypto";
+            /** Display Name */
+            display_name?: string | null;
+            /** Display Symbol */
+            display_symbol?: string | null;
             /** Gap */
             gap?: ("no_price" | "stale_price" | "option_unpriced" | "invalid_quantity" | "unsupported_asset") | null;
             /**
@@ -7738,8 +7748,8 @@ export interface components {
         };
         /**
          * ParallelShock
-         * @description Every stock and fund moves by ``shock_pct`` at once. NOT a market-index
-         *     move: no beta is involved. Cash and the loan do not move.
+         * @description Every stock, fund and coin moves by ``shock_pct`` at once. NOT a
+         *     market-index move: no beta is involved. Cash and the loan do not move.
          */
         ParallelShock: {
             /**

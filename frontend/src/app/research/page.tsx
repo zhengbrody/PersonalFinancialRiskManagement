@@ -34,6 +34,7 @@ import { useAuth } from "@/lib/auth-context";
 import { authHref } from "@/lib/auth-redirect";
 import { useSessionState, writeSession } from "@/lib/use-session-state";
 import { RESEARCH_LOADED_KEY } from "@/lib/copilot-page-context";
+import { type CryptoAsset, cryptoAsset, cryptoLabel } from "@/lib/crypto-assets";
 import { track } from "@/lib/analytics";
 import {
   useResearchBundle,
@@ -97,7 +98,10 @@ function ResearchWorkbench() {
     "mm:research:ticker",
     null,
   );
-  const bundle = useResearchBundle(activeTicker);
+  // Research is company research. A coin pair (BTC-USD) has none, so it is
+  // never fetched; a bare "BTC" is the fund and is researched as usual.
+  const coin = cryptoAsset(activeTicker);
+  const bundle = useResearchBundle(coin ? null : activeTicker);
 
   const b = bundle.data?.bundle;
   const fp = b?.fact_pack ?? undefined;
@@ -166,6 +170,7 @@ function ResearchWorkbench() {
       {bundle.isLoading && <FactPackSkeleton />}
       {bundle.isError && !bundle.isLoading && <ErrorCard error={bundle.error} />}
 
+      {coin && <CoinNotice coin={coin} />}
       {b && fp && <ResearchReport key={fp.ticker} b={b} fp={fp} />}
       {b && !fp && (
         <Card>
@@ -766,6 +771,23 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 // ── states ──────────────────────────────────────────────────────────
+
+/** A coin has no company figures, so there is nothing to research or test here. */
+function CoinNotice({ coin }: { coin: CryptoAsset }) {
+  return (
+    <Card>
+      <CardContent className="space-y-2 py-6 text-sm text-muted-foreground">
+        <p>
+          {cryptoLabel(coin)} is a coin, and Research covers companies and funds. Your coins are
+          valued and included in risk on Holdings and Analyze.
+        </p>
+        <Link href="/portfolios" className="ui-link inline-flex min-h-11 items-center">
+          Go to Holdings
+        </Link>
+      </CardContent>
+    </Card>
+  );
+}
 
 function EmptyState() {
   return (

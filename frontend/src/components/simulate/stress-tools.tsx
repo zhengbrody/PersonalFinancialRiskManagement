@@ -50,7 +50,7 @@ const STRESS_TOOLS = [
   {
     value: "frontier",
     label: "Your mix and the efficient frontier",
-    hint: "Your stocks and funds against the best past return at each level of risk.",
+    hint: "Your holdings against the best past return at each level of risk.",
     Panel: FrontierPanel,
   },
   {
@@ -180,7 +180,7 @@ function FrontierPanel() {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        Your current stock and fund mix (◆) against the best historical return these holdings offered at each
+        Your current mix (◆) against the best historical return these holdings offered at each
         level of risk. Cash and the loan are left out, so the point is not your account&apos;s performance.
       </p>
       <OnOpen read={{ ...read, mutate: () => read.mutate() }}>{(data) => <EfficientFrontierChart data={data} />}</OnOpen>

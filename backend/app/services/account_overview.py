@@ -10,6 +10,12 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Optional
 
+from libs.mindmarket_core.crypto_assets import (
+    SUPPORTED_COINS,
+    crypto_asset,
+    display_label,
+    pair_for_coin,
+)
 from libs.mindmarket_core.market_calendar import exchange_time
 
 from ..schemas.account_overview import (
@@ -74,9 +80,13 @@ def _position(
     h: ValuedHolding, gross: Optional[Decimal], moves: dict[str, float]
 ) -> OverviewPosition:
     before = h.previous_value
+    coin = crypto_asset(h.ticker) if h.asset_class == "crypto" else None
     return OverviewPosition(
         ticker=h.ticker,
         kind=h.kind,
+        asset_class=h.asset_class,
+        display_name=coin.name if coin else None,
+        display_symbol=coin.coin if coin else None,
         quantity=h.quantity,
         price=h.price,
         price_as_of=h.price_as_of or h.last_price_date,
@@ -152,6 +162,13 @@ def _fix(h: ValuedHolding, holding: dict, today: date) -> str:
             return "Enter the number of contracts you hold."
         return "Enter how many shares you hold. Short positions cannot be valued yet."
     if h.gap == "unsupported_asset":
+        if h.asset_class == "crypto":
+            if crypto_asset(h.ticker) is not None:
+                return "Coins are valued in dollars only. Set this row's currency to USD."
+            pair = pair_for_coin(h.ticker)
+            if pair is not None:
+                return f"Choose {display_label(pair)} under Crypto to value this coin."
+            return f"This coin isn't supported yet. Supported: {SUPPORTED_COINS}."
         if normalize_asset_type(holding.get("asset_type")) == "cash":
             return "Record this amount under cash in the portfolio instead."
         return "Only US-listed stocks and funds priced in dollars can be valued."
@@ -176,4 +193,11 @@ def _notes(value: AccountValue) -> list[str]:
         notes.append("Options are not in the price change or the what-if move.")
     if value.option_value:
         notes.append("Option prices are delayed and may be from the last trade.")
+    # Only a coin that is valued is in the figures the note explains.
+    if any(h.asset_class == "crypto" and h.gap is None for h in value.holdings):
+        notes.append(
+            "Crypto trades every day. It is valued on the same date as your stocks, at its "
+            "latest trade or its end-of-day price (UTC), so weekend moves show up on the next "
+            "market day."
+        )
     return notes

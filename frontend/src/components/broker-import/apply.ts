@@ -10,13 +10,14 @@
  */
 
 import type { ImportedOption, ImportedPosition, ImportResult } from "@/lib/broker-import";
+import { isCryptoPair } from "@/lib/crypto-assets";
 
 /** Structurally the same as PortfolioForm's row (declared here to avoid a cycle). */
 export type ImportRow = {
   ticker: string;
   shares: string;
   avg_cost: string;
-  kind?: "equity" | "option";
+  kind?: "equity" | "option" | "crypto";
   option_type?: "call" | "put";
   option_side?: "long" | "short";
   strike?: string;
@@ -31,24 +32,36 @@ function numText(n: number): string {
   return String(Number(n.toFixed(6)));
 }
 
+/** A coin count keeps up to 8 decimals, written out in full (never "1.2e-7"). */
+function coinText(n: number): string {
+  return n.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 8 });
+}
+
 /**
  * A per-share cost the form can hold. Null, non-finite and non-positive values
  * all become blank: a diluted cost can go to zero or below once realized gains
  * exceed what was paid, and that is not a usable per-share basis.
  */
-export function costText(cost: number | null | undefined): string {
+export function costText(cost: number | null | undefined, opts: { coin?: boolean } = {}): string {
   if (cost == null || !Number.isFinite(cost) || cost <= 0) return "";
-  const text = numText(cost);
+  // A coin can cost a fraction of a cent (SHIB is about $0.00001).
+  const text = opts.coin
+    ? cost.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 12 })
+    : numText(cost);
   // A cost that rounds to zero is not a cost the form can hold either.
   return Number(text) > 0 ? text : "";
 }
 
 export function positionToRow(p: ImportedPosition): ImportRow {
+  const ticker = p.ticker.trim().toUpperCase();
+  // A file that names a coin by its pair ("BTC-USD") means the coin; a bare
+  // "BTC" stays the fund. Coins keep up to 8 decimals (0.00012345 BTC).
+  const coin = isCryptoPair(ticker);
   return {
-    kind: "equity",
-    ticker: p.ticker.trim().toUpperCase(),
-    shares: numText(p.shares),
-    avg_cost: costText(p.avg_cost),
+    kind: coin ? "crypto" : "equity",
+    ticker,
+    shares: coin ? coinText(p.shares) : numText(p.shares),
+    avg_cost: costText(p.avg_cost, { coin }),
   };
 }
 

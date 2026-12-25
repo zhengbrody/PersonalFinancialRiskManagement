@@ -9,7 +9,7 @@
  */
 
 import { createSessionStore } from "@/lib/session-store";
-import { signedUsd, usd } from "@/lib/account-format";
+import { signedUsd, usd, type UsdOptions } from "@/lib/account-format";
 
 const HIDDEN_TEXT = "Hidden";
 
@@ -31,8 +31,8 @@ export function useAmounts() {
   return {
     hidden,
     toggle: () => setHidden(hidden ? null : true),
-    usd: (v: number | null | undefined, o?: { cents?: boolean }) => (hidden ? HIDDEN_TEXT : usd(v, o)),
-    signedUsd: (v: number | null | undefined, o?: { cents?: boolean }) =>
+    usd: (v: number | null | undefined, o?: UsdOptions) => (hidden ? HIDDEN_TEXT : usd(v, o)),
+    signedUsd: (v: number | null | undefined, o?: UsdOptions) =>
       hidden ? HIDDEN_TEXT : signedUsd(v, o),
     /** A sentence or plan name that can carry dollar amounts of its own. */
     text: (s: string) => (hidden ? s.replace(/[−+-]?\$\d[\d,]*(\.\d+)?/g, HIDDEN_TEXT) : s),

@@ -22,6 +22,7 @@ import { useScoreChanges } from "@/lib/queries";
 import type { ScoreChangeReport } from "@/lib/queries";
 import type { ScoreResponse } from "@/lib/schemas";
 import { scoreChangeInput } from "@/lib/score-change-input";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 const WINDOWS: { key: string; label: string }[] = [
   { key: "previous", label: "Since last" },
@@ -263,9 +264,9 @@ export function ScoreChangeReport({ score }: { score: ScoreResponse }) {
               report.holdings_changes.removed.length > 0) && (
               <p className="text-xs text-muted-foreground">
                 {report.holdings_changes.added.length > 0 &&
-                  `Added: ${report.holdings_changes.added.join(", ")}. `}
+                  `Added: ${report.holdings_changes.added.map(tickerLabel).join(", ")}. `}
                 {report.holdings_changes.removed.length > 0 &&
-                  `Removed: ${report.holdings_changes.removed.join(", ")}.`}
+                  `Removed: ${report.holdings_changes.removed.map(tickerLabel).join(", ")}.`}
               </p>
             )}
 
@@ -308,7 +309,7 @@ export function ConfidenceBadge({ metrics, baseOverall, overall }: {
       {stabilized
         ? `this score is stabilized toward neutral (raw ${baseOverall}) until the data improves`
         : "some inputs are degraded"}
-      {dropped.length > 0 ? `; missing price data for ${dropped.join(", ")}` : ""}.
+      {dropped.length > 0 ? `; missing price data for ${dropped.map(tickerLabel).join(", ")}` : ""}.
     </div>
   );
 }

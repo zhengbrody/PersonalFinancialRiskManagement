@@ -16,6 +16,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import type { HistoricalScenarioRow, HistoricalScenarios } from "@/lib/queries";
 import { cn } from "@/lib/utils";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 function pct(v: number | null | undefined): string {
   if (v == null || Number.isNaN(v)) return "—";
@@ -42,8 +43,8 @@ export function HistoricalScenarios({
       <CardHeader>
         <CardTitle className="text-base">If history repeated</CardTitle>
         <CardDescription>
-          What the stocks and funds you hold today would have done in past market
-          falls, using their real prices. This is not what your account earned.
+          What the holdings you own today would have done in past market falls, using
+          their real prices. This is not what your account earned.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3 p-4 sm:grid-cols-2">
@@ -105,10 +106,10 @@ function Episode({ s }: { s: HistoricalScenarioRow }) {
         {s.portfolio_return != null && missing.length > 0 && (
           <>
             <Row
-              label="Share of your stocks and funds included"
+              label="Share of your holdings included"
               value={s.coverage != null ? `${(s.coverage * 100).toFixed(0)}%` : "unknown"}
             />
-            <Row label="Left out" value={missing.join(", ")} />
+            <Row label="Left out" value={missing.map(tickerLabel).join(", ")} />
           </>
         )}
       </dl>

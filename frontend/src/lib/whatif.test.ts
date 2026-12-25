@@ -4,6 +4,7 @@ import type { AccountComparison } from "@/lib/account-schemas";
 import {
   describePlan,
   emptyOption,
+  everyHoldingIn,
   equityTickersFromHoldings,
   isComparable,
   nonEquitySummary,
@@ -150,6 +151,23 @@ describe("describePlan", () => {
       "Sell $2000 of AAA. The money repays your loan.",
     );
     expect(describePlan({ changes: [], funding: "cash" }, money)).toBe("No change to your holdings.");
+  });
+
+  it("names a coin by name; the plan itself keeps the pair", () => {
+    const money = (v: number) => `$${v}`;
+    const plan = { changes: [{ ticker: "BTC-USD", amount_usd: -2000 }], funding: "cash" as const };
+    expect(describePlan(plan, money)).toBe("Sell $2000 of Bitcoin (BTC). The money stays in the account as cash.");
+    expect(plan.changes[0].ticker).toBe("BTC-USD");
+  });
+});
+
+describe("everyHoldingIn", () => {
+  const side = (...tickers: string[]) => ({ positions: tickers.map((ticker) => ({ ticker })) });
+  it("says coin only when a priced symbol or a side's holding is one", () => {
+    expect(everyHoldingIn({ AAA: "x", BBB: "x" }, [side("AAA"), side("AAA", "BBB")])).toBe("every stock and fund");
+    expect(everyHoldingIn({ AAA: "x", "ETH-USD": "x" }, [side("AAA")])).toBe("every stock, fund and coin");
+    expect(everyHoldingIn(null, [side("AAA"), side("AAA", "BTC-USD")])).toBe("every stock, fund and coin");
+    expect(everyHoldingIn(undefined, [side("BTC")])).toBe("every stock and fund");
   });
 });
 

@@ -79,6 +79,7 @@ export function AccountHeadline({
         <>
           <PriceChange change={overview.price_change} />
           <p className="text-[0.8125rem] text-muted-foreground">{priceTime(v)}</p>
+          <Notes notes={overview.notes} />
         </>
       ) : (
         <>
@@ -90,6 +91,7 @@ export function AccountHeadline({
               <span className="inline-block">{priceTime(v)}</span>
             </p>
           )}
+          {v.status === "partial" && <Notes notes={overview.notes} />}
           <Gaps overview={overview} onRecheck={onRecheck} rechecking={rechecking} />
         </>
       )}
@@ -120,6 +122,21 @@ function PriceChange({ change }: { change: AccountOverview["price_change"] }) {
           ` · ${change.covered_count} of ${change.total_count} holdings`}
       </p>
     </>
+  );
+}
+
+/** What the server says the figures leave out, or which date they use (a coin
+ *  is valued on the stocks' session date, so on a weekend it is Friday's). */
+function Notes({ notes }: { notes: string[] }) {
+  if (notes.length === 0) return null;
+  return (
+    <ul aria-label="About these figures" className="mt-1 space-y-0.5">
+      {notes.map((note) => (
+        <li key={note} className="text-[0.8125rem] text-muted-foreground">
+          {note}
+        </li>
+      ))}
+    </ul>
   );
 }
 

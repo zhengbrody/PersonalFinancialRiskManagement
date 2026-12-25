@@ -10,6 +10,7 @@
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { ScoreResponse } from "@/lib/schemas";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 type Lever = { key: string; sev: number; title: string; detail: string; q: string };
 
@@ -39,7 +40,7 @@ export function buildLevers(score: ScoreResponse): Lever[] {
       key: "concentration",
       sev: topName > 0.45 ? 3 : topName > 0.35 ? 2 : 1,
       title: "One holding is a large share",
-      detail: `${c.top_holding_ticker} is ${pct0(topName)} of your holdings, so a bad day for it is a bad day for the whole account. Test a change of your own to see how much holding less would matter.`,
+      detail: `${tickerLabel(c.top_holding_ticker)} is ${pct0(topName)} of your holdings, so a bad day for it is a bad day for the whole account. Test a change of your own to see how much holding less would matter.`,
       q: `How does holding this much ${c.top_holding_ticker} affect my risk?`,
     });
   }

@@ -20,6 +20,7 @@ from libs.mindmarket_core.market_calendar import daily_returns
 from libs.mindmarket_core.var_coverage import coverage_tests
 
 from ..core.responses import APIError, server_error, unprocessable
+from ._common import has_own_price
 from .quant_backtest import _resolve_active_holdings
 
 # z-scores for one-tailed Gaussian VaR.
@@ -61,7 +62,14 @@ def _mv_weights(holdings: dict, tickers: list[str], price_frame) -> dict[str, fl
 
 def run_var_backtest(user) -> dict:
     holdings = _resolve_active_holdings(user)
-    tickers = sorted(holdings.keys())
+    # Options and coins we do not support have no share price history.
+    tickers = sorted(k for k, h in holdings.items() if has_own_price(k, h))
+    if not tickers:
+        raise APIError(
+            status=422,
+            code="no_priced_holdings",
+            message="No holding has a share price history. Options and unsupported coins are left out.",
+        )
 
     from . import market_data
 

@@ -17,6 +17,8 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
+from libs.mindmarket_core.crypto_assets import is_crypto_pair
+
 _log = logging.getLogger(__name__)
 
 
@@ -55,6 +57,21 @@ def is_option_holding(h: object) -> bool:
     """
     raw = (h or {}).get("asset_type") if isinstance(h, dict) else None
     return normalize_asset_type(raw) == "option"
+
+
+def is_crypto_holding(ticker: object, h: object) -> bool:
+    """A listed coin pair whatever its stored type, or anything stored as crypto."""
+    raw = h.get("asset_type") if isinstance(h, Mapping) else None
+    return is_crypto_pair(ticker) or normalize_asset_type(raw) == "crypto"
+
+
+def has_own_price(ticker: object, h: object) -> bool:
+    """Whether a holding's key is a symbol to fetch prices for: not an option
+    contract, and not a coin that isn't supported (it would be priced and
+    scored as a stock it is not, so it stays unpriced and is named)."""
+    if is_option_holding(h):
+        return False
+    return is_crypto_pair(ticker) or not is_crypto_holding(ticker, h)
 
 
 def iso_now() -> str:
@@ -107,9 +124,15 @@ def active_tickers(access_token: str | None) -> list[str]:
         from libs.auth.active_portfolio import get_active_holdings
 
         holdings = get_active_holdings(access_token=access_token) or {}
-        # Skip option contracts: their synthetic OCC keys aren't real symbols,
-        # so the discovery adapters (sentiment, 13F) would only fail-soft on them.
-        return [str(t).upper() for t, h in holdings.items() if not is_option_holding(h)]
+        # Skip option contracts (their synthetic OCC keys aren't real symbols)
+        # and coins: the discovery adapters (company news sentiment, 13F
+        # filings) are about companies, and a coin would only take a place in
+        # the credit-gated sentiment batch.
+        return [
+            str(t).upper()
+            for t, h in holdings.items()
+            if not is_option_holding(h) and not is_crypto_holding(t, h)
+        ]
     except Exception as exc:  # noqa: BLE001
         _log.warning("active_tickers.failed err=%s", type(exc).__name__)
         return []

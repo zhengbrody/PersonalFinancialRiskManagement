@@ -16,7 +16,7 @@ import { type SaveInput, useCheckAccountPlan, useSaveAccountPlan } from "@/lib/a
 import type { AccountComparison, PlanResult } from "@/lib/account-schemas";
 import { track } from "@/lib/analytics";
 import { ApiError } from "@/lib/api";
-import { describePlan } from "@/lib/whatif";
+import { describePlan, everyHoldingIn } from "@/lib/whatif";
 
 const WATCH = [
   { value: "scenario_loss", label: "The loss in this case" },
@@ -50,6 +50,8 @@ const NOT_SAVED: Record<string, { text: string; retry?: boolean; first?: boolean
   analysis_busy: { text: "Another calculation is running. Try again in a moment.", retry: true },
   unauthorized: { text: "Sign in again, then save.", retry: true },
 };
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function saveOutcome(error: unknown, wasUnknown: boolean): Outcome {
   const known = error instanceof ApiError ? NOT_SAVED[error.code] : undefined;
@@ -222,7 +224,8 @@ export function SavePlan({
             <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
               <li>{describePlan(plan.plan, money.usd)}</li>
               <li>
-                Every stock and fund {moved(comparison.shock_pct)} at once, from prices on{" "}
+                {capitalized(everyHoldingIn(comparison.snapshot.sources, [comparison.baseline, plan.side]))}{" "}
+                {moved(comparison.shock_pct)} at once, from prices on{" "}
                 {day(comparison.snapshot.price_as_of)}.
               </li>
               <li>

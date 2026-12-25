@@ -8,6 +8,7 @@
 
 import Link from "next/link";
 import type { PriceProvenance } from "@/lib/schemas";
+import { tickerLabel } from "@/lib/crypto-assets";
 
 function displaySource(source?: string | null): string {
   if (!source) return "Unknown";
@@ -68,18 +69,18 @@ export function DataProvenance({
       priceSourceParts.push({
         text: `Price sources: ${items.join(" · ")}`,
         title: Object.entries(pp.by_ticker ?? {})
-          .map(([ticker, sourceName]) => `${ticker}: ${displaySource(sourceName)}`)
+          .map(([ticker, sourceName]) => `${tickerLabel(ticker)}: ${displaySource(sourceName)}`)
           .join(", "),
       });
     } else if (yfinanceFallback.length > 0) {
       priceSourceParts.push({
         text: `Price source: ${displaySource(pp.primary ?? "massive")} + Yahoo fallback (${yfinanceFallback.length})`,
-        title: yfinanceFallback.join(", "),
+        title: yfinanceFallback.map(tickerLabel).join(", "),
       });
     } else if (legacyMassiveFallback.length > 0) {
       priceSourceParts.push({
         text: `Price source: Massive (${legacyMassiveFallback.length})`,
-        title: legacyMassiveFallback.join(", "),
+        title: legacyMassiveFallback.map(tickerLabel).join(", "),
       });
     } else {
       priceSourceParts.push({ text: `Price source: ${displaySource(pp.primary ?? "massive")}` });
@@ -120,8 +121,8 @@ export function DataProvenance({
         </p>
       )}
       {missing.length > 0 && (
-        <p className="text-amber-600 dark:text-amber-500" title={missing.join(", ")}>
-          Missing: {missing.join(", ")}
+        <p className="text-amber-600 dark:text-amber-500" title={missing.map(tickerLabel).join(", ")}>
+          Missing: {missing.map(tickerLabel).join(", ")}
         </p>
       )}
     </div>
