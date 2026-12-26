@@ -6,12 +6,18 @@
  *   avg_cost = invested / shares,
  * using the actual cash Amount of each trade (never price × quantity), so
  * dollar-based fractional buys reconcile to the cent. When shares return to
- * zero the round-trip is closed: realized P&L += −invested and the cost resets.
+ * zero the round-trip is closed and the cost resets.
+ *
+ * An option's premium is what was paid (or received) for the contracts STILL
+ * open, oldest closed first: maximum loss and break-even are worked out from
+ * it, so the result of contracts already closed must not leak into it. Same
+ * rule as the saved history's realized gains (ledger_performance.py), which is
+ * also the only place gains are stated.
  *
  * What an activity file can NOT establish — and this module never claims —
  * is the current cash balance or margin loan: history may be partial, and
- * crypto / other accounts sit outside it. `net_deposits` is only a candidate
- * for "net contributed capital".
+ * money spent on crypto leaves the account without a row here. `net_deposits`
+ * is only a candidate for "net contributed capital".
  */
 
 import { isBlankRow } from "./csv";
@@ -40,12 +46,25 @@ const CONTRACT_MULTIPLIER = 100;
 
 const OPTION_TRADE = new Set(["BTO", "STC", "STO", "BTC"]);
 const OPTION_EVENT = new Set(["OEXP", "OASGN", "OEXCS"]);
-/** Cash moving between the account and the outside world. */
-const CASH_FLOW = new Set(["ACH", "RTP", "DCF", "XENT", "ITRF", "ACATI", "ACATO"]);
-const MARGIN_INTEREST = new Set(["MINT", "MRGS"]);
-const FEES = new Set(["GOLD", "DTAX", "AFEE", "DFEE"]);
+/**
+ * Cash moving between the account and the outside world. That includes the
+ * owner's other Robinhood products: card cash back (XENT_CC) and the event
+ * contracts account (FUTSWP) are not results of investing here.
+ */
+const CASH_FLOW = new Set([
+  "ACH", "RTP", "DCF", "XENT", "XENT_CC", "ITRF", "FUTSWP", "ACATI", "ACATO",
+]);
+const MARGIN_INTEREST = new Set(["MINT"]);
+/** Dividends, payments in lieu of them on lent shares, and fund gain payouts. */
+const DIVIDENDS = new Set(["CDIV", "MDIV", "SCAP"]);
+/** GMPC is the credit that offsets the GOLD fee. */
+const FEES = new Set(["GOLD", "GMPC", "DTAX", "AFEE", "DFEE"]);
 /** Shares granted at zero cost. */
 const GRANTS = new Set(["REC", "GIFT"]);
+/** Old shares out, new shares in: two rows on one day. */
+const EXCHANGES = new Set(["SPR", "SXCH"]);
+/** Share changes whose terms the file does not give in a form we can apply. */
+const NOT_APPLIED = new Set(["CONV", "MRGS"]);
 
 const OPTION_KIND: Record<string, LedgerKind> = {
   BTO: "option_buy_to_open",
@@ -129,34 +148,84 @@ type Row = {
 type StockState = {
   shares: number;
   invested: number;
-  realized: number;
   trades: number;
   first: string | null;
   last: string | null;
   /** More was sold than this file ever shows being bought. */
   incomplete: boolean;
-  /** Shares arrived by transfer; their cost is not in the file. */
+  /** The file does not say what these shares cost (a transfer, a conversion). */
   costUnknown: boolean;
 };
+
+/** Contracts opened on one day and the premium they moved. */
+type Lot = { day: string; contracts: number; premium: number };
 
 type OptionState = {
   underlying: string;
   option_type: "call" | "put";
   strike: number;
   expiry: string;
-  /** Signed contracts: long > 0, short < 0. */
-  net: number;
-  /** Signed cash: premium paid is negative, premium received positive. */
-  cash: number;
-  bto: number;
-  stc: number;
-  sto: number;
-  btc: number;
-  opened: string | null;
-  realized: number;
+  /** Contracts still open on each side, oldest first. */
+  long: Lot[];
+  short: Lot[];
+  /** More was closed than this file ever shows being opened. */
   incomplete: boolean;
-  flipped: boolean;
 };
+
+const contractsIn = (lots: Lot[]): number =>
+  tidy(lots.reduce((sum, lot) => sum + lot.contracts, 0));
+/** Signed contracts: long > 0, short < 0. */
+const netContracts = (o: OptionState): number => tidy(contractsIn(o.long) - contractsIn(o.short));
+
+function openContracts(lots: Lot[], day: string, contracts: number, premium: number): void {
+  const last = lots[lots.length - 1];
+  if (last?.day !== day) {
+    lots.push({ day, contracts, premium });
+    return;
+  }
+  last.contracts = tidy(last.contracts + contracts);
+  last.premium = tidy(last.premium + premium);
+}
+
+/** Take contracts from the oldest lots. False when there were not enough. */
+function closeContracts(lots: Lot[], contracts: number): boolean {
+  let left = contracts;
+  while (left > EPS && lots.length > 0) {
+    const lot = lots[0];
+    const taken = Math.min(left, lot.contracts);
+    lot.premium = tidy(lot.premium * (1 - taken / lot.contracts));
+    lot.contracts = tidy(lot.contracts - taken);
+    left = tidy(left - taken);
+    if (lot.contracts < EPS) lots.shift();
+  }
+  return left <= EPS;
+}
+
+/** Rows of one day carry no time, so they are read in the order that can have
+ * happened: a split takes effect before the day's trades, and a contract must
+ * be open before it can close or expire. Same order as ledger_performance.py. */
+function dayPhase(code: string): number {
+  if (code === "SPL" || EXCHANGES.has(code)) return 0;
+  if (OPTION_EVENT.has(code)) return 3;
+  return code === "STC" || code === "BTC" ? 2 : 1;
+}
+
+/** Shares a row removes are written with a trailing `S` or a minus. */
+const removesShares = (q: { negative: boolean; sFlag: boolean }): boolean => q.negative || q.sFlag;
+
+/** Per exchange (code and ticker) on one day: shares taken out and put in. */
+function exchangesOf(day: Row[]): Map<string, { out: number; in: number }> {
+  const totals = new Map<string, { out: number; in: number }>();
+  for (const row of day) {
+    const qty = parseQuantity(row.quantity);
+    if (!EXCHANGES.has(row.code) || !qty) continue;
+    const key = `${row.code} ${row.instrument}`;
+    const total = totals.get(key) ?? { out: 0, in: 0 };
+    total[removesShares(qty) ? "out" : "in"] += qty.value;
+    totals.set(key, total);
+  }
+  return totals;
+}
 
 /** Locate the activity header within the first rows; null when absent. */
 export function findRobinhoodHeader(
@@ -231,7 +300,7 @@ export function importRobinhoodActivity(
 ): ImportResult {
   const { cols } = header;
   const warn = new Warnings();
-  const unknownCodes = new Map<string, number>();
+  const unread = { rows: 0, in: 0, out: 0, codes: new Set<string>() };
 
   // Only rows with a real activity date are transactions; the blank line and
   // the free-text disclaimer at the end of the export are not counted.
@@ -277,7 +346,10 @@ export function importRobinhoodActivity(
   let dividends = 0;
   let interest = 0;
   let marginInterest = 0;
+  let bonuses = 0;
   let fees = 0;
+  /** Tickers whose share count a reverse split or exchange changed. */
+  const resized = new Set<string>();
 
   const stock = (ticker: string): StockState => {
     let s = stocks.get(ticker);
@@ -285,7 +357,6 @@ export function importRobinhoodActivity(
       s = {
         shares: 0,
         invested: 0,
-        realized: 0,
         trades: 0,
         first: null,
         last: null,
@@ -300,20 +371,11 @@ export function importRobinhoodActivity(
     if (!s.first) s.first = date;
     s.last = date;
   };
-  /** A position that returns to zero is closed: book P&L, reset the cost. */
+  /** A position that returns to zero is closed: a re-entry starts a new cost. */
   const closeIfFlat = (s: StockState) => {
     if (Math.abs(s.shares) < EPS) {
-      s.realized = tidy(s.realized - s.invested);
       s.invested = 0;
       s.shares = 0;
-    }
-  };
-  const closeContractIfFlat = (o: OptionState) => {
-    if (Math.abs(o.net) < EPS) {
-      o.realized = tidy(o.realized + o.cash);
-      o.cash = 0;
-      o.net = 0;
-      o.opened = null;
     }
   };
 
@@ -339,7 +401,26 @@ export function importRobinhoodActivity(
     return null;
   };
 
-  const applyRow = (row: Row, dayStocks: Set<string>, dayContracts: Set<string>): Applied => {
+  /**
+   * A share change we cannot apply: the count and cost may both be wrong. The
+   * saved history has to know, or it would work out a gain as if nothing had
+   * happened to the holding.
+   */
+  const notApplied = (row: Row, ticker: string | null): LedgerEvent => {
+    if (ticker) stock(ticker).costUnknown = true;
+    warn.add(
+      "conversion_review",
+      "A merger, conversion or other change to these holdings could not be applied. Check their share counts against your broker.",
+      ticker,
+    );
+    return ledgerEvent(row, "unapplied_change", { ticker, amount: parseMoney(row.amount) });
+  };
+
+  const applyRow = (
+    row: Row,
+    dayStocks: Set<string>,
+    exchanges: Map<string, { out: number; in: number }>,
+  ): Applied => {
     const { code } = row;
     const amount = parseMoney(row.amount);
     const qty = parseQuantity(row.quantity);
@@ -392,22 +473,9 @@ export function importRobinhoodActivity(
       const key = `${spec.underlying}|${spec.expiry}|${spec.option_type}|${spec.strike}`;
       let o = contracts.get(key);
       if (!o) {
-        o = {
-          ...spec,
-          net: 0,
-          cash: 0,
-          bto: 0,
-          stc: 0,
-          sto: 0,
-          btc: 0,
-          opened: null,
-          realized: 0,
-          incomplete: false,
-          flipped: false,
-        };
+        o = { ...spec, long: [], short: [], incomplete: false };
         contracts.set(key, o);
       }
-      dayContracts.add(key);
 
       if (OPTION_TRADE.has(code)) {
         if (!qty || qty.value <= 0) {
@@ -417,33 +485,9 @@ export function importRobinhoodActivity(
         if (cash === null) {
           return unparsed();
         }
-        if (Math.abs(o.net) < EPS) o.opened = row.date;
-        const before = o.net;
-        if (code === "BTO") {
-          o.net = tidy(o.net + qty.value);
-          o.cash = tidy(o.cash - cash);
-          o.bto += qty.value;
-        } else if (code === "STC") {
-          o.net = tidy(o.net - qty.value);
-          o.cash = tidy(o.cash + cash);
-          o.stc += qty.value;
-        } else if (code === "STO") {
-          o.net = tidy(o.net - qty.value);
-          o.cash = tidy(o.cash + cash);
-          o.sto += qty.value;
-        } else {
-          o.net = tidy(o.net + qty.value);
-          o.cash = tidy(o.cash - cash);
-          o.btc += qty.value;
-        }
-        if (before * o.net < 0) {
-          // One trade took the contract from long to short (or back). The cash
-          // then mixes a closing P&L with the new leg's premium and the two
-          // cannot be separated, so the premium is withheld rather than shown.
-          o.flipped = true;
-          o.opened = row.date;
-        }
-        closeContractIfFlat(o);
+        if (code === "BTO") openContracts(o.long, row.date, qty.value, cash);
+        else if (code === "STO") openContracts(o.short, row.date, qty.value, cash);
+        else if (!closeContracts(code === "STC" ? o.long : o.short, qty.value)) o.incomplete = true;
         return ledgerEvent(row, OPTION_KIND[code], {
           ticker: spec.underlying,
           quantity: qty.value,
@@ -452,10 +496,11 @@ export function importRobinhoodActivity(
         });
       }
 
-      // Expiry / assignment / exercise remove contracts without a premium.
-      const wrongSide =
-        (code === "OASGN" && o.net > 0) || (code === "OEXCS" && o.net < 0);
-      if (Math.abs(o.net) < EPS || wrongSide) {
+      // Expiry / assignment / exercise remove contracts without a premium. Only
+      // a sold contract is assigned and only a bought one is exercised.
+      const sold = code === "OASGN" || (code === "OEXP" && o.short.length > 0);
+      const lots = sold ? o.short : o.long;
+      if (lots.length === 0) {
         warn.add(
           "option_event_unmatched",
           "An option expiry, assignment or exercise had no matching open contract in this file (it was probably opened before the export starts).",
@@ -463,14 +508,10 @@ export function importRobinhoodActivity(
         );
         return null;
       }
-      const open = Math.abs(o.net);
-      const closing = qty && qty.value > 0 ? Math.min(qty.value, open) : open;
-      o.net = tidy(o.net > 0 ? o.net - closing : o.net + closing);
-      if (amount !== null) o.cash = tidy(o.cash + amount);
-      closeContractIfFlat(o);
+      if (!closeContracts(lots, qty && qty.value > 0 ? qty.value : contractsIn(lots))) o.incomplete = true;
       return ledgerEvent(row, OPTION_KIND[code], {
         ticker: spec.underlying,
-        // Only the count the row states. `closing` can be inferred from what
+        // Only the count the row states. What was closed can be inferred from what
         // this file happens to show as open, which another export of the
         // same account may show differently.
         quantity: qty && qty.value > 0 ? qty.value : null,
@@ -488,7 +529,7 @@ export function importRobinhoodActivity(
       return ledgerEvent(row, "margin_interest", { amount });
     }
 
-    if (code === "CDIV") {
+    if (DIVIDENDS.has(code)) {
       if (amount === null) return unparsed();
       dividends = tidy(dividends + amount);
       return ledgerEvent(row, "dividend", { ticker, amount });
@@ -498,17 +539,26 @@ export function importRobinhoodActivity(
       interest = tidy(interest + amount);
       return ledgerEvent(row, "interest", { amount });
     }
-    if (FEES.has(code)) {
+    if (code === "GDBP" || (code === "MISC" && /\bbonus\b/i.test(row.description))) {
+      if (amount === null) return unparsed();
+      bonuses = tidy(bonuses + amount);
+      return ledgerEvent(row, "bonus", { amount });
+    }
+
+    const movesShares = ticker && qty && qty.value > 0;
+    // "Instant bank transfer - withdrawal fee" is a cost, not money taken out.
+    if (FEES.has(code) || (CASH_FLOW.has(code) && !movesShares && /\b(withdrawal|transfer) fees?$/i.test(row.description))) {
       if (amount === null) return unparsed();
       fees = tidy(fees - amount);
       return ledgerEvent(row, "fee", { amount });
     }
 
-    if (CASH_FLOW.has(code)) {
-      if (ticker && qty && qty.value > 0) {
-        // Shares moved in or out: their cost basis is not in an activity file.
+    if (CASH_FLOW.has(code) || (GRANTS.has(code) && movesShares && removesShares(qty))) {
+      if (movesShares) {
+        // Shares moved in or out (or given away): their cost basis is not in
+        // an activity file.
         const s = stock(ticker);
-        const out = code === "ACATO" || qty.negative || qty.sFlag;
+        const out = code === "ACATO" || removesShares(qty);
         s.shares = tidy(s.shares + (out ? -qty.value : qty.value));
         s.costUnknown = true;
         touch(s, row.date);
@@ -529,27 +579,32 @@ export function importRobinhoodActivity(
       netDeposits = tidy((netDeposits ?? 0) + amount);
       // A zero-dollar transfer moves nothing: used, but not an event.
       if (places(amount, 2) === 0) return USED;
-      return ledgerEvent(row, amount > 0 ? "deposit" : "withdrawal", { amount });
+      // A cancelled or returned transfer undoes an earlier one. It keeps that
+      // one's kind with the sign turned: money that never arrived was not
+      // taken out, and must not count as put in.
+      const undone = /\b(cancel|revers|returned)/i.test(row.description);
+      return ledgerEvent(row, (amount > 0) !== undone ? "deposit" : "withdrawal", { amount });
     }
 
-    if (code === "SPL" || code === "SPR") {
+    if (code === "SPL" || EXCHANGES.has(code)) {
       if (!ticker || !qty || qty.value <= 0) {
         return unparsed();
+      }
+      if (code !== "SPL") {
+        const { out, in: added } = exchanges.get(`${code} ${row.instrument}`)!;
+        // Half an exchange says nothing about what the holding became.
+        if (out === 0 || added === 0) return notApplied(row, ticker);
+        // One for one: a new CUSIP for the same shares.
+        if (Math.abs(out - added) < EPS) return USED;
+        resized.add(ticker);
       }
       // Shares change, total cost does not. No close check: a reverse split
       // can pass through zero between its "remove" and "add" rows.
       const s = stock(ticker);
-      const removes = qty.negative || qty.sFlag;
+      const removes = removesShares(qty);
       s.shares = tidy(s.shares + (removes ? -qty.value : qty.value));
       touch(s, row.date);
       dayStocks.add(ticker);
-      if (code === "SPR") {
-        warn.add(
-          "reverse_split_review",
-          "A reverse split was applied as a share change at unchanged total cost. Check the resulting share count against your broker.",
-          ticker,
-        );
-      }
       return ledgerEvent(row, "split", {
         ticker,
         quantity: removes ? -qty.value : qty.value,
@@ -574,29 +629,28 @@ export function importRobinhoodActivity(
       );
       return null;
     }
-    if (code === "CONV") {
-      warn.add(
-        "conversion_review",
-        "Security conversions were not applied; check the share count of the affected holdings.",
-        ticker,
-      );
-      return null;
-    }
+    if (NOT_APPLIED.has(code)) return notApplied(row, ticker);
 
-    unknownCodes.set(code || "(blank)", (unknownCodes.get(code || "(blank)") ?? 0) + 1);
-    return null;
+    unread.rows += 1;
+    unread[(amount ?? 0) < 0 ? "out" : "in"] += Math.abs(amount ?? 0);
+    unread.codes.add(code || "(blank)");
+    // Whatever it is, it changed a holding.
+    return movesShares ? notApplied(row, ticker) : null;
   };
 
   // Process one calendar day at a time. Oversold checks run at the END of a
   // day so that same-day rows in an ambiguous order cannot raise a false flag.
   for (let i = 0; i < rows.length; ) {
-    const day = rows[i].date;
+    const day: Row[] = [];
+    const { date } = rows[i];
+    for (; i < rows.length && rows[i].date === date; i++) day.push(rows[i]);
     const dayStocks = new Set<string>();
-    const dayContracts = new Set<string>();
-    for (; i < rows.length && rows[i].date === day; i++) {
-      const applied = applyRow(rows[i], dayStocks, dayContracts);
+    const exchanges = exchangesOf(day);
+    day.sort((a, b) => dayPhase(a.code) - dayPhase(b.code)); // stable
+    for (const row of day) {
+      const applied = applyRow(row, dayStocks, exchanges);
       if (applied === null) continue;
-      used += 1;
+      if (applied === USED || applied.kind !== "unapplied_change") used += 1;
       if (applied === USED) continue;
       if (recordable(applied, latestDay)) {
         events.push(applied);
@@ -612,25 +666,19 @@ export function importRobinhoodActivity(
       const s = stocks.get(t)!;
       if (s.shares < -EPS) s.incomplete = true;
     }
-    for (const k of dayContracts) {
-      const o = contracts.get(k)!;
-      if (o.stc > o.bto + EPS || o.btc > o.sto + EPS) o.incomplete = true;
-    }
   }
 
   // ── Stocks ────────────────────────────────────────────────────────────
   const positions: ImportedPosition[] = [];
   const closedTickers: string[] = [];
-  let realizedStocks = 0;
   for (const ticker of [...stocks.keys()].sort()) {
     const s = stocks.get(ticker)!;
     const reliable = !s.incomplete && !s.costUnknown;
-    if (reliable) realizedStocks = tidy(realizedStocks + s.realized);
 
     if (s.incomplete) {
       warn.add(
         "history_incomplete",
-        "More shares were sold than this file shows being bought, so the history starts mid-position. Cost, realized P&L and possibly the share count for these tickers cannot be established from it.",
+        "More shares were sold than this file shows being bought, so the history starts mid-position. The cost and possibly the share count of these tickers cannot be established from it.",
         ticker,
       );
     }
@@ -643,10 +691,18 @@ export function importRobinhoodActivity(
       continue;
     }
     if (Math.abs(s.shares) < EPS) {
-      closedTickers.push(ticker);
+      // Named only by a change we could not apply: never seen open here.
+      if (s.first) closedTickers.push(ticker);
       continue;
     }
 
+    if (resized.has(ticker)) {
+      warn.add(
+        "reverse_split_review",
+        "A reverse split was applied as a share change at unchanged total cost. Check the resulting share count against your broker.",
+        ticker,
+      );
+    }
     let avgCost: number | null = null;
     if (reliable) {
       const per = s.invested / s.shares;
@@ -669,14 +725,12 @@ export function importRobinhoodActivity(
       first_trade: s.first,
       last_trade: s.last,
       trades: s.trades,
-      realized_pnl: reliable ? s.realized : null,
     });
   }
 
   // ── Options ───────────────────────────────────────────────────────────
   const todayIso = isoDay(today);
   const options: ImportedOption[] = [];
-  let realizedOptions = 0;
   for (const o of contracts.values()) {
     if (o.incomplete) {
       warn.add(
@@ -686,8 +740,8 @@ export function importRobinhoodActivity(
       );
       continue;
     }
-    realizedOptions = tidy(realizedOptions + o.realized);
-    if (Math.abs(o.net) < EPS) continue;
+    const net = netContracts(o);
+    if (Math.abs(net) < EPS) continue;
     if (o.expiry < todayIso) {
       warn.add(
         "option_expired_open",
@@ -696,13 +750,17 @@ export function importRobinhoodActivity(
       );
       continue;
     }
-    const contractsOpen = Math.abs(o.net);
-    const premium = (o.net > 0 ? -o.cash : o.cash) / (contractsOpen * CONTRACT_MULTIPLIER);
+    const contractsOpen = Math.abs(net);
+    const lots = net > 0 ? o.long : o.short;
+    const premium =
+      lots.reduce((sum, lot) => sum + lot.premium, 0) / (contractsOpen * CONTRACT_MULTIPLIER);
     let avgPremium: number | null = null;
-    if (o.flipped) {
+    if (o.long.length > 0 && o.short.length > 0) {
+      // Bought and sold open contracts of one kind offset each other, and the
+      // premium of what is left cannot be told from the result of what is not.
       warn.add(
         "option_flip_review",
-        "An option position switched between bought and sold in a single trade; its premium cannot be separated from the closing result and is left blank.",
+        "An option position switched between bought and sold; its premium cannot be separated from the closing result and is left blank.",
         o.underlying,
       );
     } else if (Number.isFinite(premium) && premium > 0) {
@@ -719,10 +777,10 @@ export function importRobinhoodActivity(
       option_type: o.option_type,
       strike: o.strike,
       expiry: o.expiry,
-      side: o.net > 0 ? "long" : "short",
+      side: net > 0 ? "long" : "short",
       contracts: contractsOpen,
       avg_premium: avgPremium,
-      opened: o.opened,
+      opened: lots[0].day,
     });
   }
   options.sort(
@@ -734,12 +792,15 @@ export function importRobinhoodActivity(
   );
 
   const warnings: ImportWarning[] = warn.list();
-  for (const code of [...unknownCodes.keys()].sort()) {
-    const count = unknownCodes.get(code)!;
+  if (unread.rows > 0) {
+    const usd = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD" });
     warnings.push({
       code: "unknown_trans_code",
-      message: `Transaction code "${code}" is not recognised; ${count} row${count === 1 ? " was" : "s were"} skipped rather than guessed.`,
-      count,
+      message:
+        `Left out: ${unread.rows} row${unread.rows === 1 ? "" : "s"} of a type we can't read yet ` +
+        `(${[...unread.codes].sort().join(", ")}). They moved ${usd(unread.in)} into your account ` +
+        `and ${usd(unread.out)} out of it.`,
+      count: unread.rows,
     });
   }
   if (rows.length === 0) {
@@ -754,9 +815,8 @@ export function importRobinhoodActivity(
     dividends,
     interest,
     margin_interest: marginInterest,
+    bonuses,
     fees,
-    realized_pnl_stocks: realizedStocks,
-    realized_pnl_options: realizedOptions,
     closed_tickers: closedTickers,
     date_from: rows.length ? rows[0].date : null,
     date_to: rows.length ? rows[rows.length - 1].date : null,

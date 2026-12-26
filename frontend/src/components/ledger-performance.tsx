@@ -29,7 +29,14 @@ const balance = (v: number): string => `${v < 0 ? "−" : ""}${money(v)}`;
 const signedPct = (v: number): string =>
   `${v < 0 ? "−" : "+"}${Math.abs(v * 100).toFixed(1)}%`;
 
-export function LedgerPerformanceCard({ portfolioId }: { portfolioId: string }) {
+export function LedgerPerformanceCard({
+  portfolioId,
+  through,
+}: {
+  portfolioId: string;
+  /** The last day the saved history covers. */
+  through: string | null;
+}) {
   const performance = useLedgerPerformance(portfolioId);
   return (
     <Card data-testid="ledger-performance">
@@ -44,7 +51,7 @@ export function LedgerPerformanceCard({ portfolioId }: { portfolioId: string }) 
           <Skeleton className="h-28 w-full" />
         ) : performance.data ? (
           <>
-            <AccountReturn account={performance.data.account} />
+            <AccountReturn account={performance.data.account} through={through} />
             <RealizedGains realized={performance.data.realized} />
           </>
         ) : (
@@ -57,7 +64,7 @@ export function LedgerPerformanceCard({ portfolioId }: { portfolioId: string }) 
   );
 }
 
-function AccountReturn({ account }: { account: Account }) {
+function AccountReturn({ account, through }: { account: Account; through: string | null }) {
   const { gain, return_on_deposits: total, annualized_return: yearly, since } = account;
   if (!account.available || gain == null || total == null) {
     return (
@@ -65,7 +72,7 @@ function AccountReturn({ account }: { account: Account }) {
         <h3 className="text-sm font-medium">Your return can&apos;t be worked out yet</h3>
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
           {account.reasons.map((reason) => (
-            <li key={reason}>{explain(reason, account)}</li>
+            <li key={reason}>{explain(reason, account, through)}</li>
           ))}
         </ul>
       </section>
@@ -84,7 +91,8 @@ function AccountReturn({ account }: { account: Account }) {
       <p className="text-xs text-muted-foreground">
         Includes gains you have not sold yet
         {account.includes_free_shares && " and shares you received for free"}. Assumes your saved
-        history covers the whole life of the account.
+        history covers the whole life of the account, and that nothing was traded or moved after it
+        ends{through && ` on ${through}`}.
       </p>
     </section>
   );
@@ -92,15 +100,17 @@ function AccountReturn({ account }: { account: Account }) {
 
 // Never "edit this to match": making the two agree does not make either right.
 const CHECK_BROKER =
-  "Check both against your broker. Crypto, futures, account transfers and mergers are not read from the file, so an account with those may not match.";
+  "Check both against your broker. Crypto (and the money spent on it) and futures are not in the file, and it does not say enough about mergers or shares moved between brokers, so an account with any of those may not match.";
 
 /** What stands in the way of a return, and what would fix it. */
-function explain(reason: string, account: Account): ReactNode {
+function explain(reason: string, account: Account, through: string | null): ReactNode {
   switch (reason) {
     case "no_deposits":
       return "Your saved history shows no deposits, so there is no starting amount to measure from. Import your full activity history.";
     case "shares_transferred":
       return "Shares were moved in or out of this account, and the file does not say what they were worth.";
+    case "change_not_applied":
+      return "A holding went through a merger, conversion or similar change, and the file does not say enough to work out the result.";
     case "cash_not_stated":
       return "Some trades in the file do not state an amount.";
     case "holdings_differ":
@@ -113,8 +123,9 @@ function explain(reason: string, account: Account): ReactNode {
     case "cash_differs":
       return (
         <>
-          Your saved history ends with {balance(account.ledger_cash)} in cash, but this portfolio
-          says {balance(account.saved_cash)} (a margin loan counts as negative). {CHECK_BROKER}
+          Your saved history ends{through && ` on ${through}`} with {balance(account.ledger_cash)} in
+          cash, but this portfolio says {balance(account.saved_cash)} (a margin loan counts as
+          negative). If you traded or moved money after that, import a newer file. {CHECK_BROKER}
         </>
       );
     case "not_priced":
@@ -174,8 +185,9 @@ function RealizedGains({ realized }: { realized: Realized }) {
       )}
       <p className="text-xs text-muted-foreground">
         Covers only your saved history: anything bought before it starts can make these wrong.
-        Oldest shares are counted as sold first. Dividends and interest are not included. This is
-        not a tax figure — use your broker&apos;s tax form for that.
+        Oldest shares are counted as sold first, and shares you received for free as costing
+        nothing. Dividends and interest are not included. This is not a tax figure — use your
+        broker&apos;s tax form for that.
       </p>
     </section>
   );

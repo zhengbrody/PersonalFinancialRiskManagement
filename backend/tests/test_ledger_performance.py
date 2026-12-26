@@ -122,11 +122,24 @@ def test_selling_more_than_was_ever_bought_drops_the_whole_security():
     assert result["excluded"][0]["reason"] == "history_starts_mid_position"
 
 
-@pytest.mark.parametrize("kind", ["share_grant", "shares_transferred_in"])
-def test_shares_that_arrived_without_a_price_have_no_known_gain(kind):
-    result = realized(ev("2025-01-02", kind, "AAPL", 1), ev("2025-02-02", "sell", "AAPL", 1, 15))
+def test_transferred_shares_have_no_known_gain():
+    result = realized(
+        ev("2025-01-02", "shares_transferred_in", "AAPL", 1),
+        ev("2025-02-02", "sell", "AAPL", 1, 15),
+    )
     assert result["years"] == []
     assert result["excluded"] == [{"name": "AAPL", "reason": "cost_unknown"}]
+
+
+def test_free_shares_cost_nothing_and_do_not_hide_the_rest_of_the_holding():
+    # 1 free + 2 bought at 10. The free one goes first: 15 - 0, then 15 - 10.
+    result = realized(
+        ev("2025-01-02", "share_grant", "AAPL", 1),
+        ev("2025-01-03", "buy", "AAPL", 2, -20),
+        ev("2025-02-02", "sell", "AAPL", 2, 30),
+    )
+    assert result["excluded"] == []
+    assert [(y["year"], y["stocks"]) for y in result["years"]] == [(2025, 20.0)]
 
 
 @pytest.mark.parametrize("unstated", ["buy", "sell"])
@@ -199,6 +212,17 @@ def test_an_assignment_that_does_not_say_how_many_is_left_out():
         "years": [],
         "excluded": [{"name": "AAPL 2026-06-19 150 call", "reason": "quantity_unknown"}],
     }
+
+
+@pytest.mark.parametrize("orphan_on", ["2025-01-02", "2025-04-02"])
+def test_a_contract_left_out_is_left_out_on_both_sides(orphan_on):
+    # +200 on the bought side, but a buy-to-close shows sales this file lacks.
+    result = realized(
+        ev("2025-02-02", "option_buy_to_open", "AAPL", 1, -500, CALL),
+        ev("2025-03-02", "option_sell_to_close", "AAPL", 1, 700, CALL),
+        ev(orphan_on, "option_buy_to_close", "AAPL", 1, -100, CALL),
+    )
+    assert result["years"] == [] and len(result["excluded"]) == 1
 
 
 def test_an_expiry_with_no_opening_trade_is_left_out():
@@ -363,6 +387,86 @@ def test_money_taken_out_is_not_a_loss():
     )
     assert (result["deposited"], result["withdrawn"], result["gain"]) == (1000.0, 500.0, 0.0)
     assert result["annualized_return"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_deposit_that_bounced_was_neither_put_in_nor_taken_out():
+    """5,000 arrived and was returned. Only the 1,000 that stayed is the base:
+    counted as a withdrawal it would read as 100 made on 6,000."""
+    bounced = [
+        ev("2025-03-01", "deposit", amount=5000),
+        ev("2025-03-04", "deposit", amount=-5000),
+    ]
+    result = account([DEPOSIT, BUY, *bounced])
+    assert (result["deposited"], result["withdrawn"]) == (1000.0, 0.0)
+    assert (result["gain"], result["return_on_deposits"]) == (100.0, pytest.approx(0.10))
+    # Nor does it touch the yearly rate, or make the money look younger than it
+    # is and withhold the rate.
+    assert result["annualized_return"] == pytest.approx(0.10, abs=1e-6)
+
+
+def test_money_that_bounced_neither_starts_the_clock_nor_ages_the_deposits():
+    """5,000 came and went in 2023, but the 1,000 invested has been here for
+    two months: "since" is its date, and there is no yearly rate to give."""
+    bounced = [
+        ev("2023-01-01", "deposit", amount=5000),
+        ev("2023-01-08", "deposit", amount=-5000),
+    ]
+    start = "2025-11-01"
+    result = account([*bounced, dict(DEPOSIT, occurred_on=start), dict(BUY, occurred_on=start)])
+    assert (str(result["since"]), result["annualized_return"]) == (start, None)
+    assert result["return_on_deposits"] == pytest.approx(0.10)
+
+
+def test_deposits_that_cancel_to_the_cent_leave_nothing_to_measure_from():
+    # In floating point 979.81 + 1593.14 − 2572.95 is not quite zero, and the
+    # free share would show a return of trillions of percent.
+    events = [
+        ev("2025-01-01", "deposit", amount=979.81),
+        ev("2025-01-02", "deposit", amount=1593.14),
+        ev("2025-01-05", "deposit", amount=-2572.95),
+        ev("2025-01-06", "share_grant", "AAPL", 10),
+    ]
+    assert withheld(account(events, saved_cash=0.0)) == ["no_deposits"]
+
+
+def test_a_change_that_was_not_applied_withholds_the_return_and_hides_that_holdings_gain():
+    """100 shares bought for 900, an exchange the file does not explain, then 5
+    sold for 500. As if nothing had happened, that is a gain of 455."""
+    events = [
+        DEPOSIT,
+        ev("2025-01-01", "buy", "HALF", 100, -900),
+        ev("2025-02-03", "unapplied_change", "HALF"),
+        ev("2025-03-03", "sell", "HALF", 5, 500),
+        ev("2025-03-03", "buy", "OTHR", 1, -10),
+        ev("2025-04-03", "sell", "OTHR", 1, 15),
+    ]
+    state = lp.replay(events)
+    result = lp.realized_pnl(state, [])
+    assert [y["total"] for y in result["years"]] == [5.0]
+    assert result["excluded"] == [{"name": "HALF", "reason": "change_not_applied"}]
+    saved = account(events, holdings={"HALF": {"shares": 95}}, saved_cash=605.0)
+    assert withheld(saved) == ["change_not_applied"]
+    # A change the file ties to no ticker is still a change.
+    unnamed = account([DEPOSIT, BUY, ev("2025-02-03", "unapplied_change")])
+    assert withheld(unnamed) == ["change_not_applied"]
+
+
+def test_a_withdrawal_that_was_cancelled_never_left():
+    result = account(
+        [
+            DEPOSIT,
+            BUY,
+            ev("2025-05-01", "withdrawal", amount=-50),
+            ev("2025-05-02", "withdrawal", amount=50),
+        ]
+    )
+    assert (result["deposited"], result["withdrawn"], result["gain"]) == (1000.0, 0.0, 100.0)
+
+
+def test_a_broker_bonus_is_gain_not_money_put_in():
+    result = account([DEPOSIT, BUY, ev("2025-06-01", "bonus", amount=25)], saved_cash=125.0, equity=1125.0)  # fmt: skip
+    assert result["ledger_cash"] == 125.0
+    assert (result["deposited"], result["gain"]) == (1000.0, 125.0)
 
 
 @pytest.mark.parametrize("equity,expected", [(800.0, -0.2), (-50.0, -1.05)])
@@ -535,8 +639,9 @@ def test_a_split_of_shares_the_history_never_saw_is_left_out():
     assert result["excluded"] == [{"name": "NVDA", "reason": "history_starts_mid_position"}]
 
 
-def test_granted_shares_sold_the_same_day_are_cost_unknown_not_oversold():
+def test_granted_shares_sold_the_same_day_are_all_gain_not_oversold():
     result = realized(
         ev("2025-01-02", "sell", "AAPL", 1, 15), ev("2025-01-02", "share_grant", "AAPL", 1)
     )
-    assert result["excluded"] == [{"name": "AAPL", "reason": "cost_unknown"}]
+    assert result["excluded"] == []
+    assert result["years"][0]["stocks"] == 15.0

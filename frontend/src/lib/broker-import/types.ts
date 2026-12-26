@@ -19,8 +19,6 @@ export type ImportedPosition = {
   first_trade: string | null;
   last_trade: string | null;
   trades: number;
-  /** Closed round-trips of this ticker. */
-  realized_pnl: number | null;
 };
 
 export type ImportedOption = {
@@ -31,7 +29,7 @@ export type ImportedOption = {
   expiry: string;
   side: "long" | "short";
   contracts: number;
-  /** Net premium per share paid (long) or received (short). */
+  /** Premium per share paid (long) or received (short) for the open contracts. */
   avg_premium: number | null;
   opened: string | null;
 };
@@ -42,9 +40,9 @@ export type ImportSummary = {
   dividends: number;
   interest: number;
   margin_interest: number;
+  /** Paid by the broker for depositing or holding money there. */
+  bonuses: number;
   fees: number;
-  realized_pnl_stocks: number;
-  realized_pnl_options: number;
   closed_tickers: string[];
   date_from: string | null;
   date_to: string | null;
@@ -66,9 +64,11 @@ export type LedgerKind =
   | "dividend"
   | "interest"
   | "margin_interest"
+  | "bonus"
   | "fee"
   | "deposit"
   | "withdrawal"
+  | "unapplied_change"
   | "shares_transferred_in"
   | "shares_transferred_out"
   | "split"
@@ -87,7 +87,10 @@ export type LedgerEvent = {
   /** Shares or contracts. Signed only for `split` (a reverse split removes shares). */
   quantity: number | null;
   price: number | null;
-  /** Signed cash effect on the account: in is positive, out is negative. */
+  /**
+   * Signed cash effect on the account: in is positive, out is negative. A
+   * negative deposit is one that was cancelled or returned.
+   */
   amount: number | null;
   option_type: "call" | "put" | null;
   strike: number | null;

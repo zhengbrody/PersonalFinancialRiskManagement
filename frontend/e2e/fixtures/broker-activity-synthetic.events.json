@@ -81,9 +81,66 @@
     "amount": 6
   },
   {
+    "occurred_on": "2025-06-27",
+    "kind": "deposit",
+    "amount": 700
+  },
+  {
     "occurred_on": "2025-06-30",
     "kind": "interest",
     "amount": 1.25
+  },
+  {
+    "occurred_on": "2025-07-01",
+    "kind": "deposit",
+    "amount": -700
+  },
+  {
+    "occurred_on": "2025-07-02",
+    "kind": "dividend",
+    "ticker": "ZZTA",
+    "amount": 1
+  },
+  {
+    "occurred_on": "2025-07-03",
+    "kind": "dividend",
+    "ticker": "ZZTA",
+    "amount": 1.2
+  },
+  {
+    "occurred_on": "2025-07-07",
+    "kind": "deposit",
+    "amount": 30
+  },
+  {
+    "occurred_on": "2025-07-08",
+    "kind": "withdrawal",
+    "amount": -20
+  },
+  {
+    "occurred_on": "2025-07-09",
+    "kind": "fee",
+    "amount": 0.25
+  },
+  {
+    "occurred_on": "2025-07-10",
+    "kind": "bonus",
+    "amount": 1.5
+  },
+  {
+    "occurred_on": "2025-07-11",
+    "kind": "bonus",
+    "amount": 2
+  },
+  {
+    "occurred_on": "2025-07-14",
+    "kind": "withdrawal",
+    "amount": -100
+  },
+  {
+    "occurred_on": "2025-07-14",
+    "kind": "fee",
+    "amount": -1.75
   },
   {
     "occurred_on": "2025-07-15",

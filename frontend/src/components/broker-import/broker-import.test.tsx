@@ -31,7 +31,6 @@ const ACTIVITY: ImportResult = {
       first_trade: "2025-01-02",
       last_trade: "2025-06-03",
       trades: 4,
-      realized_pnl: 12.3,
     },
     {
       ticker: "QQXB",
@@ -42,7 +41,6 @@ const ACTIVITY: ImportResult = {
       first_trade: null,
       last_trade: "2025-04-01",
       trades: 1,
-      realized_pnl: null,
     },
   ],
   options: [
@@ -62,9 +60,8 @@ const ACTIVITY: ImportResult = {
     dividends: 14.2,
     interest: 3.1,
     margin_interest: 27.45,
+    bonuses: 6.05,
     fees: 0.4,
-    realized_pnl_stocks: 120.5,
-    realized_pnl_options: -40,
     closed_tickers: ["OLDX"],
     date_from: "2024-10-23",
     date_to: "2026-11-30",
@@ -134,13 +131,42 @@ describe("broker import review", () => {
     // warnings verbatim
     expect(within(review).getByText("QQXB arrived by transfer, so its cost is not in this file.")).toBeInTheDocument();
     // context figures exactly as parsed
-    expect(within(review).getByText("+$120.50")).toBeInTheDocument();
-    expect(within(review).getByText("−$40.00")).toBeInTheDocument();
     expect(within(review).getByText("$27.45")).toBeInTheDocument();
+    expect(within(review).getByText("$6.05")).toBeInTheDocument();
     expect(within(review).getByText("OLDX")).toBeInTheDocument();
     // review only — the form is still the blank starter row
     expect(val("Ticker 1")).toBe("");
     expect(screen.queryByLabelText("Ticker 2")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["2026-12-05", true],
+    ["2026-12-06", false],
+  ])("a file that stops on %s is called old on 12-12: %s", async (date_to, stale) => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-12T18:00:00Z"));
+    renderForm();
+    const review = await upload({ ...ACTIVITY, summary: { ...ACTIVITY.summary!, date_to } });
+    const note = within(review).queryByTestId("broker-import-stale");
+    if (stale) expect(note).toHaveTextContent("The last transaction in this file was on 2026-12-05, 7 days ago.");
+    else expect(note).not.toBeInTheDocument();
+  });
+
+  it("a file with margin interest asks for the loan, before and after adding", async () => {
+    renderForm();
+    const review = await upload(ACTIVITY);
+    expect(within(review).getByTestId("broker-import-borrowed")).toHaveTextContent(/enter the loan/);
+    expect(within(review).getByText(/Coins you hold at Robinhood are not in this file/)).toBeInTheDocument();
+    fireEvent.click(within(review).getByRole("button", { name: /Add 3 positions/ }));
+    expect(screen.getByRole("status")).toHaveTextContent("if you still owe your broker, fill in “Margin loan” before you save");
+    expect(val("Margin loan")).toBe(""); // asked for, never filled in
+  });
+
+  it("does not say so when the file shows no borrowing", async () => {
+    renderForm();
+    const review = await upload({ ...ACTIVITY, summary: { ...ACTIVITY.summary!, margin_interest: 0 } });
+    expect(within(review).queryByTestId("broker-import-borrowed")).not.toBeInTheDocument();
+    fireEvent.click(within(review).getByRole("button", { name: /Add 3 positions/ }));
+    expect(screen.getByRole("status")).not.toHaveTextContent("Margin loan");
   });
 
   it("adds the included rows; an unknown cost stays blank, never 0", async () => {
@@ -193,12 +219,12 @@ describe("broker import review", () => {
     expect(val("Side 3")).toBe("long");
   });
 
-  it("a holding with incomplete history is marked on its row and left out until the user opts in", async () => {
+  it.each(["history_incomplete", "row_unparsed", "conversion_review"])("a holding whose share count the file cannot establish (%s) is marked and left out until the user opts in", async (code) => {
     renderForm();
     const review = await upload({
       ...ACTIVITY,
       warnings: [
-        { code: "history_incomplete", message: "History starts mid-position.", count: 1, tickers: ["QQXB"] },
+        { code, message: "Check this holding.", count: 1, tickers: ["QQXB"] },
       ],
     });
     const row = within(review).getByTestId("import-row-QQXB");
@@ -278,6 +304,28 @@ describe("broker import review", () => {
     expect(val("Ticker 3")).toBe("QQXB"); // appended
   });
 
+  it("a merge names what it keeps that the file does not show as open", async () => {
+    const option = { kind: "option", ticker: "ZZTA", shares: "2", avg_cost: "", option_type: "put", strike: "35", expiry: "2027-01-15" } as const;
+    renderForm({
+      ...WITH_ROWS,
+      rows: [
+        ...WITH_ROWS.rows, // ZZTA is in the file; KEEP is not
+        { ...option, option_side: "short" }, // open in the file
+        { ...option, option_side: "long" }, // the other side is not
+        { kind: "crypto", ticker: "BTC-USD", shares: "0.1", avg_cost: "" }, // never in such a file
+        { ticker: "BLANK", shares: "", avg_cost: "", kind: "equity" },
+      ],
+    });
+    const review = await upload(ACTIVITY);
+    const note = () => within(review).queryByTestId("broker-import-kept");
+    expect(note()).toHaveTextContent("does not show as open: KEEP, ZZTA 35 put 2027-01-15. Delete any");
+    // Leaving a row of the file out does not make it "not in the file".
+    fireEvent.click(within(review).getByRole("checkbox", { name: "Include ZZTA" }));
+    expect(note()).toHaveTextContent("open: KEEP, ZZTA 35 put");
+    fireEvent.click(within(review).getByRole("radio", { name: /Replace all/ }));
+    expect(note()).not.toBeInTheDocument();
+  });
+
   it("replace-all drops the rows that were in the form", async () => {
     renderForm(WITH_ROWS);
     const review = await upload({ ...ACTIVITY, options: [] });
@@ -341,6 +389,10 @@ describe("broker import review", () => {
     });
     expect(within(review).getByTestId("broker-import-detected")).toHaveTextContent("holdings snapshot");
     expect(within(review).getByText("as reported in file")).toBeInTheDocument();
+    // A snapshot has no dates, borrowing or missing coins to talk about.
+    for (const note of [/Coins you hold/, /last transaction in this file/, /margin interest/]) {
+      expect(within(review).queryByText(note)).not.toBeInTheDocument();
+    }
     fireEvent.click(within(review).getByRole("button", { name: /Add 1 position/ }));
     expect(val("Avg cost 1")).toBe("41.2");
   });

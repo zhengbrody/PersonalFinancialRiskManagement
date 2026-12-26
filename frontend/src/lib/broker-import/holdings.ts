@@ -152,7 +152,6 @@ export function importHoldingsSnapshot(table: string[][]): ImportResult | null {
       first_trade: null,
       last_trade: null,
       trades: 0,
-      realized_pnl: null,
     };
   });
 

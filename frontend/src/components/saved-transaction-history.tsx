@@ -43,6 +43,7 @@ const COLUMNS: { key: CashColumn; label: string }[] = [
   { key: "dividends", label: "Dividends" },
   { key: "interest", label: "Interest" },
   { key: "margin_interest", label: "Margin interest" },
+  { key: "bonuses", label: "Bonuses" },
   { key: "fees", label: "Fees" },
 ];
 
@@ -56,7 +57,9 @@ export function SavedTransactionHistory({ portfolioId }: { portfolioId: string |
   const data = overview.data;
   return (
     <>
-      {data && data.events > 0 && <LedgerPerformanceCard portfolioId={portfolioId} />}
+      {data && data.events > 0 && (
+        <LedgerPerformanceCard portfolioId={portfolioId} through={data.last_on} />
+      )}
       <Card data-testid="saved-transaction-history">
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Recorded cash activity</CardTitle>
@@ -83,7 +86,7 @@ export function SavedTransactionHistory({ portfolioId }: { portfolioId: string |
                 {data.events.toLocaleString("en-US")} transactions · {data.first_on} → {data.last_on}
               </p>
               <div className="max-w-full overflow-x-auto rounded-md border border-border">
-                <table className="w-full min-w-[640px] text-sm">
+                <table className="w-full min-w-[720px] text-sm">
                   <thead>
                     <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
                       <th scope="col" className="px-3 py-2">
@@ -113,7 +116,8 @@ export function SavedTransactionHistory({ portfolioId }: { portfolioId: string |
                 </table>
               </div>
               <p className="text-xs text-muted-foreground">
-                Money into the account is positive and money out is negative.
+                Money into the account is positive and money out is negative. A transfer that
+                was cancelled or returned is taken back off on the day that happened.
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <Button

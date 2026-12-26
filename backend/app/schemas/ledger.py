@@ -1,7 +1,7 @@
-"""Transaction ledger contracts (migration 0021).
+"""Transaction ledger contracts (migrations 0021 and 0023).
 
 The request model validates shape, enums and numeric bounds only. The rules
-that relate fields to each other (a deposit is money in, an option event names
+that relate fields to each other (a cash event states an amount, an option event names
 its whole contract, ...) live in ONE place, the table's CHECK constraints, and
 the API reports a violation of them as 422.
 """
@@ -28,9 +28,11 @@ LedgerKind = Literal[
     "dividend",
     "interest",
     "margin_interest",
+    "bonus",
     "fee",
     "deposit",
     "withdrawal",
+    "unapplied_change",
     "shares_transferred_in",
     "shares_transferred_out",
     "split",
@@ -84,7 +86,8 @@ class LedgerBatchOut(BaseModel):
 
 class LedgerYearOut(BaseModel):
     """One calendar year of recorded cash activity. Every figure is a plain sum
-    of saved events; none is an estimate. Outflows are negative."""
+    of saved events; none is an estimate. Outflows are negative. A deposit that
+    was cancelled or returned is taken off ``deposits``."""
 
     year: int
     deposits: float
@@ -93,6 +96,7 @@ class LedgerYearOut(BaseModel):
     dividends: float
     interest: float
     margin_interest: float
+    bonuses: float
     fees: float
     events: int
 
@@ -138,7 +142,11 @@ class RealizedExclusionOut(BaseModel):
 
     name: str
     reason: Literal[
-        "history_starts_mid_position", "cost_unknown", "quantity_unknown", "holdings_differ"
+        "history_starts_mid_position",
+        "cost_unknown",
+        "quantity_unknown",
+        "change_not_applied",
+        "holdings_differ",
     ]
 
 
@@ -150,6 +158,7 @@ class RealizedPnlOut(BaseModel):
 AccountReturnReason = Literal[
     "no_deposits",
     "shares_transferred",
+    "change_not_applied",
     "cash_not_stated",
     "holdings_differ",
     "cash_differs",

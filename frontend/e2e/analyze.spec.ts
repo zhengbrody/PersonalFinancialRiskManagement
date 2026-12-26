@@ -102,7 +102,7 @@ test.describe("analyze workspace", () => {
       body: JSON.stringify({ data, error: null, meta: { request_id: "e2e" } }),
     });
     const year = { year: 2025, deposits: 10000, withdrawals: 0, net_contributions: 10000,
-      dividends: 12, interest: 0, margin_interest: 0, fees: 0, events: 3 }; // prettier-ignore
+      dividends: 12, interest: 0, margin_interest: 0, bonuses: 0, fees: 0, events: 3 }; // prettier-ignore
     await page.route("**/api/v1/portfolios/*/transactions", (route) =>
       route.fulfill(json({
         batches: [{ id: "b1", source: "robinhood_activity", date_from: "2025-01-02",

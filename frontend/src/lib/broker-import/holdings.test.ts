@@ -44,7 +44,6 @@ describe("holdings snapshot", () => {
       first_trade: null,
       last_trade: null,
       trades: 0,
-      realized_pnl: null,
     });
     expect(r.positions[1]).toMatchObject({ shares: 2.5, avg_cost: 30 });
     expect(r.warnings.find((w) => w.code === "snapshot_rows_skipped")).toMatchObject({ count: 3 });
