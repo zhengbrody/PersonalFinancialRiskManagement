@@ -38,4 +38,26 @@ test.describe("auth-gated core flow", () => {
     await expect(page.getByText("Your health score is 720/1000.")).toBeVisible();
     await expect(page.getByRole("textbox")).toHaveCount(1);
   });
+
+  test("a question typed before the portfolios load is kept", async ({ page }) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/v1/portfolios/me", async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.goto("/copilot");
+    const input = page.getByTestId("copilot-input");
+    await input.click();
+    await page.keyboard.type("Is my portfolio ");
+    await expect(page.getByTestId("copilot-send")).toBeDisabled();
+
+    release();
+    await expect(page.getByText("Working with My Portfolio")).toBeVisible();
+    await expect(input).toBeFocused();
+    await page.keyboard.type("too risky?");
+    await expect(input).toHaveValue("Is my portfolio too risky?");
+    await page.getByTestId("copilot-send").click();
+    await expect(page.getByText("Your health score is 720/1000.")).toBeVisible();
+  });
 });

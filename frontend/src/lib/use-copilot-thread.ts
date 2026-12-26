@@ -65,19 +65,25 @@ function restore(key: string): CopilotTurn[] {
   }));
 }
 
+const NO_TURNS: CopilotTurn[] = [];
+
+/** The thread stored under ``key``. When the key changes, nothing from the old
+ *  thread is shown, and a request still running for it can no longer write. */
 export function useCopilotThread(
   key: string,
   portfolioId: string | null,
   token: string | null,
 ) {
-  const [turns, setTurns] = useState<CopilotTurn[]>([]);
-  const [ready, setReady] = useState(false);
+  const [thread, setThread] = useState<{ key: string; turns: CopilotTurn[] } | null>(null);
+  const ready = thread?.key === key;
+  const turns = ready ? thread.turns : NO_TURNS;
   const active = useRef<AbortController | null>(null);
-  const alive = useRef(true);
+  const liveKey = useRef<string | null>(null); // null once unmounted
   const turnsRef = useRef<CopilotTurn[]>([]);
 
   const commit = useCallback(
     (next: CopilotTurn[]) => {
+      if (liveKey.current !== key) return;
       const recent = next.slice(-30);
       // Full price snapshots are much larger than summary turns. Bound local retention.
       const receipts = new Set(recent.filter((t) => t.comparison?.replay_receipt).slice(-2).map((t) => t.id));
@@ -86,26 +92,25 @@ export function useCopilotThread(
         // disappear, and the card must explain that rather than going silent.
         ? { ...t, receiptEvicted: true, comparison: { ...t.comparison, replay_receipt: null } } : t);
       turnsRef.current = retained;
-      setTurns(retained);
+      setThread({ key, turns: retained });
       writeSession(key, retained);
     },
     [key],
   );
 
   useEffect(() => {
-    alive.current = true;
+    liveKey.current = key;
     const stored = restore(key);
     turnsRef.current = stored;
-    setTurns(stored);
-    setReady(true);
+    setThread({ key, turns: stored });
     return () => {
-      alive.current = false;
+      liveKey.current = null;
       active.current?.abort();
+      active.current = null;
     };
   }, [key]);
 
   function patch(id: string, fields: Partial<CopilotTurn>) {
-    if (!alive.current) return;
     commit(
       turnsRef.current.map((t) => (t.id === id ? { ...t, ...fields } : t)),
     );

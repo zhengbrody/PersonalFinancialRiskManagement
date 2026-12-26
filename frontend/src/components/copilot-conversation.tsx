@@ -32,12 +32,20 @@ export function CopilotConversation({
   const { user, accessToken } = useAuth();
   const { activePortfolioId, current, switchingId, isLoading } =
     usePortfolioContext();
-  const scope = `mm:copilot:thread:v1:${user?.id ?? "anonymous"}:${activePortfolioId ?? "none"}`;
-  // Remount before painting a changed identity; page and floating use one partition.
+  const userId = user?.id ?? "anonymous";
+  // Another account or another book starts a new window before anything is
+  // painted. The first book to arrive does not: the reader may already be
+  // typing, and a new window would drop the text and the cursor.
+  const [opened, setOpened] = useState({ userId, book: activePortfolioId, window: 0 });
+  if (opened.userId !== userId || opened.book !== activePortfolioId) {
+    const firstBook = opened.userId === userId && opened.book === null;
+    setOpened({ userId, book: activePortfolioId, window: opened.window + (firstBook ? 0 : 1) });
+  }
   return (
     <Conversation
-      key={scope}
-      scope={scope}
+      key={opened.window}
+      // Page and floating use one partition.
+      scope={`mm:copilot:thread:v1:${userId}:${activePortfolioId ?? "none"}`}
       token={accessToken}
       portfolioId={activePortfolioId}
       portfolioName={current?.name ?? null}

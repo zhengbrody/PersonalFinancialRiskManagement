@@ -1,17 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQuery } from "@/test-utils";
 import { riskCheckSchema } from "@/lib/risk-check";
+import { useCopilotThread } from "@/lib/use-copilot-thread";
 
-const identity = { userId: "u1", portfolioId: "p1" };
+const identity: { userId: string; portfolioId: string | null; loading: boolean } = {
+  userId: "u1",
+  portfolioId: "p1",
+  loading: false,
+};
 vi.mock("@/lib/auth-context", () => ({
   useAuth: () => ({ user: { id: identity.userId }, accessToken: "jwt" }),
 }));
 vi.mock("@/lib/portfolio-context", () => ({
   usePortfolioContext: () => ({
     activePortfolioId: identity.portfolioId,
-    current: { name: identity.portfolioId },
+    current: identity.portfolioId ? { name: identity.portfolioId } : null,
+    isLoading: identity.loading,
   }),
 }));
 import { CopilotConversation } from "./copilot-conversation";
@@ -77,6 +83,7 @@ beforeEach(() => {
   sessionStorage.clear();
   identity.userId = "u1";
   identity.portfolioId = "p1";
+  identity.loading = false;
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -333,6 +340,107 @@ describe("single-window Copilot", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop waiting" }));
     await screen.findByText(/Stopped waiting/);
     expect(screen.queryByText("Coverage first")).not.toBeInTheDocument();
+  });
+  describe("the active book arrives after the page", () => {
+    const box = () => screen.getByLabelText<HTMLTextAreaElement>("Ask your Portfolio Copilot");
+    const loadingBook = () => Object.assign(identity, { portfolioId: null, loading: true });
+    const bookArrives = () => Object.assign(identity, { portfolioId: "p1", loading: false });
+
+    it("keeps the input, its text and the focus, and asks about that book", async () => {
+      const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(envelope(answer));
+      const user = userEvent.setup();
+      loadingBook();
+      const view = renderWithQuery(<CopilotConversation />);
+      const typedInto = box();
+      await user.type(typedInto, "Explain exp");
+      expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+
+      bookArrives();
+      view.rerender(<CopilotConversation />);
+      expect(box()).toBe(typedInto);
+      expect(typedInto).toHaveFocus();
+      await user.keyboard("ected shortfall");
+      expect(typedInto).toHaveValue("Explain expected shortfall");
+
+      await user.click(screen.getByRole("button", { name: "Ask" }));
+      await screen.findByText("Expected shortfall describes the tail.");
+      expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toMatchObject({
+        message: "Explain expected shortfall",
+        expected_portfolio_id: "p1",
+      });
+      expect(sessionStorage.getItem("mm:copilot:thread:v1:u1:p1")).toContain("Explain expected shortfall");
+      expect(sessionStorage.getItem("mm:copilot:thread:v1:u1:none")).toBeNull();
+    });
+    it("shows that book's saved thread, not the one kept without a book", async () => {
+      const saved = (question: string) =>
+        JSON.stringify([{ id: question, question, kind: "answer", status: "completed", answer }]);
+      sessionStorage.setItem("mm:copilot:thread:v1:u1:none", saved("Asked without a book"));
+      sessionStorage.setItem("mm:copilot:thread:v1:u1:p1", saved("Asked about p1"));
+      loadingBook();
+      const view = renderWithQuery(<CopilotConversation />);
+      bookArrives();
+      view.rerender(<CopilotConversation />);
+      expect(await screen.findByText("Asked about p1")).toBeInTheDocument();
+      expect(screen.queryByText("Asked without a book")).not.toBeInTheDocument();
+    });
+    it("never paints one thread under another's key, not even for one frame", () => {
+      sessionStorage.setItem("one", JSON.stringify([{ id: "a", question: "Asked in one", kind: "answer", status: "completed" }]));
+      const painted: [key: string, ready: boolean, turns: number][] = [];
+      const hook = renderHook(
+        ({ key }) => {
+          const thread = useCopilotThread(key, null, null);
+          painted.push([key, thread.ready, thread.turns.length]);
+        },
+        { initialProps: { key: "one" } },
+      );
+      hook.rerender({ key: "two" });
+      expect(painted).toContainEqual(["one", true, 1]);
+      expect(painted.filter(([key]) => key === "two")).toEqual([["two", false, 0], ["two", true, 0]]);
+    });
+    it("does not mix in a question still being answered without a book", async () => {
+      let resolve!: (r: Response) => void;
+      const fetch = vi.spyOn(globalThis, "fetch").mockImplementationOnce(
+        () => new Promise((r) => { resolve = r; }),
+      );
+      Object.assign(identity, { portfolioId: null, loading: false }); // the list could not be read
+      const view = renderWithQuery(<CopilotConversation initialQuestion="Asked without a book" />);
+      fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+      const kept = sessionStorage.getItem("mm:copilot:thread:v1:u1:none");
+      expect(kept).toContain("Asked without a book");
+
+      bookArrives();
+      view.rerender(<CopilotConversation initialQuestion="Asked without a book" />);
+      expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      // The book is usable at once, while the old request has yet to settle.
+      fetch.mockResolvedValue(envelope({ copilot_check: check }));
+      fireEvent.click(screen.getByRole("button", { name: "Check my portfolio" }));
+      await screen.findByText("Coverage first");
+      resolve(envelope(answer));
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect(screen.queryByText("Expected shortfall describes the tail.")).not.toBeInTheDocument();
+      expect(sessionStorage.getItem("mm:copilot:thread:v1:u1:none")).toBe(kept);
+      expect(sessionStorage.getItem("mm:copilot:thread:v1:u1:p1")).not.toContain("Asked without a book");
+    });
+    it.each([
+      ["another book", { portfolioId: "p2" }],
+      ["another account", { userId: "u2" }],
+      ["no book, after the last one is deleted", { portfolioId: null }],
+    ])("starts from scratch for %s", async (_name, change) => {
+      const view = renderWithQuery(<CopilotConversation />);
+      await userEvent.type(box(), "Typed for p1");
+      Object.assign(identity, change);
+      view.rerender(<CopilotConversation />);
+      expect(box()).toHaveValue("");
+    });
+    it("does not hand what one account typed to the next", async () => {
+      loadingBook();
+      const view = renderWithQuery(<CopilotConversation />);
+      await userEvent.type(box(), "Private question");
+      Object.assign(identity, { userId: "u2", portfolioId: "p2", loading: false });
+      view.rerender(<CopilotConversation />);
+      expect(box()).toHaveValue("");
+    });
   });
   it("does not submit on IME Enter", () => {
     const fetch = vi.spyOn(globalThis, "fetch");
