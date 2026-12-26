@@ -1,5 +1,5 @@
 /**
- * Saved transaction history (the backend "ledger", migration 0021).
+ * Saved transaction history (the backend "ledger", migrations 0021 and 0023).
  *
  * Saving is opt-in per import and gated at build time; with the gate off no
  * request here is ever made. Every figure these hooks return is computed by the
@@ -13,7 +13,7 @@ import { useAuth } from "@/lib/auth-context";
 import type { LedgerEvent } from "@/lib/broker-import";
 import { csvCell, downloadTextFile } from "@/lib/portfolio-export";
 
-/** Build-time gate. Turn on only after migration 0021 is applied. Default off. */
+/** Build-time gate. Turn on only after both migrations are applied. Default off. */
 export function isTransactionHistoryEnabled(): boolean {
   return process.env.NEXT_PUBLIC_TRANSACTION_HISTORY_ENABLED === "true";
 }
@@ -54,6 +54,7 @@ const yearSchema = z.object({
   dividends: z.number(),
   interest: z.number(),
   margin_interest: z.number(),
+  bonuses: z.number(),
   fees: z.number(),
   events: z.number(),
 });

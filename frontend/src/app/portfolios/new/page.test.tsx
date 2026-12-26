@@ -250,7 +250,7 @@ describe("NewPortfolioPage", () => {
       broker: "Robinhood",
       positions: [
         { ticker: "ZETA", shares: 10, avg_cost: 100, cost_method: "diluted", invested: 1000,
-          first_trade: "2026-01-05", last_trade: "2026-01-05", trades: 1, realized_pnl: 0 },
+          first_trade: "2026-01-05", last_trade: "2026-01-05", trades: 1 },
       ],
       options: [],
       summary: null,

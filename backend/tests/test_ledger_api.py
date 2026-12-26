@@ -3,6 +3,8 @@ and that nothing sensitive is echoed. The database is a fake here; the real
 rules are proven in test_transaction_ledger_postgres.py."""
 
 import logging
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
@@ -116,6 +118,18 @@ def test_every_endpoint_requires_a_signed_in_user(test_client, db, method, path)
     kwargs = {"json": {"source": "robinhood_activity", "events": [BUY]}} if method == "post" else {}
     assert getattr(test_client, method)(URL + path, **kwargs).status_code == 401
     assert db.calls == []
+
+
+def test_the_api_admits_exactly_the_kinds_the_database_does():
+    # A kind only one of them knows has the user's whole import refused.
+    from typing import get_args
+
+    from backend.app.schemas.ledger import LedgerKind
+
+    root = Path(__file__).resolve().parents[2]
+    sql = (root / "supabase/migrations/0023_ledger_bonus_and_undone_transfers.sql").read_text()
+    listed = sql.split("check (kind in (")[1].split("))")[0]
+    assert set(re.findall(r"'(\w+)'", listed)) == set(get_args(LedgerKind))
 
 
 def test_import_passes_the_callers_token_and_typed_events_to_the_database(test_client, db, auth):
@@ -257,13 +271,15 @@ def test_overview_folds_the_database_totals_by_year(test_client, db, auth):
          "first_on": "2025-05-01", "last_on": "2025-05-01"},
         {"year": 2025, "kind": "margin_interest", "events": 3, "amount": -12.5,
          "first_on": "2025-03-01", "last_on": "2025-05-01"},
+        {"year": 2025, "kind": "bonus", "events": 1, "amount": 7.25,
+         "first_on": "2025-04-01", "last_on": "2025-04-01"},
         {"year": 2025, "kind": "split", "events": 1, "amount": None,
          "first_on": "2025-08-01", "last_on": "2025-08-01"},
         {"year": 2025, "kind": "buy", "events": 4, "amount": -800,
          "first_on": "2025-01-03", "last_on": "2025-06-01"},
     ]  # fmt: skip
     data = test_client.get(URL, headers=auth).json()["data"]
-    assert data["events"] == 12
+    assert data["events"] == 13
     assert (data["first_on"], data["last_on"]) == ("2024-12-10", "2025-08-01")
     assert [y["year"] for y in data["years"]] == [2025, 2024]
     assert data["years"][0] == {
@@ -274,8 +290,9 @@ def test_overview_folds_the_database_totals_by_year(test_client, db, auth):
         "dividends": 0.0,
         "interest": 0.0,
         "margin_interest": -12.5,
+        "bonuses": 7.25,
         "fees": 0.0,
-        "events": 11,  # trades and the split are counted, but add to no cash total
+        "events": 12,  # trades and the split are counted, but add to no cash total
     }
     assert data["batches"][0]["rows_stored"] == 6
     # Both reads are scoped to this portfolio.

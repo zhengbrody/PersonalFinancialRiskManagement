@@ -40,7 +40,7 @@ test.describe("broker import", () => {
     const review = page.getByTestId("broker-import-review");
     await expect(review).toBeVisible();
     await expect(review.getByTestId("broker-import-detected")).toHaveText(
-      "Robinhood account activity · 2025-03-03 → 2025-07-15 · 12 of 12 rows used",
+      "Robinhood account activity · 2025-03-03 → 2025-07-15 · 25 of 25 rows used",
     );
 
     // positions: diluted cost (ZZTA: 400 + 230 − 150 = 480 over 12 shares = 40)
@@ -56,10 +56,14 @@ test.describe("broker import", () => {
     await expect(legs.filter({ hasText: "QQXB" })).toContainText("Buy");
     // context only
     await expect(review).toContainText("MMVX");
-    await expect(review).toContainText("+$20.00");
+    await expect(review).toContainText("$3.50"); // bonuses
     await expect(review.getByTestId("broker-import-cash-note")).toContainText(
       "An activity file can't tell us your current cash or margin loan",
     );
+    await expect(review.getByTestId("broker-import-borrowed")).toBeVisible();
+    await expect(review.getByTestId("broker-import-stale")).toContainText("was on 2025-07-15");
+    // Every row of the fixture is of a type we read.
+    await expect(review.getByRole("list", { name: "Import warnings" })).toHaveCount(0);
 
     // review step has not touched the form
     await expect(page.getByLabel("Ticker 1")).toHaveValue("");
@@ -141,7 +145,7 @@ test.describe("broker import", () => {
     const review = page.getByTestId("broker-import-review");
     await review.getByRole("checkbox", { name: /Net contributed capital/ }).check();
     await review.getByRole("button", { name: /Add 4 positions/ }).click();
-    await expect(page.getByLabel("Net contributed capital")).toHaveValue("5000");
+    await expect(page.getByLabel("Net contributed capital")).toHaveValue("4910");
     await expect(page.getByLabel("Margin loan")).toHaveValue("0");
     await expect(page.getByLabel("Settled cash (not buying power)")).toHaveValue("0");
   });
@@ -184,7 +188,7 @@ test.describe("broker import", () => {
     await page.getByLabel("Portfolio name").fill("Imported");
     await page.getByLabel("Broker export file").setInputFiles(FIXTURE);
     const review = page.getByTestId("broker-import-review");
-    const optIn = review.getByRole("checkbox", { name: /Also save this file's 12 transactions/ });
+    const optIn = review.getByRole("checkbox", { name: /Also save this file's 23 transactions/ });
     await expect(optIn).not.toBeChecked();
     if (opts.tick) await optIn.check();
     await review.getByRole("button", { name: /Add 4 positions/ }).click();
@@ -204,7 +208,7 @@ test.describe("broker import", () => {
     expect(imports).toHaveLength(1);
     expect(imports[0].url).toContain(`/api/v1/portfolios/${NEW_ID}/transactions/import`);
     expect(imports[0].body.source).toBe("robinhood_activity");
-    expect(imports[0].body.events).toHaveLength(12);
+    expect(imports[0].body.events).toHaveLength(23);
     // Oldest first, and only stated fields are sent.
     const first = imports[0].body.events[0];
     expect(first.occurred_on).toBe("2025-03-03");

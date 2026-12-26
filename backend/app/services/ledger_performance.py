@@ -3,7 +3,8 @@
 **Realized P&L** matches closing trades to opening trades first-in, first-out.
 The ledger records a date but no time, so a day's purchases of one security are
 pooled at their average price and come before that day's sales: the result never
-depends on the order rows arrive in. A security whose history does not
+depends on the order rows arrive in. Shares the broker gave away were bought for
+nothing, so all of what they sold for is gain. A security whose history does not
 establish what was paid, or does not add up to what the user holds, is left out
 entirely and named, never estimated. It is not a tax figure: wash sales and
 other adjustments are not modelled.
@@ -123,9 +124,14 @@ class Replay:
     # A trade with no stated cash amount: the cash total cannot be trusted.
     cash_complete: bool
     has_share_transfers: bool
+    # A merger or the like whose effect on a holding the file does not give.
+    has_unapplied_changes: bool
     # Shares that arrived free count as gains.
     has_share_grants: bool
-    flows: list[tuple[date, float]]
+    # Money the owner moved in (+) and out (-). A deposit that was cancelled or
+    # returned later is not among them.
+    deposits: list[tuple[date, float]]
+    withdrawals: list[tuple[date, float]]
 
 
 def _security(event: Event) -> Security:
@@ -139,6 +145,19 @@ def _security(event: Event) -> Security:
     return (event["ticker"],)
 
 
+def _arrived(deposits: list[tuple[date, float]]) -> list[tuple[date, float]]:
+    """``deposits`` in date order, without those a later equal and opposite
+    entry undid. One whose original is not here stays, as a negative."""
+    kept = dict(enumerate(deposits))
+    standing: dict[float, list[int]] = defaultdict(list)
+    for index, (_, amount) in enumerate(deposits):
+        if amount < 0 and standing[-amount]:
+            del kept[standing[-amount].pop()], kept[index]
+        else:
+            standing[amount].append(index)
+    return list(kept.values())
+
+
 def _per_unit(event: Event) -> Optional[float]:
     if event.get("amount") is None:
         return None
@@ -149,8 +168,8 @@ def replay(events: Iterable[Event]) -> Replay:
     positions: dict[tuple[Security, int], _Position] = {}
     cash = 0.0
     cash_complete = True
-    transfers = grants = False
-    flows: list[tuple[date, float]] = []
+    transfers = grants = unapplied = False
+    moved: dict[str, list[tuple[date, float]]] = {"deposit": [], "withdrawal": []}
 
     def position(security: Security, sign: int) -> _Position:
         return positions.setdefault((security, sign), _Position(sign))
@@ -162,8 +181,8 @@ def replay(events: Iterable[Event]) -> Replay:
             amount = event.get("amount")
             if amount is not None:
                 cash += float(amount)
-            if kind in ("deposit", "withdrawal"):
-                flows.append((day, float(amount)))
+            if kind in moved:
+                moved[kind].append((day, float(amount)))
             elif kind == "split":
                 # A reverse split arrives as a removal and an addition: net them.
                 splits[_security(event)] += float(event["quantity"])
@@ -171,6 +190,10 @@ def replay(events: Iterable[Event]) -> Replay:
                 transfers = True
             elif kind == "share_grant":
                 grants = True
+            elif kind == "unapplied_change":
+                unapplied = True
+                if event.get("ticker"):
+                    position(_security(event), 1).problem = "change_not_applied"
         for security, change in splits.items():
             position(security, 1).split(change)
 
@@ -180,7 +203,16 @@ def replay(events: Iterable[Event]) -> Replay:
                 cash_complete = cash_complete and event.get("amount") is not None
             _apply(event, position, positions, day)
 
-    return Replay(positions, round(cash, 2), cash_complete, transfers, grants, flows)
+    return Replay(
+        positions,
+        round(cash, 2),
+        cash_complete,
+        transfers,
+        unapplied,
+        grants,
+        deposits=_arrived(moved["deposit"]),
+        withdrawals=moved["withdrawal"],
+    )
 
 
 _TRADED_OPTIONS = {
@@ -200,7 +232,9 @@ def _apply(event: Event, position, positions, day: date) -> None:
         position(_security(event), 1).open(quantity, _per_unit(event), day)
     elif kind == "sell":
         position(_security(event), 1).close(quantity, _per_unit(event), day.year)
-    elif kind in ("share_grant", "shares_transferred_in"):
+    elif kind == "share_grant":
+        position(_security(event), 1).open(quantity, 0.0, day)
+    elif kind == "shares_transferred_in":
         # The shares arrive without a stated cost.
         position(_security(event), 1).open(quantity, None, day)
     elif kind == "shares_transferred_out":
@@ -260,11 +294,12 @@ def realized_pnl(state: Replay, mismatched: list[str]) -> dict[str, Any]:
     their history is known to be missing something."""
     years: dict[int, dict[str, float]] = defaultdict(lambda: {"stocks": 0.0, "options": 0.0})
     excluded = {name: "holdings_differ" for name in mismatched}
+    # Both sides of a contract share a name, so find every problem first.
     for (security, _sign), position in state.positions.items():
-        name = _label(security)
         if position.problem:
-            excluded[name] = position.problem
-        if name in excluded:
+            excluded[_label(security)] = position.problem
+    for (security, _sign), position in state.positions.items():
+        if _label(security) in excluded:
             continue
         side = "stocks" if len(security) == 1 else "options"
         for year, gain in position.gains.items():
@@ -314,8 +349,8 @@ def account_return(
 
     ``price_account`` fetches prices, so it is called only once everything else
     has checked out."""
-    deposited = sum(amount for _, amount in state.flows if amount > 0)
-    contributed = sum(amount for _, amount in state.flows)
+    deposited = round(sum(amount for _, amount in state.deposits), 2)
+    withdrawn = round(-sum(amount for _, amount in state.withdrawals), 2)
     result: dict[str, Any] = {
         "available": False,
         "reasons": [],
@@ -323,8 +358,8 @@ def account_return(
         "ledger_cash": state.cash,
         "saved_cash": saved_cash,
         "since": None,
-        "deposited": round(deposited, 2),
-        "withdrawn": round(deposited - contributed, 2),
+        "deposited": deposited,
+        "withdrawn": withdrawn,
         "includes_free_shares": state.has_share_grants,
         "gain": None,
         "return_on_deposits": None,
@@ -335,6 +370,8 @@ def account_return(
         reasons.append("no_deposits")
     if state.has_share_transfers:
         reasons.append("shares_transferred")
+    if state.has_unapplied_changes:
+        reasons.append("change_not_applied")
     if not state.cash_complete:
         reasons.append("cash_not_stated")
     if mismatched:
@@ -349,13 +386,13 @@ def account_return(
     if net_equity is None:
         reasons.append("not_priced")
         return result
-    gain = net_equity - contributed
+    gain = net_equity - (deposited - withdrawn)
     result.update(
         available=True,
-        since=state.flows[0][0],
+        since=state.deposits[0][0],
         gain=round(gain, 2),
         return_on_deposits=gain / deposited,
-        annualized_return=_annualized(state.flows, net_equity, today),
+        annualized_return=_annualized(state, net_equity, today),
     )
     return result
 
@@ -375,17 +412,16 @@ def mismatches(state: Replay, holdings: dict[str, dict[str, Any]], today: date) 
     )
 
 
-def _annualized(flows: list[tuple[date, float]], value: float, today: date) -> Optional[float]:
-    """The yearly rate at which the dated flows grow to ``value``.
+def _annualized(state: Replay, value: float, today: date) -> Optional[float]:
+    """The yearly rate at which the dated deposits and withdrawals grow to ``value``.
 
     None when the average deposited dollar has been there under a year (a
     recent lump sum would make the rate absurd), and when no single rate fits."""
     by_day: dict[int, float] = defaultdict(float)  # days held -> net flow
-    for day, amount in flows:
+    for day, amount in state.deposits + state.withdrawals:
         by_day[(today - day).days] += amount
-    deposits = {held: amount for held, amount in by_day.items() if amount > 0}
-    dollar_days = sum(held * amount for held, amount in deposits.items())
-    if dollar_days < _DAYS_PER_YEAR * sum(deposits.values()):
+    dollar_days = sum((today - day).days * amount for day, amount in state.deposits)
+    if dollar_days < _DAYS_PER_YEAR * sum(amount for _, amount in state.deposits):
         return None
 
     def excess(rate: float) -> float:

@@ -11,12 +11,13 @@ import type { LedgerEvent } from "./types";
 const TODAY = new Date(2026, 5, 1);
 const run = (acts: Act[]) => importBrokerFile(rhFile(acts), { today: TODAY });
 
-const cash = (date: string, code: string, amount: string, instrument = ""): Act => ({
-  date,
-  code,
-  amount,
-  instrument,
-});
+const cash = (
+  date: string,
+  code: string,
+  amount: string,
+  instrument = "",
+  description = "",
+): Act => ({ date, code, amount, instrument, description });
 const BLANK = {
   ticker: null,
   quantity: null,
@@ -60,14 +61,47 @@ describe("activity import — events", () => {
       cash("2/4/2026", "MINT", "($4.20)"),
       cash("2/5/2026", "GOLD", "($5.00)"),
       buy("2/6/2026", "ZETA", "1.234567", "123.46"),
+      cash("2/7/2026", "ACH", "($5,000.00)", "", "ACH REVERSAL"),
+      cash("2/8/2026", "GDBP", "$2.50"),
+      cash("2/9/2026", "GMPC", "$0.25"),
+      cash("2/10/2026", "MDIV", "$0.80", "ZETA"),
     ]);
     const s = r.summary!;
     expect(sum(r.events, "deposit", "withdrawal")).toBe(s.net_deposits);
     expect(sum(r.events, "dividend")).toBe(s.dividends);
     expect(sum(r.events, "interest")).toBe(s.interest);
+    expect(sum(r.events, "bonus")).toBe(s.bonuses);
     // The summary reports these two as positive costs; the ledger keeps the sign of the cash.
     expect(sum(r.events, "margin_interest")).toBe(-s.margin_interest);
     expect(sum(r.events, "fee")).toBe(-s.fees);
+  });
+
+  it.each([
+    // [code, description, amount, instrument] → what it is
+    ["XENT_CC", "Cash back from Robinhood Credit Card", "$30.00", "", "deposit", 30],
+    ["FUTSWP", "Event Contracts Inter-Entity Cash Transfer", "$9.00", "", "deposit", 9],
+    ["FUTSWP", "Event Contracts Inter-Entity Cash Transfer", "($20.00)", "", "withdrawal", -20],
+    ["RTP", "Instant bank transfer - account ending in 0000", "($100.00)", "", "withdrawal", -100],
+    ["RTP", "Instant bank transfer - withdrawal fee", "($1.75)", "", "fee", -1.75],
+    ["GMPC", "Gold Plan Credit", "$0.25", "", "fee", 0.25],
+    ["GDBP", "Gold Deposit Boost Payment", "$1.50", "", "bonus", 1.5],
+    ["MISC", "Crypto deposit bonus", "$2.00", "", "bonus", 2],
+    ["INT", "Reverse Interest Payment", "($0.40)", "", "interest", -0.4],
+    ["MDIV", "Manufactured Div: 2 shares at 0.5", "$1.00", "ZETA", "dividend", 1],
+    ["SCAP", "Cap Gains: 12 shares at 0.1", "$1.20", "ZETA", "dividend", 1.2],
+    // Money that never arrived was not taken out, and the reverse.
+    ["ACH", "ACH REVERSAL", "($700.00)", "", "deposit", -700],
+    ["ACH", "ACH CANCEL", "($700.00)", "", "deposit", -700],
+    ["ACH", "ACH CANCEL", "$50.00", "", "withdrawal", 50],
+    ["ACH", "ACH Deposit Returned", "($700.00)", "", "deposit", -700],
+    // A transfer that mentions a fee is not one.
+    ["ACH", "ACH Withdrawal, includes $1.75 fee", "($101.75)", "", "withdrawal", -101.75],
+  ])("reads %s “%s” %s for what it is", (code, description, amount, instrument, kind, value) => {
+    const r = run([cash("2/2/2026", code, amount, instrument, description)]);
+    expect(r.events).toEqual([
+      { ...BLANK, occurred_on: "2026-02-02", kind, ticker: instrument || null, amount: value },
+    ]);
+    expect(r.warnings).toEqual([]);
   });
 
   it("records an option's whole contract and the direction of its cash", () => {
@@ -112,7 +146,8 @@ describe("activity import — events", () => {
     const r = run([
       buy("1/5/2026", "ZETA", "10", "1,000.00"),
       { date: "2/2/2026", instrument: "ZETA", code: "SPL", quantity: "10" },
-      { date: "3/2/2026", instrument: "ZETA", code: "SPR", quantity: "15S" },
+      { date: "3/2/2026", instrument: "ZETA", code: "SPR", quantity: "20S" },
+      { date: "3/2/2026", instrument: "ZETA", code: "SPR", quantity: "5" },
       cash("3/3/2026", "ACH", "$0.00"),
       { date: "3/4/2026", instrument: "ALFA", code: "ACATI", quantity: "5" },
       { date: "3/5/2026", instrument: "ALFA", code: "ACATO", quantity: "2" },
@@ -120,7 +155,8 @@ describe("activity import — events", () => {
     ]);
     expect(r.events.slice(1).map((e) => [e.kind, e.ticker, e.quantity, e.amount])).toEqual([
       ["split", "ZETA", 10, null],
-      ["split", "ZETA", -15, null],
+      ["split", "ZETA", -20, null],
+      ["split", "ZETA", 5, null],
       ["shares_transferred_in", "ALFA", 5, null],
       ["shares_transferred_out", "ALFA", 2, null],
       ["share_grant", "MIDL", 1, null],
@@ -198,6 +234,6 @@ describe("activity import — golden events for the synthetic fixture", () => {
       writeFileSync(golden, JSON.stringify(wire, null, 2) + "\n");
     }
     expect(wire).toEqual(JSON.parse(readFileSync(golden, "utf8")));
-    expect(wire).toHaveLength(12);
+    expect(wire).toHaveLength(23);
   });
 });

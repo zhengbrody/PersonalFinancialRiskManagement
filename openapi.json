@@ -460,6 +460,7 @@
               "enum": [
                 "no_deposits",
                 "shares_transferred",
+                "change_not_applied",
                 "cash_not_stated",
                 "holdings_differ",
                 "cash_differs",
@@ -12681,9 +12682,11 @@
               "dividend",
               "interest",
               "margin_interest",
+              "bonus",
               "fee",
               "deposit",
               "withdrawal",
+              "unapplied_change",
               "shares_transferred_in",
               "shares_transferred_out",
               "split",
@@ -12818,9 +12821,11 @@
               "dividend",
               "interest",
               "margin_interest",
+              "bonus",
               "fee",
               "deposit",
               "withdrawal",
+              "unapplied_change",
               "shares_transferred_in",
               "shares_transferred_out",
               "split",
@@ -13057,8 +13062,12 @@
         "type": "object"
       },
       "LedgerYearOut": {
-        "description": "One calendar year of recorded cash activity. Every figure is a plain sum\nof saved events; none is an estimate. Outflows are negative.",
+        "description": "One calendar year of recorded cash activity. Every figure is a plain sum\nof saved events; none is an estimate. Outflows are negative. A deposit that\nwas cancelled or returned is taken off ``deposits``.",
         "properties": {
+          "bonuses": {
+            "title": "Bonuses",
+            "type": "number"
+          },
           "deposits": {
             "title": "Deposits",
             "type": "number"
@@ -13104,6 +13113,7 @@
           "dividends",
           "interest",
           "margin_interest",
+          "bonuses",
           "fees",
           "events"
         ],
@@ -17858,6 +17868,7 @@
               "history_starts_mid_position",
               "cost_unknown",
               "quantity_unknown",
+              "change_not_applied",
               "holdings_differ"
             ],
             "title": "Reason",

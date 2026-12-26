@@ -61,7 +61,6 @@ describe("robinhood activity — diluted cost", () => {
       trades: 3,
       first_trade: "2026-01-05",
       last_trade: "2026-02-03",
-      realized_pnl: 0,
     });
   });
 
@@ -92,28 +91,22 @@ describe("robinhood activity — diluted cost", () => {
     const newest = run(acts);
     const oldest = run(acts, { oldestFirst: true });
     expect(newest.positions).toEqual(oldest.positions);
-    expect(pos(newest, "ORDR")).toMatchObject({ shares: 4, avg_cost: 120, realized_pnl: 100 });
+    expect(pos(newest, "ORDR")).toMatchObject({ shares: 4, avg_cost: 120 });
     expect(warning(newest, "history_incomplete")).toBeUndefined();
   });
 
-  it("books realized P&L on sell-to-zero and starts a fresh cost on re-entry", () => {
+  it("starts a fresh cost on re-entry after selling to zero", () => {
     const r = run([
       buy("1/5/2026", "QRX", "10", "500.00"),
       sell("2/5/2026", "QRX", "10", "650.00"),
       buy("3/5/2026", "QRX", "4", "400.00"),
     ]);
     // Not (−150 + 400) / 4 = 62.5: the closed round-trip does not dilute.
-    expect(pos(r, "QRX")).toMatchObject({
-      shares: 4,
-      invested: 400,
-      avg_cost: 100,
-      realized_pnl: 150,
-    });
-    expect(r.summary!.realized_pnl_stocks).toBe(150);
+    expect(pos(r, "QRX")).toMatchObject({ shares: 4, invested: 400, avg_cost: 100 });
     expect(r.summary!.closed_tickers).toEqual([]);
   });
 
-  it("lists a fully closed ticker and its loss", () => {
+  it("lists a fully closed ticker", () => {
     const r = run([
       buy("1/5/2026", "GONE", "2.5", "250.00"),
       sell("1/9/2026", "GONE", "1.5", "120.00"),
@@ -121,7 +114,6 @@ describe("robinhood activity — diluted cost", () => {
     ]);
     expect(r.positions).toEqual([]);
     expect(r.summary!.closed_tickers).toEqual(["GONE"]);
-    expect(r.summary!.realized_pnl_stocks).toBe(-40);
   });
 
   it("adds split shares at zero cost (total cost unchanged)", () => {
@@ -138,8 +130,107 @@ describe("robinhood activity — diluted cost", () => {
       { date: "2/2/2026", instrument: "RSPL", description: "Reverse split", code: "SPR", quantity: "100S" },
       { date: "2/2/2026", instrument: "RSPL", description: "Reverse split", code: "SPR", quantity: "10" },
     ]);
-    expect(pos(r, "RSPL")).toMatchObject({ shares: 10, invested: 1000, avg_cost: 100, realized_pnl: 0 });
+    expect(pos(r, "RSPL")).toMatchObject({ shares: 10, invested: 1000, avg_cost: 100 });
     expect(warning(r, "reverse_split_review")).toMatchObject({ tickers: ["RSPL"] });
+    // Nothing to check about a holding that has since been sold.
+    const sold = run([
+      buy("1/5/2026", "RSPL", "100", "1,000.00"),
+      { date: "2/2/2026", instrument: "RSPL", code: "SPR", quantity: "10" },
+      { date: "2/2/2026", instrument: "RSPL", code: "SPR", quantity: "100S" },
+      sell("3/2/2026", "RSPL", "10", "900.00"),
+    ]);
+    expect(sold.summary!.closed_tickers).toEqual(["RSPL"]);
+    expect(sold.warnings).toEqual([]);
+  });
+
+  it("a one-for-one exchange (a new CUSIP for the same shares) changes nothing", () => {
+    for (const quantities of [["8S", "8"], ["8", "8S"]]) {
+      const r = run([
+        buy("1/5/2026", "XCHG", "8", "160.00"),
+        ...quantities.map((quantity) => ({ date: "2/2/2026", instrument: "XCHG", code: "SXCH", quantity })),
+      ]);
+      expect(pos(r, "XCHG")).toMatchObject({ shares: 8, invested: 160, avg_cost: 20 });
+      expect(r.events.map((e) => e.kind)).toEqual(["buy"]);
+      expect(r.summary).toMatchObject({ rows_used: 3, rows_skipped: 0 });
+      expect(r.warnings).toEqual([]);
+    }
+  });
+
+  it("an exchange at another ratio is applied like a reverse split", () => {
+    const r = run([
+      buy("1/5/2026", "XCHG", "10", "100.00"),
+      { date: "2/2/2026", instrument: "XCHG", code: "SXCH", quantity: "10S" },
+      { date: "2/2/2026", instrument: "XCHG", code: "SXCH", quantity: "4" },
+    ]);
+    expect(pos(r, "XCHG")).toMatchObject({ shares: 4, invested: 100, avg_cost: 25 });
+    expect(r.events.slice(1).map((e) => [e.kind, e.quantity])).toEqual([["split", -10], ["split", 4]]);
+  });
+
+  it.each([
+    ["SPR", "100S"],
+    ["SPR", "10"],
+    ["SXCH", "10"],
+    ["CONV", "10"],
+    ["MRGS", "100S"],
+    ["SOFF", "10"], // a type we have never seen, but it moved shares
+  ])("does not apply half of an exchange or an unread change (%s %s): it says so, here and in the history", (code, quantity) => {
+    const r = run([
+      buy("1/5/2026", "HALF", "100", "1,000.00"),
+      { date: "2/2/2026", instrument: "HALF", code, quantity, amount: "$5.00" },
+    ]);
+    // Neither zero shares nor 110: the count is left as it was and flagged.
+    expect(pos(r, "HALF")).toMatchObject({ shares: 100, avg_cost: null, cost_method: "unknown" });
+    expect(warning(r, "conversion_review")).toMatchObject({ tickers: ["HALF"], count: 1 });
+    expect(r.summary).toMatchObject({ rows_skipped: 1, margin_interest: 0 });
+    // Its cash is stated; what it did to the holding is not.
+    expect(r.events.slice(1)).toEqual([
+      expect.objectContaining({ kind: "unapplied_change", ticker: "HALF", quantity: null, price: null, amount: 5 }),
+    ]);
+  });
+
+  it("a pair of rows on different days is flagged, not guessed at", () => {
+    const r = run([
+      buy("1/5/2026", "HALF", "100", "1,000.00"),
+      { date: "2/2/2026", instrument: "HALF", code: "SPR", quantity: "100S" },
+      { date: "2/3/2026", instrument: "HALF", code: "SPR", quantity: "10" },
+    ]);
+    expect(pos(r, "HALF")).toMatchObject({ avg_cost: null });
+    expect(r.events.map((e) => e.kind)).toEqual(["buy", "unapplied_change", "unapplied_change"]);
+  });
+
+  it("a holding first seen in a change we could not apply has no reliable cost, and is not called closed", () => {
+    const merger = { date: "2/2/2026", instrument: "NEWT", code: "MRGS", quantity: "50" };
+    expect(run([merger]).summary!.closed_tickers).toEqual([]);
+    const r = run([merger, buy("3/2/2026", "NEWT", "10", "200.00")]);
+    expect(pos(r, "NEWT")).toMatchObject({ shares: 10, avg_cost: null, cost_method: "unknown" });
+  });
+
+  it("applies a split before that day's trades, whatever order the rows are in", () => {
+    const split = { date: "2/2/2026", instrument: "SPLT", code: "SPL", quantity: "10" };
+    const sale = sell("2/2/2026", "SPLT", "20", "400.00");
+    for (const day of [[split, sale], [sale, split]]) {
+      const r = run([buy("1/5/2026", "SPLT", "10", "1,000.00"), ...day, buy("3/2/2026", "SPLT", "5", "1,500.00")]);
+      // All 20 were sold, so the new shares cost what they cost: 300.
+      expect(pos(r, "SPLT")).toMatchObject({ shares: 5, avg_cost: 300 });
+      expect(r.warnings).toEqual([]);
+    }
+  });
+
+  it("shares given away leave the holding", () => {
+    const r = run([
+      buy("1/5/2026", "GAVE", "5", "50.00"),
+      { date: "2/2/2026", instrument: "GAVE", code: "GIFT", quantity: "2S" },
+    ]);
+    expect(pos(r, "GAVE")).toMatchObject({ shares: 3, avg_cost: null });
+    expect(r.events[1]).toMatchObject({ kind: "shares_transferred_out", quantity: 2 });
+  });
+
+  it("a share transfer that mentions a fee is still a share transfer", () => {
+    const r = run([
+      { date: "2/2/2026", instrument: "XFER", description: "ACAT IN, no transfer fee", code: "ACATI", quantity: "10", amount: "$0.00" },
+    ]);
+    expect(pos(r, "XFER")).toMatchObject({ shares: 10, avg_cost: null });
+    expect(r.summary!.fees).toBe(0);
   });
 
   it("adds free-share grants at zero cost", () => {
@@ -186,7 +277,6 @@ describe("robinhood activity — diluted cost", () => {
       shares: 15,
       avg_cost: null,
       invested: null,
-      realized_pnl: null,
       cost_method: "unknown",
     });
     expect(pos(r, "FINE")!.avg_cost).toBe(10);
@@ -196,7 +286,6 @@ describe("robinhood activity — diluted cost", () => {
     const r = run([sell("1/5/2026", "SHRT", "5", "500.00")]);
     expect(r.positions).toEqual([]);
     expect(warning(r, "short_position")).toMatchObject({ tickers: ["SHRT"] });
-    expect(r.summary!.realized_pnl_stocks).toBe(0);
   });
 
   it("leaves cost blank for shares that arrived by transfer", () => {
@@ -242,7 +331,7 @@ describe("robinhood activity — options", () => {
     buy("4/17/2026", "ASGN", "100", "4,000.00", "$40.00"),
   ];
 
-  it("reports open legs with side, contracts and net premium per share", () => {
+  it("reports open legs with side, contracts and premium per share", () => {
     const r = run(acts);
     expect(r.options).toEqual([
       {
@@ -278,13 +367,6 @@ describe("robinhood activity — options", () => {
     ]);
   });
 
-  it("books closed, expired and assigned contracts as realized options P&L", () => {
-    const r = run(acts);
-    // +150 (VERT 110 short: 200 − 50) − 80 (EXPD) + 120 (ASGN premium kept)
-    expect(r.summary!.realized_pnl_options).toBe(190);
-    expect(r.summary!.realized_pnl_stocks).toBe(0);
-  });
-
   it("excludes a contract past expiry that still looks open, with a warning", () => {
     const r = run(acts);
     expect(r.options.some((o) => o.underlying === "OLDX")).toBe(false);
@@ -299,22 +381,85 @@ describe("robinhood activity — options", () => {
     expect(pos(r, "ASGN")).toMatchObject({ shares: 100, avg_cost: 40 });
   });
 
-  it("nets partial closes of the same contract", () => {
+  const PART = "PART 1/15/2027 Call $50.00";
+
+  it("a partial close leaves the premium of the contracts still open", () => {
     const r = run([
-      opt("1/6/2026", "BTO", "PART 1/15/2027 Call $50.00", "3", "($900.00)"),
-      opt("2/6/2026", "STC", "PART 1/15/2027 Call $50.00", "1", "$400.00"),
+      opt("1/6/2026", "BTO", PART, "3", "($900.00)"),
+      opt("2/6/2026", "STC", PART, "1", "$100.00"),
     ]);
-    // diluted: (900 − 400) / (2 × 100)
+    // 3.00 was paid for each of the two left. (900 − 100) / 200 = 4.00 would
+    // add the loss already taken to what these two can still lose.
     expect(r.options).toHaveLength(1);
-    expect(r.options[0]).toMatchObject({ side: "long", contracts: 2, avg_premium: 2.5 });
-    expect(r.summary!.realized_pnl_options).toBe(0);
+    expect(r.options[0]).toMatchObject({ side: "long", contracts: 2, avg_premium: 3 });
+  });
+
+  it("counts the oldest contracts as closed first, on either side", () => {
+    const r = run([
+      opt("1/6/2026", "BTO", PART, "1", "($1,200.00)"),
+      opt("2/6/2026", "BTO", PART, "2", "($350.00)"),
+      opt("3/6/2026", "STC", PART, "1", "$60.00"),
+      opt("1/6/2026", "STO", "SOLD 1/15/2027 Put $50.00", "2", "$800.00"),
+      opt("2/6/2026", "STO", "SOLD 1/15/2027 Put $50.00", "1", "$100.00"),
+      opt("3/6/2026", "BTC", "SOLD 1/15/2027 Put $50.00", "1", "($50.00)"),
+    ]);
+    expect(r.options.map((o) => [o.side, o.contracts, o.avg_premium, o.opened])).toEqual([
+      ["long", 2, 1.75, "2026-02-06"],
+      ["short", 2, 2.5, "2026-01-06"], // one left at 4.00, one at 1.00
+    ]);
+  });
+
+  it("assigns only sold contracts and exercises only bought ones", () => {
+    const both = [
+      opt("1/6/2026", "BTO", PART, "2", "($400.00)"),
+      opt("1/6/2026", "STO", PART, "1", "$300.00"),
+    ];
+    const end = (code: string) => {
+      const r = run([...both, opt("2/6/2026", code, PART, "1", "")]);
+      expect(r.warnings.filter((w) => w.code !== "option_flip_review")).toEqual([]);
+      return r.options.map((o) => [o.side, o.contracts, o.avg_premium]);
+    };
+    expect(end("OASGN")).toEqual([["long", 2, 2]]); // the sold one is gone
+    expect(end("OEXP")).toEqual([["long", 2, 2]]);
+    expect(end("OEXCS")).toEqual([]); // one bought and one sold left: flat
+  });
+
+  it("settles what is left after the day's trades, whatever order the rows are in", () => {
+    const day = [
+      opt("1/6/2026", "OEXP", PART, "1", ""),
+      opt("1/6/2026", "STC", PART, "1", "$50.00"),
+      opt("1/6/2026", "BTO", PART, "2", "($400.00)"),
+    ];
+    for (const rows of [day, day.slice().reverse()]) {
+      const r = run(rows);
+      expect([r.options, r.warnings]).toEqual([[], []]);
+    }
+  });
+
+  it("more assigned than was ever sold means the history starts late", () => {
+    const r = run([opt("1/6/2026", "STO", PART, "1", "$300.00"), opt("2/6/2026", "OASGN", PART, "2", "")]);
+    expect(warning(r, "option_history_incomplete")).toMatchObject({ tickers: ["PART"] });
+  });
+
+  it("reads one day's openings before its closings, whatever order the rows are in", () => {
+    const earlier = opt("1/6/2026", "BTO", PART, "1", "($500.00)");
+    const today = [
+      opt("2/6/2026", "STC", PART, "2", "$400.00"),
+      opt("2/6/2026", "BTO", PART, "1", "($100.00)"),
+      opt("2/6/2026", "BTO", PART, "1", "($300.00)"),
+    ];
+    for (const day of [today, today.slice().reverse()]) {
+      const r = run([earlier, ...day]);
+      // The day's two buys cost 2.00 each on average; the 5.00 one went first.
+      expect(r.options[0]).toMatchObject({ contracts: 1, avg_premium: 2, opened: "2026-02-06" });
+      expect(r.warnings).toEqual([]);
+    }
   });
 
   it("does not present a close-without-open as a short leg", () => {
     const r = run([opt("1/6/2026", "STC", "LATE 1/15/2027 Call $50.00", "1", "$400.00")]);
     expect(r.options).toEqual([]);
     expect(warning(r, "option_history_incomplete")).toMatchObject({ tickers: ["LATE"] });
-    expect(r.summary!.realized_pnl_options).toBe(0);
   });
 
   it("warns when an expiry has no open contract to remove", () => {
@@ -373,12 +518,22 @@ describe("robinhood activity — cash rows", () => {
     });
   });
 
-  it("skips unknown codes with one warning per code, carrying the count", () => {
+  it("says once which rows it could not read and how much money they moved", () => {
     const r = run(acts);
     const unknown = r.warnings.filter((w) => w.code === "unknown_trans_code");
-    expect(unknown).toHaveLength(2);
-    expect(unknown.find((w) => w.message.includes('"ZZZ"'))).toMatchObject({ count: 2 });
-    expect(unknown.find((w) => w.message.includes('"QQ1"'))).toMatchObject({ count: 1 });
+    expect(unknown).toHaveLength(1);
+    expect(unknown[0]).toMatchObject({ count: 3 });
+    expect(unknown[0].message).toBe(
+      "Left out: 3 rows of a type we can't read yet (QQ1, ZZZ). They moved $20.98 into your account and $0.00 out of it.",
+    );
+    // Money in and money out never cancel: that would hide what is missing.
+    const two = run([
+      cash("2/10/2026", "ZZZ", "Something new", "($1,234.50)"),
+      cash("2/11/2026", "ZZZ", "Something new", "$1,234.50"),
+    ]);
+    expect(warning(two, "unknown_trans_code")!.message).toBe(
+      "Left out: 2 rows of a type we can't read yet (ZZZ). They moved $1,234.50 into your account and $1,234.50 out of it.",
+    );
     expect(r.summary).toMatchObject({ rows_total: 14, rows_used: 11, rows_skipped: 3 });
     // Skipped money reached no total.
     expect(r.summary!.interest).toBe(0.75);

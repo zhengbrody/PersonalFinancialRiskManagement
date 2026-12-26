@@ -14,9 +14,11 @@
  *
  * Deliberate limits:
  *   • cash balance and margin loan are NEVER taken from a file — an activity
- *     export cannot state either, so those stay user-entered;
+ *     export cannot state either (money spent on crypto is not in it), so those
+ *     stay user-entered, and a file that shows borrowing says so;
  *   • an unknown cost is shown as "Unknown" and stays blank in the form;
- *   • realized P&L / income are context only, shown exactly as parsed.
+ *   • income is context only, shown exactly as parsed. Gains are not shown here:
+ *     the saved history works them out, by one rule, in one place.
  */
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -36,6 +38,7 @@ import {
   mergeRows,
   optionKey,
   positionKey,
+  rowsNotInFile,
   type ImportRow,
   type MergeMode,
 } from "./apply";
@@ -56,7 +59,6 @@ const money = (v: number): string =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
-const signedMoney = (v: number): string => (v > 0 ? `+${money(v)}` : money(v));
 const qty = (v: number): string => v.toLocaleString("en-US", { maximumFractionDigits: 6 });
 
 const COST_METHOD_LABEL: Record<ImportedPosition["cost_method"], string> = {
@@ -65,11 +67,14 @@ const COST_METHOD_LABEL: Record<ImportedPosition["cost_method"], string> = {
   unknown: "method unknown",
 };
 
-/** Tickers the engine could not see the full history of. */
+/** From this age on, a file is called out as possibly missing recent trades. */
+const STALE_DAYS = 7;
+
+/** Tickers whose share count the file cannot establish. */
 function incompleteTickers(result: ImportResult): Set<string> {
   const out = new Set<string>();
   for (const w of result.warnings) {
-    if (w.code === "history_incomplete" || w.code === "row_unparsed") {
+    if (["history_incomplete", "row_unparsed", "conversion_review"].includes(w.code)) {
       for (const t of w.tickers ?? []) out.add(t);
     }
   }
@@ -163,6 +168,13 @@ export function BrokerImport({
   const eventCount = result?.events.length ?? 0;
   const historyOffered = isTransactionHistoryEnabled() && eventCount > 0;
   const historyFits = eventCount <= MAX_LEDGER_EVENTS;
+  const lastDay = result?.summary?.date_to ?? null;
+  // Counted in the reader's own days: a date alone would be read as UTC.
+  const daysOld = lastDay
+    ? Math.floor((Date.now() - Date.parse(`${lastDay}T00:00`)) / 86_400_000)
+    : 0;
+  const borrowed = (result?.summary?.margin_interest ?? 0) > 0;
+  const keptByMerge = result && mode === "merge" ? rowsNotInFile(existingRows, result) : [];
 
   function apply() {
     if (!result || incoming.length === 0) return;
@@ -178,7 +190,9 @@ export function BrokerImport({
     });
     setNote({
       ok: true,
-      text: `Added ${incoming.length} ${incoming.length === 1 ? "position" : "positions"} to the form below — review them, then press “${submitLabel}” to save. Nothing is saved yet.`,
+      text:
+        `Added ${incoming.length} ${incoming.length === 1 ? "position" : "positions"} to the form below — review them, then press “${submitLabel}” to save. Nothing is saved yet.` +
+        (borrowed ? " Your file shows margin interest: if you still owe your broker, fill in “Margin loan” before you save." : ""),
     });
     setResult(null);
   }
@@ -224,8 +238,9 @@ export function BrokerImport({
             <p className="text-sm font-medium">Import from your broker</p>
             <p className="mt-1 text-xs text-muted-foreground">
               Drop a CSV export here or choose a file — an account-activity export (Robinhood) or a
-              holdings export with Symbol / Quantity / Avg Cost columns. You review everything before
-              it is added.{onTypeInstead ? "" : " Or add tickers by hand below."}
+              holdings export with Symbol / Quantity / Avg Cost columns. For an activity export, choose
+              the day you opened the account through today, so no trade is missing. You review
+              everything before it is added.{onTypeInstead ? "" : " Or add tickers by hand below."}
             </p>
             <Button
               type="button"
@@ -302,6 +317,12 @@ export function BrokerImport({
                 We could not recognise this file, so nothing was added.
               </p>
             )}
+            {recognised && lastDay && daysOld >= STALE_DAYS && (
+              <p className="text-xs" data-testid="broker-import-stale">
+                The last transaction in this file was on {lastDay}, {daysOld} days ago. If you have
+                traded since, export again through today.
+              </p>
+            )}
             {recognised && result.summary && result.summary.rows_skipped > 0 && (
               <p className="text-xs text-muted-foreground">
                 {result.summary.rows_skipped} rows were skipped — see the notes below.
@@ -373,7 +394,7 @@ export function BrokerImport({
                             {p.ticker}
                             {incompleteTickers(result).has(p.ticker) && (
                               <span className="block font-sans text-[10px] font-normal text-warning">
-                                history incomplete — share count may be too low; check it against your broker
+                                history incomplete — share count may be wrong; check it against your broker
                               </span>
                             )}
                           </td>
@@ -485,7 +506,8 @@ export function BrokerImport({
                 </table>
               </div>
               <p className="text-[11px] text-muted-foreground">
-                Premium is per share; one contract covers 100 shares.
+                Premium is per share, for the contracts still open (the oldest are counted as closed
+                first). One contract covers 100 shares.
               </p>
             </div>
           )}
@@ -496,11 +518,10 @@ export function BrokerImport({
                 Also found in this file — for context, not added
               </h4>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-md border border-border bg-muted/20 p-3 text-xs sm:grid-cols-3">
-                <Fact label="Realized P&L — stocks" value={signedMoney(result.summary.realized_pnl_stocks)} />
-                <Fact label="Realized P&L — options" value={signedMoney(result.summary.realized_pnl_options)} />
                 <Fact label="Dividends" value={money(result.summary.dividends)} />
                 <Fact label="Interest" value={money(result.summary.interest)} />
                 <Fact label="Margin interest" value={money(result.summary.margin_interest)} />
+                <Fact label="Bonuses" value={money(result.summary.bonuses)} />
                 <Fact label="Fees" value={money(result.summary.fees)} />
               </dl>
               <p className="break-words text-[11px] text-muted-foreground">
@@ -529,6 +550,18 @@ export function BrokerImport({
               <p className="mt-1 text-muted-foreground">
                 The “Settled cash” and “Margin loan” fields below are never filled from a file.
               </p>
+              {borrowed && (
+                <p className="mt-1" data-testid="broker-import-borrowed">
+                  This file shows margin interest, so you have borrowed from your broker. If you
+                  still owe it, enter the loan: left at zero, your risk will look too low.
+                </p>
+              )}
+              {result.format === "robinhood_activity" && (
+                <p className="mt-1 text-muted-foreground">
+                  Coins you hold at Robinhood are not in this file, and neither is the money you
+                  spent on them. Add them with “+ add crypto” below.
+                </p>
+              )}
               {netDeposits != null && Number.isFinite(netDeposits) && (
                 <div className="mt-2 border-t border-primary/20 pt-2">
                   {depositsUsable ? (
@@ -577,10 +610,11 @@ export function BrokerImport({
                     <span className="mt-1 block text-muted-foreground">
                       Optional. If you tick this, each transaction in the file (its date, type,
                       ticker, quantity, price and amount, plus the contract for an option) is sent
-                      to and stored in your account when you press “{submitLabel}”, so deposits,
-                      dividends, interest and fees can be shown by year. The file itself is not
-                      stored, and you can delete saved history at any time. Left unticked, no
-                      transactions are sent.
+                      to and stored in your account when you press “{submitLabel}”. It is used to
+                      show your deposits, dividends, interest, fees and gains by year, and your
+                      account&apos;s return when the history is complete. You will find it under
+                      Analyze → History. The file itself is not stored, and you can delete saved
+                      history at any time. Left unticked, no transactions are sent.
                     </span>
                   </span>
                 </label>
@@ -618,6 +652,13 @@ export function BrokerImport({
                 />
                 <span>Replace all — remove the current rows and use only this import</span>
               </label>
+              {keptByMerge.length > 0 && (
+                <p data-testid="broker-import-kept">
+                  Merging keeps what this file does not show as open:{" "}
+                  <span className="font-mono">{keptByMerge.join(", ")}</span>. Delete any you no
+                  longer hold below.
+                </p>
+              )}
             </fieldset>
           )}
 

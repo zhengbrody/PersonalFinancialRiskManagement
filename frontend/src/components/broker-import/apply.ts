@@ -109,6 +109,21 @@ export function isFilledRow(r: ImportRow): boolean {
 }
 
 /**
+ * Rows a merge keeps although the file does not show them as open: sold or
+ * expired since, or held somewhere else. The file cannot tell which. Coins are
+ * left out, because an activity file never shows them.
+ */
+export function rowsNotInFile(existing: ImportRow[], result: ImportResult): string[] {
+  const inFile = new Set(importToRows(result, new Set()).map(rowIdentity));
+  return existing
+    .filter((r) => isFilledRow(r) && r.kind !== "crypto" && !inFile.has(rowIdentity(r)))
+    .map((r) => {
+      const ticker = r.ticker.trim().toUpperCase();
+      return r.kind === "option" ? `${ticker} ${r.strike} ${r.option_type ?? "call"} ${r.expiry}` : ticker;
+    });
+}
+
+/**
  * replace → the imported rows become the holdings.
  * merge   → an imported row overwrites the existing row for the same ticker /
  *           same option contract (keeping that row's place and its financing

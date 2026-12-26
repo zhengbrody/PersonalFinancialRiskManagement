@@ -53,7 +53,7 @@ ARG NEXT_PUBLIC_PUBLIC_RISK_CHECK=
 ARG NEXT_PUBLIC_COPILOT_RUNS_ENABLED=false
 # Saved-plan history card in Copilot; pair with MINDMARKET_PLAN_HISTORY_ENABLED.
 ARG NEXT_PUBLIC_PLAN_HISTORY_ENABLED=false
-# Opt-in saving of imported transaction history; enable only after migration 0021.
+# Opt-in saving of imported transaction history; enable only after migrations 0021 and 0023.
 ARG NEXT_PUBLIC_TRANSACTION_HISTORY_ENABLED=false
 
 # Expose the args as env vars so `next build` picks them up and inlines

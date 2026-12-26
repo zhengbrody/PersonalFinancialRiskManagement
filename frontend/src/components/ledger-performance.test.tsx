@@ -33,7 +33,7 @@ const withheld = (over: object) => ({
 
 function show(account: object = ACCOUNT, realized: object = REALIZED) {
   query.data = { account, realized };
-  render(<LedgerPerformanceCard portfolioId="pf1" />);
+  render(<LedgerPerformanceCard portfolioId="pf1" through="2025-08-01" />);
 }
 
 beforeEach(() => {
@@ -51,6 +51,7 @@ describe("LedgerPerformanceCard", () => {
     );
     const note = screen.getByText(/Assumes your saved history covers the whole life/);
     expect(note).not.toHaveTextContent("for free");
+    expect(note).toHaveTextContent("nothing was traded or moved after it ends on 2025-08-01.");
   });
 
   it("shows a loss as a loss, and discloses withdrawals and free shares", () => {
@@ -70,9 +71,10 @@ describe("LedgerPerformanceCard", () => {
   it.each([
     ["no_deposits", /shows no deposits/],
     ["shares_transferred", /Shares were moved in or out/],
+    ["change_not_applied", /merger, conversion or similar change/],
     ["cash_not_stated", /do not state an amount/],
     ["holdings_differ", /don't match for A, B, C, D, E and 1 more/],
-    ["cash_differs", /ends with −\$40 in cash, but this portfolio says \$250.*Check both against your broker/],
+    ["cash_differs", /ends on 2025-08-01 with −\$40 in cash, but this portfolio says \$250.*import a newer file.*Check both against your broker/],
     ["not_priced", /reliable current price/],
     ["something_new", /not complete enough/],
   ])("%s: says why there is no return, and shows no number for it", (reason, text) => {
@@ -117,10 +119,10 @@ describe("LedgerPerformanceCard", () => {
   });
 
   it("says so when it could not be worked out, and nothing while loading", () => {
-    render(<LedgerPerformanceCard portfolioId="pf1" />);
+    render(<LedgerPerformanceCard portfolioId="pf1" through="2025-08-01" />);
     expect(screen.getByRole("alert")).toHaveTextContent("could not be worked out right now");
     query.isLoading = true;
-    render(<LedgerPerformanceCard portfolioId="pf1" />);
+    render(<LedgerPerformanceCard portfolioId="pf1" through="2025-08-01" />);
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 });

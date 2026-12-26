@@ -39,7 +39,6 @@ describe("findings from the independent review", () => {
     );
     expect(r.positions).toEqual([]);
     expect(r.summary?.closed_tickers).toEqual(["ZZTA"]);
-    expect(r.summary?.realized_pnl_stocks).toBeCloseTo(-100, 9);
   });
 
   it("warns and counts rows whose date cannot be read", () => {

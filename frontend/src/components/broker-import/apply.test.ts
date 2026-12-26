@@ -20,7 +20,6 @@ const pos = (over: Partial<ImportedPosition> = {}): ImportedPosition => ({
   first_trade: "2025-01-02",
   last_trade: "2025-06-03",
   trades: 4,
-  realized_pnl: null,
   ...over,
 });
 const opt = (over: Partial<ImportedOption> = {}): ImportedOption => ({

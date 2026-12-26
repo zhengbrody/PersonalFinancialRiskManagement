@@ -22,8 +22,8 @@ vi.mock("@/lib/ledger", () => ({
   useExportLedger: () => exporting,
 }));
 vi.mock("@/components/ledger-performance", () => ({
-  LedgerPerformanceCard: ({ portfolioId }: { portfolioId: string }) => (
-    <div data-testid="performance">{portfolioId}</div>
+  LedgerPerformanceCard: (props: { portfolioId: string; through: string }) => (
+    <div data-testid="performance">{`${props.portfolioId} through ${props.through}`}</div>
   ),
 }));
 const exporting = { mutate: vi.fn(), isPending: false, isError: false };
@@ -37,9 +37,9 @@ const DATA = {
   last_on: "2025-08-01",
   years: [
     { year: 2025, deposits: 1500, withdrawals: -200, net_contributions: 1300, dividends: 1.25,
-      interest: 0, margin_interest: -12.5, fees: 0, events: 11 },
+      interest: 0, margin_interest: -12.5, bonuses: 7.25, fees: 0, events: 11 },
     { year: 2024, deposits: 0, withdrawals: 0, net_contributions: 0, dividends: 0.75,
-      interest: 0, margin_interest: 0, fees: 0, events: 1 },
+      interest: 0, margin_interest: 0, bonuses: 0, fees: 0, events: 1 },
   ],
   batches: [
     { id: "b1", source: "robinhood_activity", date_from: "2024-12-10", date_to: "2025-08-01",
@@ -67,7 +67,8 @@ describe("SavedTransactionHistory", () => {
     expect(row.getByText("−$200.00")).toBeInTheDocument();
     expect(row.getByText("$1,300.00")).toBeInTheDocument();
     expect(row.getByText("−$12.50")).toBeInTheDocument();
-    expect(screen.getByTestId("performance")).toHaveTextContent("pf1");
+    expect(row.getByText("$7.25")).toBeInTheDocument();
+    expect(screen.getByTestId("performance")).toHaveTextContent("pf1 through 2025-08-01");
     // Says what these numbers are not.
     expect(screen.getByText(/are not a return calculation/)).toBeInTheDocument();
   });

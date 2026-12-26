@@ -215,7 +215,6 @@ describe("a broker file", () => {
   it("reads a pair as a coin with all 8 decimals, and a bare BTC as the fund", () => {
     const base = {
       cost_method: "diluted" as const, invested: 0, first_trade: null, last_trade: null, trades: 1,
-      realized_pnl: null,
     };
     expect(positionToRow({ ...base, ticker: "btc-usd", shares: 0.12345678, avg_cost: 0.00001234 })).toEqual({
       kind: "crypto", ticker: "BTC-USD", shares: "0.12345678", avg_cost: "0.00001234",

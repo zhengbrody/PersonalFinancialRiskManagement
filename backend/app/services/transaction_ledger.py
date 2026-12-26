@@ -1,4 +1,4 @@
-"""Transaction ledger repository (migration 0021).
+"""Transaction ledger repository (migrations 0021 and 0023).
 
 Every call runs through the CALLER's JWT; the service role is never used.
 Reads and deletes are decided by Postgres row-level security, not by a WHERE
@@ -30,6 +30,7 @@ _CASH_FIELDS = {
     "dividend": "dividends",
     "interest": "interest",
     "margin_interest": "margin_interest",
+    "bonus": "bonuses",
     "fee": "fees",
 }
 

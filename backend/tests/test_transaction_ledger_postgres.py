@@ -1,4 +1,4 @@
-"""Migration 0021 against a REAL PostgreSQL: ownership, append-only, idempotent
+"""Migrations 0021 and 0023 against a REAL PostgreSQL: ownership, append-only, idempotent
 import, atomicity, bounds, and cascade. Opt-in via MINDMARKET_TEST_PG_SOCKET
 (a disposable local cluster; never a remote or existing database)."""
 
@@ -50,6 +50,7 @@ def _migrations(run, root):
     migration = (root / "0021_transaction_ledger.sql").read_text()
     run(migration)
     run(migration)  # safe to apply twice
+    run((root / "0023_ledger_bonus_and_undone_transfers.sql").read_text())
 
 
 @pytest.fixture(scope="module")
@@ -218,8 +219,12 @@ def test_deleting_the_portfolio_or_the_user_removes_the_history(run):
         dict(BUY, quantity=-2),
         dict(BUY, ticker="aapl"),  # tickers are upper-case symbols
         dict(BUY, ticker="=CMD()"),
-        dict(DEPOSIT, amount=-5),  # a deposit is money in
-        dict(DEPOSIT, kind="withdrawal"),  # a withdrawal is money out
+        dict(DEPOSIT, amount=0),  # a transfer moves money
+        dict(DEPOSIT, kind="withdrawal", amount=0),
+        dict(DEPOSIT, amount=None),
+        dict(DEPOSIT, kind="bonus", amount=None),
+        dict(DEPOSIT, kind="bonus", ticker="AAPL"),
+        dict(BUY, kind="unapplied_change"),  # its size is what is not known
         dict(DIVIDEND, amount=None),
         dict(BUY, option_type="call"),  # a stock trade names no contract
         dict(LONG_CALL, strike=None),  # an option event names all of it
@@ -259,6 +264,22 @@ def test_a_malformed_event_rejects_the_whole_import(run, bad):
     assert out.returncode != 0
     # Atomic: the valid event in the same call was not stored either.
     assert counts(run) == (0, 0)
+
+
+def test_an_undone_transfer_is_taken_off_its_own_kind_and_a_bonus_is_its_own(run):
+    bounced = dict(DEPOSIT, occurred_on="2025-01-05", amount=-1000)
+    cancelled = dict(DEPOSIT, occurred_on="2025-01-06", kind="withdrawal", amount=40)
+    bonus = dict(DEPOSIT, occurred_on="2025-01-07", kind="bonus", amount=7.25)
+    assert imported(run, [DEPOSIT, bounced, cancelled, bonus]).stdout.strip().split("|")[2] == "4"
+    rows = run(f"select kind, amount from portfolio_transaction_summary('{BOOK}');", USER)
+    assert rows.stdout.splitlines() == ["bonus|7.25", "deposit|0.00", "withdrawal|40.00"]
+
+
+def test_a_change_that_was_not_applied_is_stored_with_what_the_file_did_state(run):
+    bare = {"occurred_on": "2025-02-03", "kind": "unapplied_change"}
+    named = dict(bare, ticker="HALF", amount=5)
+    assert imported(run, [bare, named]).stdout.strip().split("|")[2] == "2"
+    assert counts(run) == (2, 1)
 
 
 def test_a_trade_whose_cash_the_file_did_not_state_is_stored_without_one(run):

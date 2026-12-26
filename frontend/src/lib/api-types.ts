@@ -2536,7 +2536,7 @@ export interface components {
             /** Mismatched */
             mismatched: string[];
             /** Reasons */
-            reasons: ("no_deposits" | "shares_transferred" | "cash_not_stated" | "holdings_differ" | "cash_differs" | "not_priced")[];
+            reasons: ("no_deposits" | "shares_transferred" | "change_not_applied" | "cash_not_stated" | "holdings_differ" | "cash_differs" | "not_priced")[];
             /** Return On Deposits */
             return_on_deposits: number | null;
             /** Saved Cash */
@@ -6640,7 +6640,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "buy" | "sell" | "option_buy_to_open" | "option_sell_to_close" | "option_sell_to_open" | "option_buy_to_close" | "option_expired" | "option_assigned" | "option_exercised" | "dividend" | "interest" | "margin_interest" | "fee" | "deposit" | "withdrawal" | "shares_transferred_in" | "shares_transferred_out" | "split" | "share_grant";
+            kind: "buy" | "sell" | "option_buy_to_open" | "option_sell_to_close" | "option_sell_to_open" | "option_buy_to_close" | "option_expired" | "option_assigned" | "option_exercised" | "dividend" | "interest" | "margin_interest" | "bonus" | "fee" | "deposit" | "withdrawal" | "unapplied_change" | "shares_transferred_in" | "shares_transferred_out" | "split" | "share_grant";
             /**
              * Occurred On
              * Format: date
@@ -6667,7 +6667,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "buy" | "sell" | "option_buy_to_open" | "option_sell_to_close" | "option_sell_to_open" | "option_buy_to_close" | "option_expired" | "option_assigned" | "option_exercised" | "dividend" | "interest" | "margin_interest" | "fee" | "deposit" | "withdrawal" | "shares_transferred_in" | "shares_transferred_out" | "split" | "share_grant";
+            kind: "buy" | "sell" | "option_buy_to_open" | "option_sell_to_close" | "option_sell_to_open" | "option_buy_to_close" | "option_expired" | "option_assigned" | "option_exercised" | "dividend" | "interest" | "margin_interest" | "bonus" | "fee" | "deposit" | "withdrawal" | "unapplied_change" | "shares_transferred_in" | "shares_transferred_out" | "split" | "share_grant";
             /**
              * Occurred On
              * Format: date
@@ -6731,9 +6731,12 @@ export interface components {
         /**
          * LedgerYearOut
          * @description One calendar year of recorded cash activity. Every figure is a plain sum
-         *     of saved events; none is an estimate. Outflows are negative.
+         *     of saved events; none is an estimate. Outflows are negative. A deposit that
+         *     was cancelled or returned is taken off ``deposits``.
          */
         LedgerYearOut: {
+            /** Bonuses */
+            bonuses: number;
             /** Deposits */
             deposits: number;
             /** Dividends */
@@ -8398,7 +8401,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "history_starts_mid_position" | "cost_unknown" | "quantity_unknown" | "holdings_differ";
+            reason: "history_starts_mid_position" | "cost_unknown" | "quantity_unknown" | "change_not_applied" | "holdings_differ";
         };
         /** RealizedPnlOut */
         RealizedPnlOut: {
