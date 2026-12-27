@@ -504,7 +504,12 @@ def test_selling_everything_leaves_cash(call):
 
 def test_too_much_borrowing_is_refused(call, world):
     world.context = world.book(cash=0.0, loan=18500.0)  # 20,000 / 1,500 > 10
-    assert call("POST", COMPARE, request(KEEP), status=422)["code"] == "unsupported_leverage"
+    repay = {"changes": [change("AAA", -9000)], "funding": "margin"}  # 11,000 / 1,500
+    for plan in (KEEP, repay):
+        assert call("POST", COMPARE, request(plan), status=422)["code"] == "unsupported_leverage"
+    world.context = world.book(cash=0.0, loan=17000.0)
+    borrow = {"changes": [change("AAA", 15000)], "funding": "margin"}  # 35,000 / 3,000
+    assert call("POST", COMPARE, request(borrow), status=422)["code"] == "unsupported_leverage"
 
 
 # ── one capture ────────────────────────────────────────────────────
@@ -526,19 +531,49 @@ def test_history_is_account_level_on_the_shared_days(call, world):
     assert data["plans"][0]["side"]["historical"]["annual_volatility"] < found["annual_volatility"]
 
 
-def test_a_new_ticker_with_a_short_history_shortens_both_sides(call, world):
+def test_a_recently_listed_ticker_keeps_the_whole_history(call, world):
     world.prices.iloc[:100, world.prices.columns.get_loc("NEW")] = np.nan
     alone = call("POST", COMPARE, request(KEEP))
     data = call("POST", COMPARE, request({"changes": [change("NEW", 1000)]}))
     assert data["snapshot"]["window_limited_by"] == ["NEW"]
     assert alone["snapshot"]["window_limited_by"] == []
-    assert (alone["snapshot"]["observations"], data["snapshot"]["observations"]) == (251, 151)
-    assert data["baseline"]["historical"] != alone["baseline"]["historical"]
+    assert (alone["snapshot"]["observations"], data["snapshot"]["observations"]) == (251, 251)
+    assert data["baseline"]["historical"] == alone["baseline"]["historical"]
+    assert any("NEW was listed less than a year ago" in x for x in data["limitations"])
     assert len(world.fetches) == 2 and world.fetches[1] == (["AAA", "BBB", "CCC", "NEW"], 365)
 
 
+def test_a_missing_price_after_a_listing_still_costs_every_side_that_day(call, world):
+    column = world.prices.columns.get_loc("NEW")
+    world.prices.iloc[:100, column] = np.nan
+    world.prices.iloc[180, column] = np.nan  # the moves into and out of it are unknown
+    data = call("POST", COMPARE, request({"changes": [change("NEW", 1000)]}))
+    assert data["snapshot"]["observations"] == 249
+    returns = (
+        world.prices.pct_change(fill_method=None).iloc[1:].drop(world.prices.index[[180, 181]])
+    )
+    value = 10000 * returns["AAA"] + 6000 * returns["BBB"] + 4000 * returns["CCC"]
+    daily = (value + 5000 * 0.045 / 252) / 25000
+    found = data["baseline"]["historical"]["annual_volatility"]
+    assert found == pytest.approx(daily.std(ddof=1) * np.sqrt(252))
+
+
+def test_a_side_that_is_mostly_a_new_stock_puts_every_side_on_its_days(call, world):
+    world.prices.iloc[:100, world.prices.columns.get_loc("NEW")] = np.nan
+    plan = {"changes": [change("AAA", -9000), change("NEW", 12000)]}
+    data = call("POST", COMPARE, request(plan, KEEP))
+    assert data["snapshot"]["observations"] == 151
+    assert data["snapshot"]["history_start"] == world.prices.index[101].date().isoformat()
+    returns = world.prices.pct_change().iloc[-151:]
+    value = 10000 * returns["AAA"] + 6000 * returns["BBB"] + 4000 * returns["CCC"]
+    daily = (value + 5000 * 0.045 / 252) / 25000
+    found = data["baseline"]["historical"]["annual_volatility"]
+    assert found == pytest.approx(daily.std(ddof=1) * np.sqrt(252))
+    assert data["plans"][1]["side"] == data["baseline"]
+
+
 def test_thin_history_drops_the_estimate_on_both_sides_only(call, world):
-    world.prices.iloc[:220, world.prices.columns.get_loc("NEW")] = np.nan
+    world.prices.iloc[:230, world.prices.columns.get_loc("NEW")] = np.nan
     data = call("POST", COMPARE, request({"changes": [change("NEW", 1000)]}))
     assert data["baseline"]["historical"] is None
     assert data["plans"][0]["side"]["historical"] is None

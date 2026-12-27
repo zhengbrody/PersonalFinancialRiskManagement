@@ -8,11 +8,17 @@
  * module carries NO math — it only describes the rules for the reader.
  */
 
-export const SCORE_METHODOLOGY_VERSION = "mindmarket-score-v1.0.0";
+export const SCORE_METHODOLOGY_VERSION = "mindmarket-score-v1.1.0";
 
 export type ChangelogEntry = { version: string; date: string; summary: string };
 
 export const SCORE_CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "mindmarket-score-v1.1.0",
+    date: "2026-12-26",
+    summary:
+      "A holding listed less than a year ago no longer shortens the whole account's history. For the days before it was listed, your other holdings stand in for it, scaled to how much the account has moved since. It counts from 30 trading days, before about 100. Until now an account with a new listing was scored on the days since then only, which could leave out an earlier fall. Accounts without one keep the same score.",
+  },
   {
     version: "mindmarket-score-v1.0.0",
     date: "2026-12-26",

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from backend.app.api.v1.risk import _serialize_score
 from backend.app.schemas.score_changes import ScoreChangeRequest
@@ -74,6 +75,30 @@ def test_is_comparable_matrix():
     assert is_comparable(None, SCORE_VERSION) is False
     assert is_comparable("", SCORE_VERSION) is False
     assert is_comparable("mindmarket-score-v0.9.0", SCORE_VERSION) is False
+
+
+@pytest.mark.parametrize(
+    "quality, comparable",
+    [
+        ({"observations": 249, "dropped_tickers": []}, True),
+        ({"observations": 247, "dropped_tickers": []}, True),
+        ({"observations": 246, "dropped_tickers": []}, False),  # a holding was listed late
+        ({"observations": 249, "dropped_tickers": ["NEW"]}, False),  # or was left out
+        ({"observations": 249}, True),
+        ({"dropped_tickers": []}, False),
+        (None, False),
+    ],
+)
+def test_an_older_score_the_new_rule_would_not_change_stays_comparable(quality, comparable):
+    """v1.1.0 changed only accounts with a recent listing. The others keep their history."""
+    old, new = "mindmarket-score-v1.0.0", "mindmarket-score-v1.1.0"
+    assert is_comparable(old, new, earlier_quality=quality) is comparable
+    assert is_comparable(new, old, earlier_quality=quality) is False
+    prev = _prev(560, _DIMS_WORSE, old)
+    prev["data_quality"] = quality
+    rep = score_changes.build_change_report(_req(500, _DIMS), prev)
+    assert rep.comparable is comparable
+    assert rep.score_delta == (-60 if comparable else None)
 
 
 # ── 2. version rides the API response + 4. numbers unchanged ────────────────

@@ -47,6 +47,15 @@ _FULL_HISTORY_OBS = 180  # at/above this, the observation-quality factor is full
 _DQ_CEILING = 0.95
 _MIN_BETA_OBS = 60  # shared days a beta needs; the Risk Report asks for the same
 
+# A holding listed during the window. Its own days count from the first one; for
+# the days before, the holdings that already traded stand in for it. Without that,
+# one new holding cut everyone's history to its own, and an earlier market fall
+# dropped out of the score.
+_MIN_LISTED_DAYS = 30  # fewer days of its own than this and a holding is left out
+_LISTING_GAP_DAYS = 7  # providers start a series a few days apart; that is not a listing
+_MIN_STAND_IN_SHARE = 0.5  # the others must be at least half of the holdings' value
+_MAX_STAND_IN_SCALE = 3.0  # and not so calm (T-bills) that only noise is scaled up
+
 
 def _data_quality_score(
     *,
@@ -60,7 +69,8 @@ def _data_quality_score(
     read: a 70%-covered book is low-confidence even if its history is long).
 
     * coverage  — fraction of portfolio value with usable price history
-    * observations — overlapping trading days behind the annualized stats
+    * observations — trading days behind the annualized stats, each holding's own
+      days weighted by its value
     * dropped   — holdings excluded for missing/insufficient history
     """
     cov_q = _clamp((float(coverage) - 0.5) / 0.49, 0.0, 1.0)  # 0 at <=50%, 1 at >=99%
@@ -192,7 +202,7 @@ def _build_reason_codes(
                 "code": "short_history",
                 "severity": "watch",
                 "detail": (
-                    f"Only {metrics.observations} overlapping trading days; "
+                    f"Only {metrics.observations} trading days of history; "
                     "annualized estimates are low-confidence."
                 ),
             }
@@ -513,6 +523,50 @@ class _ReturnSeries:
     notes: tuple[str, ...]
     n_priceable: int  # active non-cash positions that SHOULD have price history
     dropped: tuple[str, ...]  # priceable tickers excluded for missing/short history
+    own_days: int  # days each holding traded itself, averaged by value
+
+
+def _enough_history(series: pd.Series) -> bool:
+    """Enough returns to count, judged from the holding's first one: a new listing
+    is short, a series full of holes is unusable."""
+    traded = series.loc[series.first_valid_index() :]
+    return int(traded.notna().sum()) >= max(_MIN_LISTED_DAYS, int(len(traded) * 0.4))
+
+
+def _listed_late(returns: pd.DataFrame) -> pd.Series:
+    """First day of each holding listed after the window began."""
+    first = returns.apply(pd.Series.first_valid_index)
+    return first[first > first.min() + pd.Timedelta(days=_LISTING_GAP_DAYS)]
+
+
+def _before_listing(returns: pd.DataFrame, values: pd.Series, shared: pd.Index) -> pd.Series:
+    """What the holdings returned together on the days before the newest was listed.
+
+    Those already trading stand in for the rest, scaled to swing as much as the whole
+    mix has on the ``shared`` days. This reaches back only while they are at least half
+    of the value and need little scaling: an account that is mostly one new stock has
+    no earlier history."""
+    late = _listed_late(returns)
+    pieces: list[pd.Series] = []
+    if late.empty or len(shared) < _MIN_LISTED_DAYS:
+        return pd.Series(dtype=float)
+    weights = values / values.sum()
+    first = late.reindex(returns.columns)
+    whole = returns.loc[shared].dot(weights).std(ddof=1)
+    starts = sorted(set(late), reverse=True)
+    for end, start in zip(starts, [*starts[1:], None]):
+        trading = weights[first.isna() if start is None else first.isna() | (first <= start)]
+        if trading.sum() < _MIN_STAND_IN_SHARE:
+            break
+        trading = trading / trading.sum()
+        days = (returns.index < end) & (True if start is None else returns.index >= start)
+        stand_in = returns.loc[days, trading.index].dropna(how="any").dot(trading)
+        swing = returns.loc[shared, trading.index].dot(trading).std(ddof=1)
+        if not 0 < whole <= _MAX_STAND_IN_SCALE * swing:
+            break
+        mean = stand_in.mean()
+        pieces.append(mean + whole / swing * (stand_in - mean))
+    return pd.concat(pieces[::-1]) if pieces else pd.Series(dtype=float)
 
 
 def _portfolio_return_series(
@@ -533,6 +587,7 @@ def _portfolio_return_series(
     cash_value = float(sum(p.market_value for p in active if p.asset_type == "cash"))
     included: dict[str, pd.Series] = {}
     included_values: dict[str, float] = {}
+    held: list[str] = []
     daily_cash_return = float(risk_free_rate) / TRADING_DAYS
     n_priceable = 0
     dropped: list[str] = []
@@ -546,9 +601,11 @@ def _portfolio_return_series(
         n_priceable += 1
         if ticker in returns.columns:
             series = returns[ticker].astype(float)
-            if series.notna().sum() >= max(30, int(len(returns) * 0.4)):
+            if series.notna().any() and _enough_history(series):
                 included[ticker] = series
                 included_values[ticker] = float(p.market_value)
+                if ticker not in held:
+                    held.append(ticker)
             else:
                 dropped.append(ticker)
                 notes.append(f"{ticker}: insufficient return history; excluded from risk metrics.")
@@ -571,6 +628,28 @@ def _portfolio_return_series(
         {ticker: value / covered_value for ticker, value in included_values.items()}
     )
     portfolio_returns = aligned.dot(weights.reindex(aligned.columns).fillna(0.0))
+    own_days = len(portfolio_returns)
+
+    late = _listed_late(returns[held]) if held else pd.Series(dtype=float)
+    if not late.empty:
+        earlier = _before_listing(returns[held], weights[held], aligned.index)
+        if not earlier.empty:
+            invested = float(weights[held].sum())
+            earlier = invested * earlier + (1.0 - invested) * daily_cash_return
+            portfolio_returns = pd.concat([earlier, portfolio_returns])
+        traded = returns.loc[portfolio_returns.index, held].notna().sum()
+        own_days = round(float(traded.dot(weights[held]) / weights[held].sum()))
+        names = ", ".join(f"{t} ({int(returns[t].notna().sum())} trading days)" for t in late.index)
+        notes.append(
+            f"Listed recently: {names}. "
+            + (
+                "For the days before, your other holdings stand in, scaled to how much "
+                "the account has moved since."
+                if portfolio_returns.index[0] < late.min()
+                else "Your other holdings are too small or too steady to stand in for the days "
+                "before, so the history is shorter."
+            )
+        )
     return _ReturnSeries(
         series=portfolio_returns.astype(float),
         cash_weight=cash_value / total_value if total_value > 0 else 0.0,
@@ -578,6 +657,7 @@ def _portfolio_return_series(
         notes=tuple(notes),
         n_priceable=n_priceable,
         dropped=tuple(dropped),
+        own_days=own_days,
     )
 
 
@@ -644,11 +724,11 @@ def compute_portfolio_metrics(
         )
 
     observations = int(port_returns.shape[0])
-    # Annualized stats from under ~3 months of overlapping history are
+    # Annualized stats from under ~3 months of history are
     # statistically fragile — say so instead of presenting them as solid.
     if observations < 60:
         notes.append(
-            f"Only {observations} overlapping trading days of return history; "
+            f"Only {observations} trading days of return history; "
             "annualized risk estimates are low-confidence."
         )
 
@@ -686,11 +766,11 @@ def compute_portfolio_metrics(
             )
 
     # ── Deterministic data-quality / confidence ────────────────────────────────
-    # Combines coverage, overlapping observations and dropped holdings into a
+    # Combines coverage, days of history and dropped holdings into a
     # single 0..1 confidence used to stabilize the score.
     data_quality = _data_quality_score(
         coverage=coverage,
-        observations=observations,
+        observations=rs.own_days,
         n_priceable=rs.n_priceable,
         n_dropped=len(rs.dropped),
     )

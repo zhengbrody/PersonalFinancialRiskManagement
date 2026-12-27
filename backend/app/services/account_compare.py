@@ -8,7 +8,7 @@ from the same engine as the score page, on the same days for every side.
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import NoReturn
@@ -20,7 +20,7 @@ import pandas as pd
 from engine.quant import score_portfolio
 from libs.auth.active_portfolio import ActivePortfolioContext
 from libs.mindmarket_core.crypto_assets import SUPPORTED_COINS, is_crypto_pair, trades_every_day
-from libs.mindmarket_core.portfolio_scoring import AssetPosition
+from libs.mindmarket_core.portfolio_scoring import AssetPosition, PortfolioScore
 from libs.mindmarket_core.score_version import SCORE_VERSION
 
 from ..core.responses import APIError
@@ -48,6 +48,7 @@ MAX_LEVERAGE = Decimal(10)
 # A first price this much later than the others is a shorter history, not a
 # provider starting its series a day or two apart.
 SHORTER_HISTORY_DAYS = 7
+MIN_SHARED_DAYS = 60
 CENT = Decimal("0.01")
 ZERO = Decimal(0)
 
@@ -270,8 +271,8 @@ class _Window:
 
 
 def _shared_window(prices: pd.DataFrame, now: datetime) -> _Window:
-    """One set of days for every side: from the latest first price to the last
-    day on which every ticker has a close."""
+    """The days to measure on: up to the last one on which every ticker has a close.
+    The score fills in for a ticker listed after the others."""
     symbols = list(prices.columns)
     if any(map(trades_every_day, symbols)):
         prices = copilot_compare.coin_days(prices, now)
@@ -282,15 +283,11 @@ def _shared_window(prices: pd.DataFrame, now: datetime) -> _Window:
         )
     last = complete.index[-1]
     first = {s: prices[s].first_valid_index() for s in symbols}
-    start = max(first.values())
-    limited = (
-        sorted(s for s in symbols if first[s] == start)
-        if (start - min(first.values())).days > SHORTER_HISTORY_DAYS
-        else []
-    )
+    start = min(first.values())
+    limited = sorted(s for s in symbols if (first[s] - start).days > SHORTER_HISTORY_DAYS)
     frame = prices.loc[start:last]
     try:
-        _, returns = copilot_compare.prepare_prices(frame, symbols, now=now)
+        _, returns = copilot_compare.prepare_prices(frame, symbols, now=now, late_listings=True)
         history_start = returns.index[0].date().isoformat()
     except APIError:
         returns, history_start = None, frame.index[0].date().isoformat()
@@ -388,7 +385,7 @@ def _kind(plan: UserPlan, flow: Decimal, same_preference: bool) -> tuple[Compare
 # ── one side ───────────────────────────────────────────────────────
 
 
-def _historical(book: _Book, window: _Window, preference: int) -> HistoricalRisk | None:
+def _score(book: _Book, window: _Window, preference: int) -> PortfolioScore | None:
     if window.returns is None:
         return None
     positions = [
@@ -406,9 +403,27 @@ def _historical(book: _Book, window: _Window, preference: int) -> HistoricalRisk
         )
     except ValueError:
         return None
-    metrics, equity = score.metrics, float(book.equity)
-    if metrics.dropped_tickers or metrics.data_coverage < 0.999999:
+    if score.metrics.dropped_tickers or score.metrics.data_coverage < 0.999999:
         return None
+    return score
+
+
+def _same_days(books: list[_Book], window: _Window) -> _Window:
+    """Every side on the same days. A side that is mostly one new stock has no
+    history from before it was listed, and then no side uses those days."""
+    scores = [_score(book, window, 3) for book in books]
+    days = min(s.metrics.observations if s else 0 for s in scores)
+    if window.returns is None or days < MIN_SHARED_DAYS:
+        return replace(window, returns=None)
+    returns = window.returns.tail(days)
+    return replace(window, returns=returns, history_start=returns.index[0].date().isoformat())
+
+
+def _historical(book: _Book, window: _Window, preference: int) -> HistoricalRisk | None:
+    score = _score(book, window, preference)
+    if score is None:
+        return None
+    metrics, equity = score.metrics, float(book.equity)
     return HistoricalRisk(
         annual_volatility=metrics.annual_volatility,
         var_95_1d_pct=metrics.var_95_daily,
@@ -419,16 +434,19 @@ def _historical(book: _Book, window: _Window, preference: int) -> HistoricalRisk
     )
 
 
+def _check_leverage(book: _Book) -> None:
+    if book.equity <= 0 or book.gross / book.equity > MAX_LEVERAGE:
+        reject(
+            "unsupported_leverage",
+            f"The account would be worth {dollars(book.equity)} after the loan, with "
+            f"{dollars(book.gross)} invested or in cash. That is outside what can be compared here.",
+        )
+
+
 def _side(
     book: _Book, window: _Window, preference: int, shock_pct: float, limit: Decimal | None
 ) -> CompareSide:
     equity, gross = book.equity, book.gross
-    if equity <= 0 or gross / equity > MAX_LEVERAGE:
-        reject(
-            "unsupported_leverage",
-            f"The account would be worth {dollars(equity)} after the loan, with "
-            f"{dollars(gross)} invested or in cash. That is outside what can be compared here.",
-        )
     down = parallel_shock(book.values, shock_pct)
     up = parallel_shock(book.values, -shock_pct)
     remaining = limit_remaining(down.pnl, limit)
@@ -528,12 +546,18 @@ def compare(
         _exact(context.cash_balance),
         _exact(context.margin_loan),
     )
-    baseline = _side(book, window, baseline_preference, shock_pct, limit)
-    results: list[PlanResult] = []
-    for index, plan in enumerate(plans):
-        after, flow = _apply(book, plan, index + 1)
+    _check_leverage(book)
+    applied: list[tuple[_Book, Decimal]] = []
+    for number, plan in enumerate(plans, 1):
+        after, flow = _apply(book, plan, number)
         if after.equity != book.equity + flow:
             raise RuntimeError("The comparison created or lost money")
+        _check_leverage(after)
+        applied.append((after, flow))
+    window = _same_days([book, *(after for after, _ in applied)], window)
+    baseline = _side(book, window, baseline_preference, shock_pct, limit)
+    results: list[PlanResult] = []
+    for index, (plan, (after, flow)) in enumerate(zip(plans, applied)):
         kind, reason = _kind(plan, flow, preference == baseline_preference)
         results.append(
             PlanResult(
@@ -602,18 +626,18 @@ def _limitations(
         )
     if has_history:
         notes.append(
-            "Past swings and the health score use only the days all of these holdings share, so "
-            "they can differ from the Today page. They assume 4.5% a year on cash and on the "
-            "loan, and a real loss can be larger."
+            "Past swings and the health score use the same days for every side, so they can "
+            "differ from the Today page. They assume 4.5% a year on cash and on the loan, and a "
+            "real loss can be larger."
         )
         notes.append(_BASIS_NOTE[basis])
     else:
         notes.append(
             "There are too few shared days of price history for past swings or a health score."
         )
-    if window.limited_by:
+    if window.limited_by and has_history:
         notes.append(
-            f"{', '.join(window.limited_by)} has a shorter price history, so every side uses "
-            f"the days from {window.history_start}."
+            f"{', '.join(window.limited_by)} was listed less than a year ago. For the days before, "
+            "the rest of the account stands in for it, scaled to how much it has moved since."
         )
     return notes

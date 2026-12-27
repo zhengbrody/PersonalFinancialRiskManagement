@@ -6,6 +6,7 @@ import pytest
 
 from libs.mindmarket_core.portfolio_scoring import (
     AssetPosition,
+    _portfolio_return_series,
     compute_portfolio_metrics,
     create_draft_positions,
     demo_asset_positions,
@@ -200,7 +201,7 @@ def test_short_history_adds_low_confidence_note():
 
     metrics = compute_portfolio_metrics(positions, returns, risk_free_rate=0.04)
 
-    assert any("45 overlapping trading days" in n for n in metrics.data_quality_notes)
+    assert any("45 trading days" in n for n in metrics.data_quality_notes)
     assert any("low-confidence" in n for n in metrics.data_quality_notes)
 
 
@@ -513,3 +514,131 @@ def test_beta_needs_sixty_shared_days(days, known):
     )
     assert np.isfinite(metrics.beta_to_benchmark) == known
     assert known != any("beta could not be" in n.lower() for n in metrics.data_quality_notes)
+
+
+# ══ a holding listed during the window ═════════════════════════════════════════
+
+
+def _listed(returns: pd.DataFrame, ticker: str, days: int) -> pd.DataFrame:
+    """The same returns, as if ``ticker`` had only traded on the last ``days``."""
+    out = returns.copy()
+    out.iloc[: len(out) - days, out.columns.get_loc(ticker)] = np.nan
+    return out
+
+
+def _with_an_early_fall() -> pd.DataFrame:
+    returns = _pinned_returns().drop(columns="MARKET")
+    returns.iloc[40:50] -= 0.02
+    return returns
+
+
+def test_a_small_new_holding_does_not_cut_the_accounts_history():
+    returns = _with_an_early_fall()
+    book = _book(AAA=3_000, BBB=57_000, CCC=40_000)
+    truth = score_portfolio(book, returns)
+    score = score_portfolio(book, _listed(returns, "AAA", 120))
+    # The fall came before AAA was listed and must still count.
+    assert score.metrics.max_drawdown == pytest.approx(truth.metrics.max_drawdown, rel=0.05)
+    assert score.metrics.annual_volatility == pytest.approx(
+        truth.metrics.annual_volatility, rel=0.03
+    )
+    assert abs(score.overall_score - truth.overall_score) <= 15
+    assert score.metrics.observations == 250 and score.metrics.confidence == "high"
+    assert any("AAA (120 trading days)" in n for n in score.metrics.data_quality_notes)
+
+
+def test_days_before_a_listing_are_the_others_scaled_to_the_whole_mix():
+    returns = _pinned_returns()[["AAA", "BBB"]]
+    book = _book(AAA=40_000, BBB=50_000, CASH=10_000)
+    metrics = compute_portfolio_metrics(book, _listed(returns, "AAA", 100), risk_free_rate=0.045)
+
+    mix = 4 / 9 * returns["AAA"] + 5 / 9 * returns["BBB"]
+    before, after = returns["BBB"].iloc[:150], returns["BBB"].iloc[150:]
+    stand_in = before.mean() + mix.iloc[150:].std() / after.std() * (before - before.mean())
+    # Cash keeps its own tenth throughout; it never stands in for a stock.
+    expected = 0.9 * pd.concat([stand_in, mix.iloc[150:]]) + 0.1 * 0.045 / 252
+    assert metrics.observations == 250
+    assert metrics.annual_volatility == pytest.approx(expected.std(ddof=1) * np.sqrt(252))
+    assert metrics.annual_return == pytest.approx(expected.mean() * 252)
+    assert metrics.var_95_daily == pytest.approx(-expected.quantile(0.05))
+    # 5/9 of the holdings have 250 days of their own and 4/9 have 100: 183 on average.
+    assert metrics.data_quality == pytest.approx(0.95)
+
+
+def test_quality_weighs_each_holdings_own_days_by_its_value():
+    returns = _pinned_returns()[["AAA", "BBB"]]
+    metrics = compute_portfolio_metrics(_book(AAA=50_000, BBB=50_000), _listed(returns, "AAA", 30))
+    assert metrics.observations == 250
+    assert metrics.data_quality == pytest.approx(0.95 * (140 - 40) / 140)
+    assert metrics.confidence == "medium"
+
+
+def test_two_listings_reach_back_one_after_the_other():
+    returns = _with_an_early_fall()
+    late = _listed(_listed(returns, "AAA", 60), "BBB", 160)
+    book = _book(AAA=10_000, BBB=20_000, CCC=70_000)
+    assert compute_portfolio_metrics(book, late).observations == 250
+    days = _portfolio_return_series(book, late, 0.045).series.index
+    assert list(days) == list(returns.index)
+    # Only as far back as the others are half of the account: here 160 days, not 250.
+    metrics = compute_portfolio_metrics(_book(AAA=10_000, BBB=50_000, CCC=40_000), late)
+    assert metrics.observations == 160
+
+
+@pytest.mark.parametrize("days, counted", [(29, False), (30, True)])
+def test_a_new_holding_counts_from_thirty_days(days, counted):
+    returns = _listed(_pinned_returns().drop(columns="MARKET"), "AAA", days)
+    metrics = compute_portfolio_metrics(_book(AAA=10_000, BBB=90_000), returns)
+    assert (metrics.dropped_tickers == ()) == counted
+    assert metrics.observations == 250
+    assert any("Listed recently" in n for n in metrics.data_quality_notes) == counted
+
+
+def test_a_series_full_of_holes_is_not_a_new_listing():
+    returns = _pinned_returns().drop(columns="MARKET")
+    returns.loc[returns.index[np.arange(250) % 5 != 0], "AAA"] = np.nan  # one day in five
+    metrics = compute_portfolio_metrics(_book(AAA=10_000, BBB=90_000), returns)
+    assert metrics.dropped_tickers == ("AAA",)
+    assert metrics.observations == 250
+
+
+def test_an_account_that_is_mostly_a_new_stock_has_only_its_days():
+    returns = _listed(_pinned_returns().drop(columns="MARKET"), "AAA", 80)
+    metrics = compute_portfolio_metrics(_book(AAA=60_000, BBB=40_000), returns)
+    assert metrics.observations == 80
+    assert any("the history is shorter" in n for n in metrics.data_quality_notes)
+
+
+def test_cash_or_near_cash_never_stands_in_for_a_stock():
+    returns = _pinned_returns()[["AAA", "CCC"]]
+    returns["CCC"] /= 50  # as steady as T-bills
+    late = _listed(returns, "AAA", 80)
+    for book in (_book(AAA=20_000, CASH=80_000), _book(AAA=20_000, CCC=80_000)):
+        metrics = compute_portfolio_metrics(book, late)
+        assert metrics.observations == 80
+        assert metrics.annual_volatility == pytest.approx(
+            0.2 * returns["AAA"].tail(80).std() * np.sqrt(252), rel=0.02
+        )
+
+
+def test_a_price_series_starting_days_later_is_not_a_listing():
+    returns = _pinned_returns()
+    market = returns.pop("MARKET")
+    book = _book(AAA=50_000, BBB=50_000)
+    late = score_portfolio(book, _listed(returns, "AAA", 246), benchmark_returns=market)
+    assert late == score_portfolio(book, returns.tail(246), benchmark_returns=market)
+
+
+def test_a_listing_among_holdings_that_never_move_gives_figures_not_nan():
+    index = pd.bdate_range("2025-01-01", periods=250)
+    still = pd.DataFrame({"AAA": 0.0, "BBB": 0.0}, index=index)
+    metrics = compute_portfolio_metrics(_book(AAA=30.0, BBB=70.0), _listed(still, "AAA", 80))
+    assert (metrics.observations, metrics.annual_volatility) == (80, 0.0)
+
+
+def test_the_same_ticker_twice_counts_as_one_listing():
+    returns = _listed(_pinned_returns().drop(columns="MARKET"), "AAA", 80)
+    twice = compute_portfolio_metrics([*_book(AAA=10_000, BBB=90_000), *_book(BBB=90_000)], returns)
+    once = compute_portfolio_metrics(_book(AAA=10_000, BBB=90_000), returns)
+    assert twice.observations == once.observations == 250
+    assert twice.annual_volatility == pytest.approx(once.annual_volatility)
