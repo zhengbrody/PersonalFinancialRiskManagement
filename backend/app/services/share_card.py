@@ -132,12 +132,14 @@ def _stress_band(score: Mapping[str, Any]) -> str:
     beta = _finite((score.get("metrics") or {}).get("beta_to_benchmark"))
     if beta is None or score.get("options"):
         return "unavailable"
-    impact = abs(beta * 0.20)
+    # Rounded, and 20% itself is not "over 20%": an index fund's beta is 1, give or
+    # take the last digit.
+    impact = round(abs(beta * 0.20), 3)
     if impact < 0.05:
         return "under_5_pct"
     if impact < 0.10:
         return "5_to_10_pct"
-    if impact < 0.20:
+    if impact <= 0.20:
         return "10_to_20_pct"
     return "over_20_pct"
 
