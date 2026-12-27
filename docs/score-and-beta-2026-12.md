@@ -23,9 +23,12 @@ So the score keeps the rule it has always run on, and beta is measured and shown
 * `portfolio_scoring.py`: Risk Match uses volatility only. `benchmark_returns` affects
   `beta_to_benchmark` and nothing else. The constant 0.95 in the data quality stays,
   because every saved score has it and removing it would move accounts with thin data.
-* `SCORE_VERSION` is unchanged, on purpose. A new version would stop every "what changed",
-  saved plan and digest from comparing with earlier scores that used the same rule. The
-  changelog on the page carries a dated correction instead.
+* `SCORE_VERSION` is unchanged, on purpose. A new version would stop "what changed" and the
+  digest from comparing with earlier scores that used the same rule. The changelog on the
+  page carries a dated correction instead.
+* Copilot comparisons saved before this change keep their figures, but their review will say
+  the calculation changed and give no total. They store a hash of the engine's source, so
+  this happens after any edit to those files. Plans saved in Analyze are not affected.
 * The signed-out sample on `/score` is the one place that did use beta. Its figure moves a
   little. It is made up, labelled so, and never saved.
 
