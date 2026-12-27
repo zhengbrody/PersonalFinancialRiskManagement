@@ -211,8 +211,8 @@ def test_cents_are_not_rounded_to_dollars(book1):
     assert side["net_equity"] == pytest.approx(25000, abs=0.0001)
 
 
-def test_buy_a_new_ticker_with_cash_uses_one_shared_window(book1):
-    # DDD has 120 closes, so at most 119 daily returns exist for both sides.
+def test_buy_a_recently_listed_ticker_keeps_the_accounts_history(book1):
+    # DDD has 120 closes and becomes 5% of the holdings: the others stand in for it before that.
     book1.market.close("DDD", closes(LAST_CLOSE, 50.0, count=120, wave=7))
     c = data(book1.compare(change("DDD", 1000)))
     base, side = c["baseline"], c["plans"][0]["side"]
@@ -222,9 +222,10 @@ def test_buy_a_new_ticker_with_cash_uses_one_shared_window(book1):
     assert side["scenario_pnl_usd"] == eq(-2100)  # 21,000 x 10%
     assert not any(p["ticker"] == "DDD" and p["market_value"] for p in base["positions"])
     assert c["snapshot"]["window_limited_by"] == ["DDD"]
-    assert 60 <= c["snapshot"]["observations"] <= 119
     full = data(book1.compare(KEEP))
-    assert full["snapshot"]["observations"] > 200
+    assert c["snapshot"]["observations"] == full["snapshot"]["observations"] > 200
+    assert c["snapshot"]["history_start"] == full["snapshot"]["history_start"]
+    assert same(base["historical"], full["baseline"]["historical"])
     assert full["snapshot"]["window_limited_by"] == []
 
 
