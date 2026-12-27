@@ -248,3 +248,20 @@ def test_a_weak_risk_match_is_about_volatility():
         "dimensions": {"risk_match": {"score": 2.0}, "downside_protection": {"score": 5.0}},
     }
     assert share_card.build_payload(score, now=NOW).top_risk_category == "volatility"
+
+
+@pytest.mark.parametrize(
+    "beta, band",
+    [
+        (0.2, "under_5_pct"),
+        (0.25, "5_to_10_pct"),
+        (0.5, "10_to_20_pct"),
+        (1.0, "10_to_20_pct"),
+        (1.0000000000000007, "10_to_20_pct"),  # an index fund, as the engine measures it
+        (1.05, "over_20_pct"),
+        (-1.0, "10_to_20_pct"),
+    ],
+)
+def test_a_market_drop_lands_in_the_band_that_names_it(beta, band):
+    score = _score() | {"metrics": {"beta_to_benchmark": beta, "leverage": 1.0}}
+    assert share_card.build_payload(score, now=NOW).stress_band == band
