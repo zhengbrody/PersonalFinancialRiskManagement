@@ -127,8 +127,10 @@ def _stress_band(score: Mapping[str, Any]) -> str:
         or confidence.get("stale") is True
     ):
         return "unavailable"
+    # The score's beta covers stocks, funds, coins, cash and the loan. Options can
+    # lose far more than it says, so an account that holds any gets no estimate.
     beta = _finite((score.get("metrics") or {}).get("beta_to_benchmark"))
-    if beta is None:
+    if beta is None or score.get("options"):
         return "unavailable"
     impact = abs(beta * 0.20)
     if impact < 0.05:
@@ -168,7 +170,7 @@ def _top_risk(score: Mapping[str, Any]) -> str:
     return {
         "downside_protection": "downside",
         "risk_adjusted_return": "volatility",
-        "risk_match": "market_sensitivity",
+        "risk_match": "volatility",
     }.get(weakest, "overall_balance")
 
 

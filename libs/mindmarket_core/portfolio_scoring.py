@@ -16,11 +16,11 @@ from libs.mindmarket_core.constants import TRADING_DAYS
 from libs.mindmarket_core.portfolio_math import sharpe_ratio
 
 RISK_TARGETS: dict[int, dict[str, float | str]] = {
-    1: {"label": "Capital preservation", "annual_volatility": 0.06, "beta": 0.25},
-    2: {"label": "Conservative", "annual_volatility": 0.10, "beta": 0.55},
-    3: {"label": "Balanced growth", "annual_volatility": 0.14, "beta": 0.80},
-    4: {"label": "Growth", "annual_volatility": 0.18, "beta": 1.05},
-    5: {"label": "Aggressive growth", "annual_volatility": 0.25, "beta": 1.30},
+    1: {"label": "Capital preservation", "annual_volatility": 0.06},
+    2: {"label": "Conservative", "annual_volatility": 0.10},
+    3: {"label": "Balanced growth", "annual_volatility": 0.14},
+    4: {"label": "Growth", "annual_volatility": 0.18},
+    5: {"label": "Aggressive growth", "annual_volatility": 0.25},
 }
 
 # ── Data-quality confidence + score stabilization ─────────────────────────────
@@ -41,6 +41,11 @@ _MIN_FIDELITY = 0.45  # the most a terrible-data score may still deviate from ne
 _CONF_HIGH, _CONF_MED = 0.80, 0.50  # data_quality cutoffs for the high/medium/low label
 _MIN_SCORING_OBS = 40  # below this many overlapping days, annualized stats are fragile
 _FULL_HISTORY_OBS = 180  # at/above this, the observation-quality factor is full (1.0)
+# The most a data-quality reading can be. Every signed-in score since v1.0.0 carries
+# this factor (it was meant only for a score without a beta, and none had one).
+# Changing it would move the scores of accounts with thin data.
+_DQ_CEILING = 0.95
+_MIN_BETA_OBS = 60  # shared days a beta needs; the Risk Report asks for the same
 
 
 def _data_quality_score(
@@ -49,7 +54,6 @@ def _data_quality_score(
     observations: int,
     n_priceable: int,
     n_dropped: int,
-    beta_estimable: bool,
 ) -> float:
     """Deterministic data-quality in [0,1] — the WORST-LINK of the input-health
     factors (any one degraded dimension caps confidence, which is the honest
@@ -58,7 +62,6 @@ def _data_quality_score(
     * coverage  — fraction of portfolio value with usable price history
     * observations — overlapping trading days behind the annualized stats
     * dropped   — holdings excluded for missing/insufficient history
-    * beta      — a mild cap when the benchmark beta could not be estimated
     """
     cov_q = _clamp((float(coverage) - 0.5) / 0.49, 0.0, 1.0)  # 0 at <=50%, 1 at >=99%
     obs_q = _clamp(
@@ -68,7 +71,7 @@ def _data_quality_score(
     )
     drop_q = _clamp(1.0 - (int(n_dropped) / float(max(1, int(n_priceable)))), 0.0, 1.0)
     base = min(cov_q, obs_q, drop_q)
-    return _clamp(base * (1.0 if beta_estimable else 0.95), 0.0, 1.0)
+    return _clamp(base * _DQ_CEILING, 0.0, 1.0)
 
 
 def confidence_label(data_quality: float) -> str:
@@ -599,6 +602,9 @@ def compute_portfolio_metrics(
     is proxied by ``risk_free_rate`` — a documented simplification (real
     margin rates carry a spread, so this slightly understates carry).
     Default 1.0 leaves every existing caller's numbers unchanged.
+
+    ``benchmark_returns`` is used only to measure ``beta_to_benchmark``, on the
+    same levered series. No other figure, and no score, depends on it.
     """
 
     active = active_positions(positions)
@@ -669,7 +675,7 @@ def compute_portfolio_metrics(
             benchmark_returns.astype(float).rename("benchmark").replace([np.inf, -np.inf], np.nan)
         )
         joined = pd.concat([port_returns.rename("portfolio"), benchmark], axis=1).dropna()
-        if len(joined) >= 30:
+        if len(joined) >= _MIN_BETA_OBS:
             benchmark_var = float(joined["benchmark"].var(ddof=1))
             if benchmark_var > 1e-12:
                 beta = float(joined["portfolio"].cov(joined["benchmark"]) / benchmark_var)
@@ -680,14 +686,13 @@ def compute_portfolio_metrics(
             )
 
     # ── Deterministic data-quality / confidence ────────────────────────────────
-    # Combines coverage, overlapping observations, dropped holdings and beta-
-    # estimability into a single 0..1 confidence used to stabilize the score.
+    # Combines coverage, overlapping observations and dropped holdings into a
+    # single 0..1 confidence used to stabilize the score.
     data_quality = _data_quality_score(
         coverage=coverage,
         observations=observations,
         n_priceable=rs.n_priceable,
         n_dropped=len(rs.dropped),
-        beta_estimable=bool(np.isfinite(beta)),
     )
     confidence = confidence_label(data_quality)
     if confidence != "high":
@@ -791,19 +796,9 @@ def score_portfolio(
     )
 
     target_vol = float(target["annual_volatility"])
-    target_beta = float(target["beta"])
+    # Volatility alone. Beta is measured and shown, but it is not part of the score.
     vol_gap = abs(metrics.annual_volatility - target_vol) / (target_vol * 0.75 + 0.02)
-    if np.isfinite(metrics.beta_to_benchmark):
-        beta_gap = abs(metrics.beta_to_benchmark - target_beta) / (target_beta * 0.65 + 0.25)
-        risk_alignment = 1.0 - min(1.0, 0.65 * vol_gap + 0.35 * beta_gap)
-        risk_detail = (
-            f"Vol {metrics.annual_volatility:.1%} vs target {target_vol:.1%}; "
-            f"beta {metrics.beta_to_benchmark:.2f} vs target {target_beta:.2f}."
-        )
-    else:
-        risk_alignment = 1.0 - min(1.0, vol_gap)
-        risk_detail = f"Vol {metrics.annual_volatility:.1%} vs target {target_vol:.1%}."
-    risk_match_raw = _clamp(1.0 + 9.0 * risk_alignment, 1.0, 10.0)
+    risk_match_raw = _clamp(1.0 + 9.0 * (1.0 - min(1.0, vol_gap)), 1.0, 10.0)
 
     sharpe_score_raw = _clamp(
         _interp_ascending(
@@ -843,7 +838,7 @@ def score_portfolio(
             name="Risk Match",
             score=round(adj["risk_match"], 1),
             status=score_status(adj["risk_match"]),
-            detail=risk_detail,
+            detail=f"Vol {metrics.annual_volatility:.1%} vs target {target_vol:.1%}.",
         ),
         "risk_adjusted_return": DimensionScore(
             name="Risk-adjusted Return",

@@ -52,14 +52,14 @@ _DRAWDOWN_SEVERE = 0.40
 _DRAWDOWN_NOTE = 0.30
 _CVAR_NOTE = 0.04  # average loss on the worst 5% of days
 _SHARPE_WEAK = 0.5
-_BETA_HIGH = 1.20
+BETA_HIGH = 1.20  # also the limit of the Copilot insight about a stormy market
 _VOL_HIGH = 0.25  # 25% annualised
 _ILLIQUID_DAYS = 5.0
 # Dimension scores are on a 0–10 scale (overall is 0–1000); ≤3.5 = weak.
 _WEAK_DIMENSION_SCORE = 3.5
 
 # Part of the cache key. Raise it whenever the rules or the wording change.
-EXPLAIN_VERSION = "risk-explain-3"
+EXPLAIN_VERSION = "risk-explain-4"
 
 _DIMENSION_NAMES = {
     "risk_match": "Risk match",
@@ -435,14 +435,21 @@ def build_skeleton(payload: RiskExplainInput) -> Skeleton:
             "Compare it with a broad index on the Analyze page.",
         )
 
-    if beta_v is not None and beta_v >= _BETA_HIGH:
-        evidence = f"Beta {fmt_ratio(beta_v)} to the benchmark."
+    if beta_v is not None and beta_v >= BETA_HIGH:
+        # Two different figures: the score's covers the loan and cash but not
+        # options, the report's covers options but not the loan or cash.
+        what, basis = (
+            ("Apart from any options, your account moves", "loan and cash included, options not")
+            if payload.source == "score"
+            else ("Your holdings move", "before any loan or cash")
+        )
+        size = fmt_ratio(beta_v)
         add(
             "market_moves",
             2,
-            f"It moves more than the market, with a beta of {fmt_ratio(beta_v)}.",
+            f"{what} more than the market, with a beta of {size}.",
             "Moves more than the market",
-            evidence,
+            f"Beta to the S&P 500 is {size} ({basis}).",
             "A beta above 1 makes market moves larger in both directions.",
         )
 

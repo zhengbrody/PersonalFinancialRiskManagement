@@ -231,7 +231,7 @@ def test_a_figure_the_engine_could_not_work_out_is_never_shown(portfolio, questi
     ans = cr.answer(question, user=object(), llm_callable=None)
     shown = [ans.answer_markdown, *(e.value for e in ans.evidence)]
     assert not [text for text in shown if re.search(r"\bnan\b", text, re.I)]
-    assert "Beta to market" not in {e.label for e in ans.evidence}
+    assert not [e.label for e in ans.evidence if e.label.startswith("Beta to market")]
 
 
 def test_the_simulation_names_what_it_leaves_out_and_gives_no_share(portfolio):

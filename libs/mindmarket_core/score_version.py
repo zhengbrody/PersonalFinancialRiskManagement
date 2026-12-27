@@ -15,6 +15,8 @@ RULES (do not skip):
     version bump makes historical comparisons silently wrong.
   * When you bump it, ADD a `SCORE_VERSION_CHANGELOG` entry describing what
     changed and why. The public methodology page renders this changelog.
+  * An entry may repeat the current version when only the DESCRIPTION was wrong
+    and no stored score could have come out differently. Say so in the entry.
   * Two snapshots with DIFFERENT versions are NOT directly comparable — the
     "what changed?" engine refuses to express a cross-version delta as a market
     or holdings move (see `services/score_changes.py`).
@@ -41,6 +43,16 @@ LEGACY_SCORE_VERSION = "legacy"
 
 # ── changelog (newest first) — rendered on /methodology/health-score ─────────
 SCORE_VERSION_CHANGELOG: list[dict[str, str]] = [
+    {
+        "version": "mindmarket-score-v1.0.0",
+        "date": "2026-12-26",
+        "summary": (
+            "Correction to this page; no account's score changed. We used to say Risk "
+            "Match was 65% volatility and 35% beta. Scores of signed-in accounts have "
+            "only ever used volatility. Beta against SPY is now measured and shown next "
+            "to the score, and is not part of it."
+        ),
+    },
     {
         "version": "mindmarket-score-v1.0.0",
         "date": "2026-07-10",

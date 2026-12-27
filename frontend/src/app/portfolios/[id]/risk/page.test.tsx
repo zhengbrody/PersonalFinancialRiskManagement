@@ -292,11 +292,11 @@ describe("PortfolioRiskPage", () => {
     // KPI tiles: VaR / CVaR / Sharpe values.
     // The professional tables are closed until asked for, and each says its main fact.
     expect(await screen.findByText("All risk figures")).toBeInTheDocument();
-    expect(screen.getByText("market beta 1.02")).toBeInTheDocument();
+    expect(screen.getByText("market beta 1.02, before loan and cash")).toBeInTheDocument();
     expect(screen.queryByText("1.20%")).not.toBeInTheDocument();
     // What had to be assumed is never behind a closed section.
     expect(screen.getByText(/assumed market beta \(1\.0\) for BND/i)).toBeInTheDocument();
-    await openSections("All risk figures", "What the account follows", "Risk against return");
+    await openSections("All risk figures", "What your holdings follow", "Risk against return");
     expect(await screen.findByText("1.20%")).toBeInTheDocument(); // var_95
     expect(screen.getByText("1.70%")).toBeInTheDocument(); // cvar_95
     // Sharpe appears in the KPI tile AND the new desk stat strip.

@@ -129,6 +129,36 @@ def test_the_callers_own_portfolio_is_read_and_scored(fake_active_portfolio, fak
     assert 0 <= score.overall_score <= 1000
 
 
+def test_the_score_copilot_reads_has_a_beta(fake_active_portfolio, fake_price_history):
+    """Questions about beta and about the market both need one."""
+    fake_active_portfolio.set({"SPY": {"shares": 100}})
+    fake_price_history.set(_make_history(["SPY"]))
+    _, score = load_positions_and_score(_user())
+    assert score.metrics.beta_to_benchmark == pytest.approx(1.0)
+
+
+def test_having_a_beta_never_lowers_what_an_answer_can_support(
+    fake_active_portfolio, fake_price_history
+):
+    """Comparison bands count against an answer's coverage. A band for beta would
+    have cost an account with a loan a level of confidence."""
+    from backend.app.services import copilot_router as cr
+
+    def coverage(prices, sub):
+        fake_price_history.set(prices)
+        positions, score = load_positions_and_score(_user(sub))
+        shown = cr._score_evidence(score) + cr._risk_reference_evidence(score, positions)
+        has_beta = any(e.label == cr._BETA_LABEL for e in shown)
+        return has_beta, cr._answer_confidence(shown).critical_coverage
+
+    prices = _make_history(["AAPL", "SPY"])
+    fake_active_portfolio.set({"AAPL": {"shares": 100}})
+    without, before = coverage(prices[["AAPL"]], "user-without")
+    with_beta, after = coverage(prices, "user-with")
+    assert (without, with_beta) == (False, True)
+    assert after >= before
+
+
 # ── the credit gate ────────────────────────────────────────────────
 
 
@@ -169,7 +199,7 @@ def test_a_coin_that_is_not_listed_is_never_priced_as_a_stock(
     )
     fake_price_history.set(_make_history(["SPY", "BTC-USD", "FOO-USD"]))
     positions, _ = load_positions_and_score(_user())
-    assert fake_price_history.calls == [["BTC-USD", "SPY"]]
+    assert fake_price_history.calls == [["BTC-USD", "SPY"], ["SPY"]]
     assert {p.ticker for p in positions} == {"SPY", "BTC-USD"}
 
 

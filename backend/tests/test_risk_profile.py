@@ -67,5 +67,15 @@ def test_risk_fit_uses_preference_target_and_tolerance_band():
     assert aligned["signed_gap"] == 0.0
 
     score.metrics.annual_volatility = 0.30
-    score.metrics.beta_to_benchmark = 1.4
     assert risk_profile.build_risk_fit(score)["status"] == "above"
+
+
+@pytest.mark.parametrize("beta", [None, float("nan"), 0.1, 3.0])
+def test_risk_fit_like_the_score_does_not_depend_on_beta(beta):
+    score = SimpleNamespace(
+        risk_preference=3,
+        metrics=SimpleNamespace(annual_volatility=0.17, beta_to_benchmark=beta),
+    )
+    fit = risk_profile.build_risk_fit(score)
+    assert (fit["status"], fit["signed_gap"]) == ("above", 0.24)
+    assert fit["reason_codes"] == ["risk_above_target"]

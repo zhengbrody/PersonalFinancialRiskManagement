@@ -25,10 +25,7 @@ const REASONS: Record<
   string,
   { label: string; key: keyof ScoreResponse["metrics"]; fmt: "pct" | "num" }[]
 > = {
-  risk_match: [
-    { label: "Beta to market", key: "beta_to_benchmark", fmt: "num" },
-    { label: "Annual volatility", key: "annual_volatility", fmt: "pct" },
-  ],
+  risk_match: [{ label: "Annual volatility", key: "annual_volatility", fmt: "pct" }],
   risk_adjusted_return: [
     { label: "Sharpe ratio", key: "sharpe_ratio", fmt: "num" },
     { label: "Today's mix, average past return (yearly)", key: "annual_return", fmt: "pct" },
@@ -41,16 +38,15 @@ const REASONS: Record<
 
 const ORDER = ["risk_match", "risk_adjusted_return", "downside_protection"];
 
-/** Read the user's risk target (vol / beta / label) from the score response.
- * risk_target is a loose dict ({label, annual_volatility, beta}); pull numbers
- * safely so a shape change degrades to "no target" instead of crashing. */
-function riskTarget(score: ScoreResponse): { label?: string; vol?: number; beta?: number } {
+/** Read the user's risk target (volatility and label) from the score response.
+ * risk_target is a loose dict; pull the number safely so a shape change degrades
+ * to "no target" instead of crashing. */
+function riskTarget(score: ScoreResponse): { label?: string; vol?: number } {
   const rt = (score.risk_target ?? {}) as Record<string, unknown>;
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
   return {
     label: typeof rt.label === "string" ? rt.label : undefined,
     vol: num(rt.annual_volatility),
-    beta: num(rt.beta),
   };
 }
 
@@ -104,7 +100,7 @@ export function ScoreDrivers({ score }: { score: ScoreResponse }) {
 function DriverCard({ dimKey, score }: { dimKey: string; score: ScoreResponse }) {
   const dim = score.dimensions[dimKey];
   const tgt = riskTarget(score);
-  const showTarget = dimKey === "risk_match" && (tgt.vol != null || tgt.beta != null);
+  const showTarget = dimKey === "risk_match" && tgt.vol != null;
   const reasons = (REASONS[dimKey] ?? [])
     .map((r) => ({
       label: r.label,
@@ -137,13 +133,6 @@ function DriverCard({ dimKey, score }: { dimKey: string; score: ScoreResponse })
               label="Volatility"
               actual={score.metrics.annual_volatility}
               target={tgt.vol}
-              kind="pct"
-            />
-            <TargetRow
-              label="Beta to market"
-              actual={score.metrics.beta_to_benchmark}
-              target={tgt.beta}
-              kind="num"
             />
           </dl>
         ) : (
@@ -187,12 +176,10 @@ function TargetRow({
   label,
   actual,
   target,
-  kind,
 }: {
   label: string;
   actual: number | null | undefined;
   target: number | undefined;
-  kind: "pct" | "num";
 }) {
   const a = typeof actual === "number" && Number.isFinite(actual) ? actual : null;
   if (a === null) return null;
@@ -207,9 +194,9 @@ function TargetRow({
     <div className="flex items-baseline justify-between gap-2">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="font-mono">
-        <span className={tone}>{fmt(a, kind)}</span>
+        <span className={tone}>{fmt(a, "pct")}</span>
         {target != null && (
-          <span className="text-muted-foreground"> · target {fmt(target, kind)}</span>
+          <span className="text-muted-foreground"> · target {fmt(target, "pct")}</span>
         )}
       </dd>
     </div>

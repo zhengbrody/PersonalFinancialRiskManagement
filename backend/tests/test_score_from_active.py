@@ -1084,3 +1084,62 @@ def test_a_book_of_only_unlisted_coins_has_nothing_to_price(
     assert resp.status_code == 422
     assert resp.json()["error"]["code"] == "no_priced_holdings"
     assert fake_price_history.calls == []
+
+
+# ── beta to the market ─────────────────────────────────────────────
+
+
+def _score_now(test_client, mint_token):
+    resp = test_client.post(
+        "/api/v1/risk/score_from_active",
+        json={},
+        headers={"Authorization": f"Bearer {mint_token()}"},
+    )
+    assert resp.status_code == 200, resp.json()
+    return resp.json()["data"]
+
+
+def test_beta_is_measured_and_leaves_the_score_alone(
+    test_client, mint_token, fake_active_portfolio, fake_price_history
+):
+    prices = _make_history(["AAPL", "BND", "SPY"])
+    fake_active_portfolio.set({"AAPL": {"shares": 100}, "BND": {"shares": 50}})
+
+    fake_price_history.set(prices[["AAPL", "BND"]])
+    without = _score_now(test_client, mint_token)
+    assert without["metrics"]["beta_to_benchmark"] is None
+
+    # The market comes back: the answer without a beta must not be served again.
+    fake_price_history.set(prices)
+    fake_price_history.calls.clear()
+    found = _score_now(test_client, mint_token)
+
+    # The holdings are asked for first, and SPY never joins their price table.
+    assert fake_price_history.calls[:2] == [["AAPL", "BND"], ["SPY"]]
+    last = prices.iloc[-1]
+    worth = pd.Series({"AAPL": 100 * last["AAPL"], "BND": 50 * last["BND"]})
+    returns = prices.pct_change().dropna()
+    account = returns[["AAPL", "BND"]].dot(worth / worth.sum())
+    by_hand = account.cov(returns["SPY"]) / returns["SPY"].var()
+    assert found["metrics"]["beta_to_benchmark"] == pytest.approx(by_hand)
+
+    for key in ("overall_score", "base_overall", "dimensions", "risk_target", "risk_fit"):
+        assert found[key] == without[key], key
+    assert found["metrics"]["data_quality"] == without["metrics"]["data_quality"]
+    assert "beta" not in found["risk_target"]
+
+
+def test_a_failed_market_fetch_never_costs_the_score(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, monkeypatch
+):
+    from backend.app.services import market_data
+
+    def only_holdings(tickers, **kw):
+        if list(tickers) == ["SPY"]:
+            raise RuntimeError("source is down")
+        return fake_price_history(tickers, **kw)
+
+    monkeypatch.setattr(market_data, "get_price_history", only_holdings)
+    fake_active_portfolio.set({"AAPL": {"shares": 100}})
+    fake_price_history.set(_make_history(["AAPL"]))
+    assert _score_now(test_client, mint_token)["metrics"]["beta_to_benchmark"] is None

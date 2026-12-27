@@ -23,11 +23,9 @@ export function buildLevers(score: ScoreResponse): Lever[] {
   const c = score.concentration;
   const rt = (score.risk_target ?? {}) as Record<string, unknown>;
   const targetVol = num(rt.annual_volatility);
-  const targetBeta = num(rt.beta);
   const profile = typeof rt.label === "string" ? rt.label : "your profile";
 
   const vol = num(m.annual_volatility);
-  const beta = num(m.beta_to_benchmark);
   const sharpe = num(m.sharpe_ratio);
   const leverage = num(m.leverage);
   const topName = num(c?.top_holding_weight) ?? 0;
@@ -60,15 +58,6 @@ export function buildLevers(score: ScoreResponse): Lever[] {
       title: "Your account swings more than you planned",
       detail: `Yearly swings of about ${pct0(vol)} (volatility) are above the ${pct0(targetVol)} target for "${profile}".`,
       q: "What makes my portfolio swing so much?",
-    });
-  }
-  if (beta != null && targetBeta && beta > targetBeta * 1.2) {
-    levers.push({
-      key: "beta",
-      sev: 1,
-      title: "It moves more with the market than you planned",
-      detail: `A beta of ${beta.toFixed(2)} against your ${targetBeta.toFixed(2)} target: when the market moves 1%, your holdings have moved about ${beta.toFixed(2)}%.`,
-      q: "What does my portfolio's beta mean for me?",
     });
   }
   if (sharpe != null && sharpe < 0.5) {

@@ -260,13 +260,6 @@ def build_risk_reference_comparison(
             "1-2% of portfolio value per day is a common daily risk-budget reference",
             _assess(m.var_95_daily, good_below=0.02),
         )
-    if math.isfinite(m.beta_to_benchmark):
-        _row(
-            "Beta to market",
-            round(m.beta_to_benchmark, 2),
-            "|β| < 0.3 reads as market-neutral; a broad index fund is 1.0",
-            "market-neutral profile" if abs(m.beta_to_benchmark) < 0.3 else "directional book",
-        )
 
     active = [p for p in positions if p.asset_type != "cash" and p.market_value > 0]
     total = sum(p.market_value for p in active)

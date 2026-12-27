@@ -27,6 +27,7 @@ from ..schemas.copilot2 import EvidenceItem
 from ..schemas.copilot_insights import InsightNextAnalysis, InsightOut, InsightsOut
 from ._common import iso_now, safe
 from .confidence import CRIT_NO_DIRECTIONAL
+from .risk_explain import BETA_HIGH
 
 _log = logging.getLogger(__name__)
 
@@ -38,7 +39,6 @@ DIMENSION_DRAG_MIN_PTS = 8
 CONCENTRATION_LIMIT = 0.25
 LEVERAGE_LIMIT = 1.5
 _REGIME_STATES = ("volatile", "stress")
-_REGIME_BETA_MIN = 1.0
 
 _MAX_INSIGHTS = 5
 _SEV_ORDER = {"high": 0, "watch": 1, "info": 2}
@@ -367,7 +367,7 @@ def _leverage_insight(m, prev, confidence, now) -> Optional[InsightOut]:
 
 def _regime_insight(m, confidence, now) -> Optional[InsightOut]:
     beta = _finite(getattr(m, "beta_to_benchmark", None))
-    if beta is None or beta < _REGIME_BETA_MIN:
+    if beta is None or beta < BETA_HIGH:
         return None
     from . import ml_regime
 
@@ -380,10 +380,13 @@ def _regime_insight(m, confidence, now) -> Optional[InsightOut]:
         id=f"market_regime:{state}",
         kind="market_regime",
         severity="watch",
-        what_changed=f"The market risk-state model reads '{state}' and your portfolio moves with the market (beta above one).",
+        what_changed=(
+            f"Our market model reads '{state}'. Apart from any options, your account "
+            f"moves more than the market (beta {beta:.2f})."
+        ),
         why_it_matters=(
-            "In an elevated risk-state, a beta-above-one book swings harder than "
-            "the index — worth knowing before the next big market day."
+            "When markets are unsettled, an account like this has tended to rise "
+            "and fall more than the S&P 500."
         ),
         evidence=_with_ids(
             [

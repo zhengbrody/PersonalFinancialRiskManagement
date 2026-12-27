@@ -33,7 +33,7 @@ from .cache_keys import make_key, market_data_hash, portfolio_hash, stable_hash
 # constant, never maintained separately (see score_version.py). A methodology
 # bump therefore invalidates every stale cached score automatically.
 RISK_ENGINE_VERSION = SCORE_VERSION
-COPILOT_CONTEXT_VERSION = "v1"
+COPILOT_CONTEXT_VERSION = "v2"
 
 _RISK_SCORE_TTL = 10 * 60
 # These outputs fold current market prices into exact dollar values. Holdings,

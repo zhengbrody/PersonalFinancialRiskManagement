@@ -3,7 +3,7 @@ numbers into the unified per-dimension model + the %/$ loss breakdown.
 
 Pure, deterministic, NO new risk math and NO LLM: every value is read from the
 serialized ``RiskReportOut`` (or a small ``DimensionContext`` of extras the
-endpoint already derived — portfolio beta, leverage, net option delta-notional,
+endpoint already derived — leverage, net option delta-notional,
 current drawdown). Status bands, plain-English explanations and the Copilot
 prompts are fixed lookups. Percentiles come from the user's own snapshot history
 via ``metric_history.percentile_rank``.
@@ -47,7 +47,6 @@ class DimensionContext:
     """Extras the report endpoint already derived, threaded in so the assembler
     stays a pure function over data (no re-fetch, no recompute)."""
 
-    portfolio_beta: Optional[float] = None
     leverage: Optional[float] = None
     gross_leverage: Optional[float] = None
     margin_coverage_ratio: Optional[float] = None
@@ -224,20 +223,20 @@ def _dim_drawdown(report: RiskReportOut, ctx: DimensionContext) -> RiskDimension
 
 
 def _dim_beta(report: RiskReportOut, ctx: DimensionContext) -> RiskDimension:
-    beta = _finite(ctx.portfolio_beta)
-    if beta is None:
-        beta = _portfolio_beta_from_report(report)
+    beta = _portfolio_beta_from_report(report)
     status = _band(abs(beta) if beta is not None else None, 0.30, 0.80, 1.20)
-    pct, n = metric_history.percentile_rank(_history_series(ctx.history, "beta_to_benchmark"), beta)
     thin = (ctx.observations or 0) < 60
     if beta is None:
         expl = "Couldn't estimate market beta (too little overlapping history)."
     else:
-        expl = f"Market beta is {beta:.2f} — a 1% market move implies about {beta:.2f}% here."
+        expl = (
+            f"Market beta is {beta:.2f}: for each 1% the market moves, your holdings "
+            f"have moved about {beta:.2f}%, before any loan or cash."
+        )
         if abs(beta) >= 1.2:
-            expl += " You amplify market moves."
+            expl += " They amplify market moves."
         elif abs(beta) < 0.3:
-            expl += " You move largely independently of the market."
+            expl += " They move largely independently of the market."
     return RiskDimension(
         key="beta",
         name="Market beta",
@@ -245,8 +244,10 @@ def _dim_beta(report: RiskReportOut, ctx: DimensionContext) -> RiskDimension:
         display=_ratio(beta),
         unit="ratio",
         status=status,
-        percentile=pct,
-        percentile_n=n,
+        # The saved history holds the account's beta, loan and cash included. This
+        # is the holdings' own, so a rank against it would compare two things.
+        percentile=None,
+        percentile_n=0,
         confidence=(
             _cap_conf(ctx.base_confidence, "low" if thin else "high") if beta is not None else "low"
         ),

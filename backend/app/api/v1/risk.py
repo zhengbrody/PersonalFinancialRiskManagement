@@ -862,7 +862,10 @@ def score_from_active_endpoint(
 
     from engine.quant import score_portfolio_from_input
 
+    from ...services import benchmarks
     from ...services import context_cache as cc
+
+    market = benchmarks.market_returns(body.history_days)
 
     # Cache the DETERMINISTIC score by user_id + portfolio_hash + market_data_hash
     # + engine_version (+ the score params). A repeat with the same book on the
@@ -884,9 +887,11 @@ def score_from_active_endpoint(
                 # key, else two books differing only in cash/margin would collide.
                 "cash": round(cash_balance, 2),
                 "margin": round(margin_loan, 2),
+                # A result without a beta must not outlive the failed market fetch.
+                "beta_through": None if market is None else str(market.index[-1])[:10],
             },
             producer=lambda: score_portfolio_from_input(
-                portfolio_input, returns_frame, leverage=leverage
+                portfolio_input, returns_frame, benchmark_returns=market, leverage=leverage
             ),
         )
     except Exception as exc:

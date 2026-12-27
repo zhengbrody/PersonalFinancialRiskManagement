@@ -62,7 +62,7 @@ export const LEARN_TOPICS: LearnTopic[] = [
         heading: "Risk is only useful relative to your goal",
         paragraphs: [
           "A 25% annual-volatility book is fine for a 25-year-old with a long horizon and reckless for someone drawing income next year. There's no universal 'too risky' — only too risky for your target.",
-          "That's why a Health Score compares your actual volatility and beta to a chosen risk preference, instead of declaring a single right answer.",
+          "That's why a Health Score compares how much your account actually swings (its volatility) with a chosen risk preference, instead of declaring a single right answer.",
         ],
       },
     ],

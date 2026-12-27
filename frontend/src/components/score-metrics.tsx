@@ -88,7 +88,6 @@ export function ScoreMetricsCard({ result }: { result: ScoreResponse }) {
           />
           <MetricRow label="VaR 95 (daily)" value={fmtPct(result.metrics.var_95_daily)} />
           <MetricRow label="CVaR 95 (daily)" value={fmtPct(result.metrics.cvar_95_daily)} />
-          <MetricRow label="Beta" value={fmtNum(result.metrics.beta_to_benchmark, 2)} />
           <MetricRow label="Gross value" value={fmtUSD(result.metrics.total_value)} />
           <MetricRow
             label="Net equity"
@@ -104,6 +103,8 @@ export function ScoreMetricsCard({ result }: { result: ScoreResponse }) {
           />
           <MetricRow label="Observations" value={String(result.metrics.observations ?? "—")} />
         </div>
+
+        <MarketBeta beta={result.metrics.beta_to_benchmark} />
 
         <MarginImpact result={result} />
 
@@ -131,6 +132,25 @@ export function ScoreMetricsCard({ result }: { result: ScoreResponse }) {
         />
       </CardContent>
     </Card>
+  );
+}
+
+/** Beta stands apart from the grid above: it does not count towards the score. */
+function MarketBeta({ beta }: { beta: number | null | undefined }) {
+  const known = typeof beta === "number" && Number.isFinite(beta);
+  return (
+    <div className="rounded-md border border-border bg-muted/20 p-3 text-xs">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="font-medium">Beta to the S&amp;P 500 (SPY)</span>
+        <span className="font-mono text-sm">{known ? beta.toFixed(2) : "Not available"}</span>
+      </div>
+      <p className="mt-1 text-muted-foreground">
+        {known
+          ? `When the market moved 1%, your account moved about ${beta.toFixed(2)}%, with any loan and cash but without options.`
+          : "We could not measure how closely your account follows the market."}{" "}
+        It is shown for context and does not change your score.
+      </p>
+    </div>
   );
 }
 

@@ -23,7 +23,7 @@ export const envelope = (data: unknown) =>
 export const SCORE = {
   overall_score: 782,
   risk_preference: 3,
-  risk_target: { label: "Balanced growth", annual_volatility: 0.14, beta: 0.8 },
+  risk_target: { label: "Balanced growth", annual_volatility: 0.14 },
   metrics: {
     annual_return: 0.11,
     annual_volatility: 0.18,

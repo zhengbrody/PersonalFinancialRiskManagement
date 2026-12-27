@@ -43,6 +43,15 @@ describe("Health Score methodology page", () => {
     expect(body).toContain("30%");
   });
 
+  it("scores Risk Match on volatility alone and says the old description was wrong", () => {
+    render(<HealthScoreMethodologyPage />);
+    const body = document.body.textContent ?? "";
+    expect(body).not.toMatch(/target beta|beta 35%/i);
+    expect(screen.getByRole("columnheader", { name: "Target volatility" })).toBeInTheDocument();
+    expect(body).toContain("It is shown next to the score and is not part of it.");
+    expect(body).toContain("Correction to this page; no account's score changed.");
+  });
+
   it("does NOT claim to be an 'industry standard score'", () => {
     render(<HealthScoreMethodologyPage />);
     const body = (document.body.textContent ?? "").toLowerCase();

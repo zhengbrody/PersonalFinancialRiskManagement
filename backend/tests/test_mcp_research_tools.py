@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import asyncio
 
+import numpy as np
+import pandas as pd
+import pytest
+
 from backend.app.schemas import research as R
 
 
@@ -141,6 +145,33 @@ def test_run_scenario_linear_beta(monkeypatch):
     assert out["method"] == "linear_beta_approximation" and out["beta_to_benchmark"] == 1.2
     # beta 1.2 * -0.10 * 10000 = -1200
     assert out["scenarios"][0]["estimated_pnl"] == -1200.0
+
+
+@pytest.mark.parametrize("market_known", [True, False])
+def test_a_scenario_uses_the_measured_beta_or_none_at_all(monkeypatch, market_known):
+    """The real path. Without a beta it used to answer nan for every move."""
+    from backend.app.services import market_data
+    from backend.mcp_server import tools
+
+    rng = np.random.default_rng(5)
+    market = rng.normal(0.0004, 0.01, 200)
+    frame = pd.DataFrame(
+        {"SPY": 100 * np.cumprod(1 + market), "AAA": 100 * np.cumprod(1 + 1.5 * market)},
+        index=pd.bdate_range("2026-01-01", periods=200),
+    )
+
+    def history(tickers, days=365):
+        return frame[[t for t in tickers if t == "AAA" or market_known]]
+
+    monkeypatch.setattr(market_data, "get_price_history", history)
+    ask = {"holdings": [{"ticker": "AAA", "market_value": 1_000}], "shocks": [-0.1]}
+    if not market_known:
+        with pytest.raises(ValueError, match="Beta could not be measured"):
+            _run(tools.run_portfolio_scenario(ask))
+        return
+    out = _run(tools.run_portfolio_scenario(ask))
+    assert out["beta_to_benchmark"] == pytest.approx(1.5)
+    assert out["scenarios"][0]["estimated_pnl"] == pytest.approx(-150.0)
 
 
 def test_generate_action_cards(monkeypatch):
