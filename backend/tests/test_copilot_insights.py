@@ -160,12 +160,15 @@ def test_regime_insight_requires_state_and_beta(wired):
     wired(score=_score(beta_to_benchmark=1.3), regime={"regime": "stress", "confidence": 0.8})
     reg = [i for i in ci.build_insights(USER).insights if i.kind == "market_regime"]
     assert len(reg) == 1 and reg[0].id == "market_regime:stress"
+    assert "Apart from any options" in reg[0].what_changed and "1.30" in reg[0].what_changed
     # calm state → nothing
     wired(score=_score(beta_to_benchmark=1.3), regime={"regime": "neutral", "confidence": 0.8})
     assert not [i for i in ci.build_insights(USER).insights if i.kind == "market_regime"]
-    # low-beta book → market state isn't personally material
-    wired(score=_score(beta_to_benchmark=0.6), regime={"regime": "stress", "confidence": 0.8})
-    assert not [i for i in ci.build_insights(USER).insights if i.kind == "market_regime"]
+    # The same limit as the diagnosis: an index fund (1.0) does not "move more than
+    # the market", and neither does a fund that tracks it loosely.
+    for beta in (0.6, 1.0, 1.19, float("nan")):
+        wired(score=_score(beta_to_benchmark=beta), regime={"regime": "stress", "confidence": 0.8})
+        assert not [i for i in ci.build_insights(USER).insights if i.kind == "market_regime"]
 
 
 # ── dedup / cooldown ─────────────────────────────────────────────────

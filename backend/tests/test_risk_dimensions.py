@@ -373,3 +373,12 @@ def test_dimension_percentile_from_history():
     vol = dims["volatility"]
     assert vol.percentile is not None and vol.percentile_n == 5
     assert abs(vol.percentile - 0.8) < 1e-9  # 0.18 is above 4 of 5 past readings
+
+
+def test_the_holdings_beta_is_not_ranked_against_the_accounts():
+    """Saved history holds the account's beta, with the loan and cash in it."""
+    history = [{"beta_to_benchmark": 0.5 + i / 100} for i in range(20)]
+    beta = _by_key(rd.build_dimensions(_report(), _ctx(observations=200, history=history)))["beta"]
+    assert beta.value == 0.95
+    assert (beta.percentile, beta.percentile_n) == (None, 0)
+    assert "before any loan or cash" in beta.explanation

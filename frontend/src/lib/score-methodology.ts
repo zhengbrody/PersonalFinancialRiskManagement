@@ -15,6 +15,12 @@ export type ChangelogEntry = { version: string; date: string; summary: string };
 export const SCORE_CHANGELOG: ChangelogEntry[] = [
   {
     version: "mindmarket-score-v1.0.0",
+    date: "2026-12-26",
+    summary:
+      "Correction to this page; no account's score changed. We used to say Risk Match was 65% volatility and 35% beta. Scores of signed-in accounts have only ever used volatility. Beta against SPY is now measured and shown next to the score, and is not part of it.",
+  },
+  {
+    version: "mindmarket-score-v1.0.0",
     date: "2026-07-10",
     summary:
       "First versioned methodology. No math change from the prior unversioned scores — this release only makes the methodology auditable and gates cross-version trend comparisons.",
@@ -28,7 +34,7 @@ export const DIMENSIONS: Dimension[] = [
     name: "Risk Match",
     weight: 0.35,
     blurb:
-      "How closely your realized volatility and market beta sit to the target for your stated risk preference. A book far above (or below) your chosen risk band scores lower.",
+      "How close your realized volatility is to the target for your stated risk preference. An account that swings far more, or far less, than its target scores lower.",
   },
   {
     name: "Risk-adjusted Return",
@@ -44,14 +50,14 @@ export const DIMENSIONS: Dimension[] = [
   },
 ];
 
-export type RiskTarget = { pref: number; label: string; vol: number; beta: number };
+export type RiskTarget = { pref: number; label: string; vol: number };
 
 export const RISK_TARGETS: RiskTarget[] = [
-  { pref: 1, label: "Capital preservation", vol: 0.06, beta: 0.25 },
-  { pref: 2, label: "Conservative", vol: 0.1, beta: 0.55 },
-  { pref: 3, label: "Balanced growth", vol: 0.14, beta: 0.8 },
-  { pref: 4, label: "Growth", vol: 0.18, beta: 1.05 },
-  { pref: 5, label: "Aggressive growth", vol: 0.25, beta: 1.3 },
+  { pref: 1, label: "Capital preservation", vol: 0.06 },
+  { pref: 2, label: "Conservative", vol: 0.1 },
+  { pref: 3, label: "Balanced growth", vol: 0.14 },
+  { pref: 4, label: "Growth", vol: 0.18 },
+  { pref: 5, label: "Aggressive growth", vol: 0.25 },
 ];
 
 /** Fixed inputs (documented; not the reader's to change). */

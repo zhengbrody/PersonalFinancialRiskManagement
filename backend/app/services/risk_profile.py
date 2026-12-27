@@ -60,11 +60,11 @@ def resolve_risk_preference(
 
 
 def build_risk_fit(score: Any, data_confidence: Any = None) -> dict[str, Any]:
-    """Interpret measured vol/beta against the score's selected target.
+    """Interpret measured volatility against the score's selected target.
 
-    The ±0.20 band uses the same normalized 65% volatility / 35% beta gap
-    already used by the score's Risk Match dimension.  When confidence blocks
-    directional conclusions, no signed interpretation is emitted.
+    The ±0.20 band uses the same normalized volatility gap as the score's Risk
+    Match dimension.  When confidence blocks directional conclusions, no signed
+    interpretation is emitted.
     """
     preference = max(1, min(5, int(getattr(score, "risk_preference", 3) or 3)))
     target = RISK_TARGETS[preference]
@@ -85,7 +85,6 @@ def build_risk_fit(score: Any, data_confidence: Any = None) -> dict[str, Any]:
 
     metrics = getattr(score, "metrics", None)
     annual_vol = _finite(getattr(metrics, "annual_volatility", None))
-    beta = _finite(getattr(metrics, "beta_to_benchmark", None))
     if annual_vol is None:
         return {
             "status": "unavailable",
@@ -95,30 +94,18 @@ def build_risk_fit(score: Any, data_confidence: Any = None) -> dict[str, Any]:
         }
 
     target_vol = float(target["annual_volatility"])
-    target_beta = float(target["beta"])
-    vol_gap = (annual_vol - target_vol) / (target_vol * 0.75 + 0.02)
-    reasons: list[str] = []
-    if beta is None:
-        signed_gap = vol_gap
-        reasons.append("missing_beta")
-    else:
-        beta_gap = (beta - target_beta) / (target_beta * 0.65 + 0.25)
-        signed_gap = 0.65 * vol_gap + 0.35 * beta_gap
-
+    signed_gap = (annual_vol - target_vol) / (target_vol * 0.75 + 0.02)
     if signed_gap > 0.20:
-        status = "above"
-        reasons.append("risk_above_target")
+        status, reason = "above", "risk_above_target"
     elif signed_gap < -0.20:
-        status = "below"
-        reasons.append("risk_below_target")
+        status, reason = "below", "risk_below_target"
     else:
-        status = "aligned"
-        reasons.append("risk_aligned_with_target")
+        status, reason = "aligned", "risk_aligned_with_target"
     return {
         "status": status,
         "signed_gap": round(float(signed_gap), 4),
         "target_label": target_label,
-        "reason_codes": reasons,
+        "reason_codes": [reason],
     }
 
 

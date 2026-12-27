@@ -387,16 +387,17 @@ def build_change_report(
             # The score stores a loss size, the risk report a negative return.
             # Subtracting across the two would invent a change.
             cur_v, prev_v = drawdown_loss(cur_v), drawdown_loss(prev_v)
-        if cur_v is None and prev_v is None:
+        if cur_v is None or prev_v is None:
+            # We had no figure on one side. That is not a change in the account.
             continue
-        delta = (cur_v - prev_v) if (cur_v is not None and prev_v is not None) else None
+        delta = cur_v - prev_v
         input_changes.append(
             InputChange(
                 key=key,
                 label=label,
                 previous=prev_v,
                 current=cur_v,
-                delta=(round(delta, 6) if delta is not None else None),
+                delta=round(delta, 6),
                 unit=unit,
                 direction=_direction(delta),
             )

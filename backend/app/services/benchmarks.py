@@ -1,6 +1,7 @@
 """Benchmark reference stats — annualized return / volatility / Sharpe / max
 drawdown for the S&P 500 (SPY) and a classic 60/40 (SPY/AGG) blend, over the
-same trailing window the score/report use.
+same trailing window the score/report use. Also the daily market returns an
+account's beta is measured against.
 
 This is the "vs what?" context that turns a lone portfolio number into an
 analysis. Free (yfinance via the shared price cache), fail-soft, short TTL.
@@ -8,12 +9,18 @@ analysis. Free (yfinance via the shared price cache), fail-soft, short TTL.
 
 from __future__ import annotations
 
+import logging
 import math
 import time
 from typing import Optional
 
+import pandas as pd
+
 from libs.mindmarket_core.market_calendar import daily_returns
 
+_log = logging.getLogger(__name__)
+
+MARKET = "SPY"
 _CACHE_TTL_SECONDS = 6 * 60 * 60
 _cache: dict[str, tuple[float, dict]] = {}
 
@@ -30,6 +37,25 @@ def _finite(v) -> Optional[float]:
     except (TypeError, ValueError):
         return None
     return f if math.isfinite(f) else None
+
+
+def market_returns(days: int) -> Optional[pd.Series]:
+    """The market's one-session returns, or None: a score never waits on beta.
+
+    Kept out of the account's own price frame on purpose. A score uses only the
+    days on which every column has a price, so one more column could change it.
+    """
+    from . import market_data
+
+    try:
+        frame = market_data.get_price_history([MARKET], days=days)
+        if MARKET not in frame.columns:
+            return None
+        returns = daily_returns(frame)[MARKET].dropna()
+    except Exception as exc:  # noqa: BLE001 - beta is shown when we have it
+        _log.warning("benchmarks.market_returns_failed err=%s", type(exc).__name__)
+        return None
+    return None if returns.empty else returns
 
 
 def _stats(name: str, daily_returns, risk_free: float) -> Optional[dict]:

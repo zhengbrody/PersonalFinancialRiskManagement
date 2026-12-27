@@ -152,8 +152,8 @@ export function ReportSections({ report, overallScore }: { report: RiskReport; o
           <VarCheck />
         </DetailSection>
         <DetailSection
-          title="What the account follows"
-          fact={beta == null ? "market factors" : `market beta ${fmtNum(beta, 2)}`}
+          title="What your holdings follow"
+          fact={beta == null ? "market factors" : `market beta ${fmtNum(beta, 2)}, before loan and cash`}
         >
           <FactorBetasTable report={report} />
           {fingerprintAxes(report).length >= 3 && <RiskFingerprint report={report} />}
@@ -464,8 +464,8 @@ function FactorBetasTable({ report }: { report: RiskReport }) {
       <CardHeader>
         <CardTitle className="text-base">Factor betas</CardTitle>
         <CardDescription>
-          Regression of portfolio returns on each factor (SPY / QQQ / GLD / TLT /
-          IWM / VTV). Sort any column; the bars show beta magnitude.{" "}
+          How your holdings, without any loan or cash, moved with each factor (SPY / QQQ /
+          GLD / TLT / IWM / VTV). Sort any column; the bars show beta magnitude.{" "}
           <LearnHint topic="factor-exposure" label="What factor exposure means" />
         </CardDescription>
       </CardHeader>

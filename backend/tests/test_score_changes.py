@@ -7,6 +7,8 @@ unavailable snapshot degrades gracefully — all offline (no LLM, no DB)."""
 
 from __future__ import annotations
 
+import pytest
+
 from backend.app.schemas.score_changes import ScoreChangeRequest
 from backend.app.services.score_changes import build_change_report
 from libs.mindmarket_core.score_version import SCORE_VERSION
@@ -119,6 +121,18 @@ def test_input_changes_and_direction():
     assert by["sharpe_ratio"].direction == "down"
     assert by["sharpe_ratio"].delta == -0.4
     assert by["annual_volatility"].direction == "up"
+
+
+@pytest.mark.parametrize("missing", ["before", "now"])
+def test_a_number_we_only_have_once_did_not_change(missing):
+    """Snapshots saved before beta was measured have none. That is not a move."""
+    prev, cur = _snap(), _req()
+    if missing == "before":
+        prev = _snap(beta_to_benchmark=None)
+    else:
+        cur = _req(metrics={**cur.metrics, "beta_to_benchmark": None})
+    keys = {c.key for c in build_change_report(cur, prev).input_changes}
+    assert "beta_to_benchmark" not in keys and "sharpe_ratio" in keys
 
 
 def test_data_quality_change_is_flagged():

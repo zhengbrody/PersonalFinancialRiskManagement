@@ -179,9 +179,8 @@ export default function HealthScoreMethodologyPage() {
         <Section title="Your risk preference sets the target">
           <p>
             &quot;Risk Match&quot; is scored against a target for the risk level you choose (1–5).
-            Each level has a target annualized volatility and market beta; the further your
-            book sits from its target band (volatility weighted 65%, beta 35%), the lower
-            this dimension:
+            Each level has a target annualized volatility. The further your account&apos;s own
+            volatility is from that target, above or below, the lower this dimension:
           </p>
           <div style={{ overflowX: "auto", margin: "16px 0" }}>
             <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 480 }}>
@@ -189,7 +188,6 @@ export default function HealthScoreMethodologyPage() {
                 <tr>
                   <th style={th}>Preference</th>
                   <th style={th}>Target volatility</th>
-                  <th style={th}>Target beta</th>
                 </tr>
               </thead>
               <tbody>
@@ -199,9 +197,6 @@ export default function HealthScoreMethodologyPage() {
                       {t.pref} · {t.label}
                     </td>
                     <td style={{ ...cell, fontFamily: "ui-monospace, monospace" }}>{pct(t.vol)}</td>
-                    <td style={{ ...cell, fontFamily: "ui-monospace, monospace" }}>
-                      {t.beta.toFixed(2)}
-                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -218,9 +213,10 @@ export default function HealthScoreMethodologyPage() {
               annualized with {PARAMETERS.tradingDaysPerYear} trading days per year.
             </li>
             <li style={{ marginTop: 8 }}>
-              <strong style={{ color: C.paper }}>Benchmark:</strong> beta and market-relative
-              measures use <strong>{PARAMETERS.benchmark}</strong> (S&amp;P 500) as the market
-              proxy.
+              <strong style={{ color: C.paper }}>Benchmark:</strong> beta, how much your
+              account moves when the market moves, is measured against{" "}
+              <strong>{PARAMETERS.benchmark}</strong> (S&amp;P 500). It is shown next to the
+              score and is not part of it.
             </li>
             <li style={{ marginTop: 8 }}>
               <strong style={{ color: C.paper }}>Risk-free rate:</strong>{" "}
@@ -276,8 +272,8 @@ export default function HealthScoreMethodologyPage() {
         <Section title="When your data is thin — stabilization, not collapse">
           <p>
             A score is only as trustworthy as its inputs. We compute a deterministic
-            data-quality read (price coverage, number of observations, dropped holdings,
-            whether beta is estimable). When data is degraded, the dimension scores are
+            data-quality read (price coverage, number of observations, dropped
+            holdings). When data is degraded, the dimension scores are
             dampened toward a neutral anchor and the score is labeled lower-confidence —
             rather than letting one missing price produce a confident, catastrophic number.
             A full-data book is unaffected. Every stabilization is surfaced as a reason code
@@ -318,7 +314,7 @@ export default function HealthScoreMethodologyPage() {
           <div style={{ marginTop: 14 }}>
             {SCORE_CHANGELOG.map((e) => (
               <div
-                key={e.version}
+                key={`${e.version} ${e.date}`}
                 style={{
                   borderLeft: `2px solid ${C.teal}`,
                   paddingLeft: 14,

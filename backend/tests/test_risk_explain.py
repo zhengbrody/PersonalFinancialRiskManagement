@@ -17,7 +17,7 @@ from backend.app.services import risk_explain as rx
 
 # Label constants that are part of a metric's NAME (VaR 95 / VaR 99), not a
 # portfolio measurement — allowed to appear in prose.
-_LABEL_NUMBERS = {"95", "99", "1"}
+_LABEL_NUMBERS = {"95", "99", "1", "500"}  # 500: the S&P 500
 
 _NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 
@@ -548,3 +548,30 @@ def test_a_largest_holding_is_not_counted_twice():
     with_weight = _payload(top_component_var=[{"ticker": "AAA", "pct": 0.67}], concentration=both)
     assert rx.explain(with_weight).severity == rx.explain(alone).severity
     assert rx.explain(with_weight).primary_driver == "AAA drives 67% of your daily risk"
+
+
+@pytest.mark.parametrize(
+    "source, says, covers",
+    [
+        (
+            "score",
+            "Apart from any options, your account moves",
+            "loan and cash included, options not",
+        ),
+        ("risk", "Your holdings move", "before any loan or cash"),
+    ],
+)
+def test_each_beta_says_what_it_covers(source, says, covers):
+    """The two pages hold two different betas, so one sentence cannot serve both."""
+
+    def moves(beta):
+        known = {"annual_volatility": 0.1, "max_drawdown": 0.1, "beta_to_benchmark": beta}
+        out = rx.render_template(rx.build_skeleton(_payload(source=source, metrics=known)))
+        return " ".join(
+            [*out.summary_bullets, *(f"{a.reason} {a.evidence}" for a in out.suggested_actions)]
+        )
+
+    text = moves(1.2)
+    assert f"{says} more than the market, with a beta of 1.20." in text
+    assert f"Beta to the S&P 500 is 1.20 ({covers})." in text
+    assert "more than the market" not in moves(1.19)

@@ -10,6 +10,9 @@ Proves the four contract points, all offline (no LLM, no DB):
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
@@ -17,7 +20,7 @@ from backend.app.api.v1.risk import _serialize_score
 from backend.app.schemas.score_changes import ScoreChangeRequest
 from backend.app.services import context_cache as cc
 from backend.app.services import score_changes, snapshots
-from libs.mindmarket_core.portfolio_scoring import AssetPosition, score_portfolio
+from libs.mindmarket_core.portfolio_scoring import RISK_TARGETS, AssetPosition, score_portfolio
 from libs.mindmarket_core.score_version import (
     LEGACY_SCORE_VERSION,
     SCORE_VERSION,
@@ -51,6 +54,18 @@ def test_risk_engine_version_is_the_single_score_version():
     assert SCORE_VERSION.startswith("mindmarket-score-v")
     # The current version is documented in the changelog (rendered on the page).
     assert any(e["version"] == SCORE_VERSION for e in SCORE_VERSION_CHANGELOG)
+
+
+def test_the_public_page_describes_the_rules_the_engine_uses():
+    """The page once described a beta target no signed-in score had ever used."""
+    page = (Path(__file__).parents[2] / "frontend/src/lib/score-methodology.ts").read_text()
+    targets = re.findall(r'pref: (\d), label: "([^"]+)", vol: ([\d.]+) }', page)
+    assert {int(p): (label, float(vol)) for p, label, vol in targets} == {
+        p: (t["label"], t["annual_volatility"]) for p, t in RISK_TARGETS.items()
+    }
+    entries = re.findall(r'version: "([^"]+)",\s+date: "([^"]+)"', page)
+    assert entries == [(e["version"], e["date"]) for e in SCORE_VERSION_CHANGELOG]
+    assert f'SCORE_METHODOLOGY_VERSION = "{SCORE_VERSION}"' in page
 
 
 def test_is_comparable_matrix():

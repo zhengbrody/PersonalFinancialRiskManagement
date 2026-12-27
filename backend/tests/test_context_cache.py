@@ -62,7 +62,7 @@ def _mk_score(overall: int = 720) -> PortfolioScore:
     return PortfolioScore(
         overall_score=overall,
         risk_preference=3,
-        risk_target={"label": "Balanced", "annual_volatility": 0.14, "beta": 0.8},
+        risk_target={"label": "Balanced", "annual_volatility": 0.14},
         metrics=metrics,
         dimensions=dims,
     )

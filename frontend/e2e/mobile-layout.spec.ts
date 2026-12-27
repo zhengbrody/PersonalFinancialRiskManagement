@@ -40,7 +40,7 @@ for (const width of [320, 390]) {
     );
     await page.goto("/analyze?view=drivers");
     const sections = page.getByRole("tabpanel", { name: "Drivers" }).locator("details > summary");
-    await expect(sections.filter({ hasText: "What the account follows" })).toBeVisible();
+    await expect(sections.filter({ hasText: "What your holdings follow" })).toBeVisible();
     for (const summary of await sections.all()) await summary.click();
     await expect(page.getByText("Factor betas").first()).toBeVisible();
     const charts = page.getByTestId("bar-chart");

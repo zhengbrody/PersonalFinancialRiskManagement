@@ -418,3 +418,98 @@ def test_the_return_detail_does_not_read_as_the_accounts_own_result(leverage):
     )
     assert "today's mix averaged" in detail
     assert "-11.5%" in detail
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+#  Beta stands next to the score, never in it
+# ══════════════════════════════════════════════════════════════════════════════
+
+
+def _pinned_returns() -> pd.DataFrame:
+    rng = np.random.default_rng(11)
+    index = pd.bdate_range("2025-01-01", periods=250)
+    market = rng.normal(0.0005, 0.009, 250)
+    return pd.DataFrame(
+        {
+            "AAA": 1.4 * market + rng.normal(0, 0.010, 250),
+            "BBB": 0.5 * market + rng.normal(0, 0.006, 250),
+            "CCC": rng.normal(0.0002, 0.004, 250),
+            "MARKET": market,
+        },
+        index=index,
+    )
+
+
+def _book(**values: float) -> list[AssetPosition]:
+    return [
+        AssetPosition(t, t, "cash" if t == "CASH" else "public_security", v)
+        for t, v in values.items()
+    ]
+
+
+# Made-up accounts. The figures were worked out by the engine of 2026-12-25, before
+# beta was measured for signed-in accounts: overall, before damping, three dimensions
+# (risk match, return for the risk, downside), data quality.
+_PINNED = [
+    ({"AAA": 90_000, "BBB": 10_000}, 250, {"risk_preference": 5}, 818, 818, (9.3, 8.6, 7.0), 0.95),
+    ({"AAA": 40_000, "BBB": 30_000, "CCC": 30_000}, 250, {}, 843, 843, (8.9, 8.1, 8.8), 0.95),
+    (
+        {"AAA": 30_000, "CCC": 20_000, "CASH": 50_000},
+        250,
+        {"risk_preference": 2},
+        860,
+        860,
+        (7.9, 8.5, 10.0),
+        0.95,
+    ),
+    ({"AAA": 60_000, "BBB": 60_000}, 250, {"leverage": 1.6}, 483, 483, (1.5, 8.2, 6.5), 0.95),
+    ({"AAA": 50_000, "BBB": 50_000}, 90, {}, 574, 616, (7.8, 3.4, 7.5), 0.3393),
+    ({"AAA": 50_000, "BBB": 40_000, "DDD": 10_000}, 250, {}, 756, 785, (7.6, 8.0, 7.8), 0.6333),
+]
+
+
+@pytest.mark.parametrize("with_market", [True, False])
+@pytest.mark.parametrize(
+    "book, days, options, overall, before_damping, dimensions, quality",
+    _PINNED,
+    ids=["growth", "balanced", "cash", "loan", "short history", "no price for one"],
+)
+def test_no_account_score_moved_when_beta_arrived(
+    with_market, book, days, options, overall, before_damping, dimensions, quality
+):
+    returns = _pinned_returns().tail(days)
+    score = score_portfolio(
+        _book(**book),
+        returns.drop(columns="MARKET"),
+        benchmark_returns=returns["MARKET"] if with_market else None,
+        **options,
+    )
+    assert np.isfinite(score.metrics.beta_to_benchmark) == with_market
+    assert (score.overall_score, score.base_overall) == (overall, before_damping)
+    assert tuple(d.score for d in score.dimensions.values()) == dimensions
+    assert score.metrics.data_quality == pytest.approx(quality, abs=5e-5)
+
+
+def test_beta_is_the_accounts_own_loan_and_cash_included():
+    returns = _pinned_returns()
+    market = returns.pop("MARKET")
+    plain = returns["AAA"].cov(market) / market.var()
+
+    def beta(book, **options):
+        return score_portfolio(
+            _book(**book), returns, benchmark_returns=market, **options
+        ).metrics.beta_to_benchmark
+
+    assert beta({"AAA": 100.0}) == pytest.approx(plain)
+    assert beta({"AAA": 100.0}, leverage=1.5) == pytest.approx(1.5 * plain)
+    assert beta({"AAA": 50.0, "CASH": 50.0}) == pytest.approx(0.5 * plain)
+
+
+@pytest.mark.parametrize("days, known", [(59, False), (60, True)])
+def test_beta_needs_sixty_shared_days(days, known):
+    returns = _pinned_returns()
+    metrics = compute_portfolio_metrics(
+        _book(AAA=100.0), returns[["AAA"]], benchmark_returns=returns["MARKET"].tail(days)
+    )
+    assert np.isfinite(metrics.beta_to_benchmark) == known
+    assert known != any("beta could not be" in n.lower() for n in metrics.data_quality_notes)

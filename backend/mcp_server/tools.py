@@ -18,6 +18,7 @@ forwards these to the LLM so the model knows how to call each tool.
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 from libs.mindmarket_core.market_calendar import daily_returns
@@ -87,7 +88,7 @@ def _score_from_holdings(holdings: list[dict], *, risk_pref: int = 3, days: int 
     if not tickers:
         raise ValueError("No tickers in holdings.")
 
-    from backend.app.services import market_data
+    from backend.app.services import benchmarks, market_data
     from domain.models import AssetPositionInput, PortfolioInput
     from engine.quant import score_portfolio_from_input
 
@@ -123,7 +124,9 @@ def _score_from_holdings(holdings: list[dict], *, risk_pref: int = 3, days: int 
         risk_free_rate=0.045,
     )
     returns_frame = daily_returns(price_frame).dropna(how="all")
-    score = score_portfolio_from_input(portfolio_input, returns_frame)
+    score = score_portfolio_from_input(
+        portfolio_input, returns_frame, benchmark_returns=benchmarks.market_returns(days)
+    )
     return score, positions
 
 
@@ -402,7 +405,10 @@ async def run_portfolio_scenario(arguments: dict[str, Any]) -> dict[str, Any]:
     shocks = arguments.get("shocks") or [-0.3, -0.2, -0.1, 0.1, 0.2]
     score, _positions = _score_from_holdings(holdings)
     metrics = score.metrics.as_dict() if hasattr(score.metrics, "as_dict") else {}
-    beta = metrics.get("beta_to_benchmark") or 1.0
+    beta = metrics.get("beta_to_benchmark")
+    if beta is None or not math.isfinite(beta):
+        # Neither a stand-in of 1.0 nor a table of nan: we do not know the answer.
+        raise ValueError("Beta could not be measured for these holdings, so there is no scenario.")
     value = metrics.get("total_value") or sum(float(h.get("market_value") or 0) for h in holdings)
 
     scenarios = [

@@ -160,9 +160,12 @@ def load_positions_and_score(
         # One-session returns from the same history; a gap is never filled.
         returns = daily_returns(prices).dropna(how="all")
 
+        from . import benchmarks
+
         score = score_portfolio(
             positions,
             returns,
+            benchmark_returns=benchmarks.market_returns(history_days),
             risk_preference=resolved_profile.value,
             risk_free_rate=risk_free_rate,
             leverage=leverage,

@@ -232,3 +232,19 @@ def test_mint_rate_limit_runs_before_authoritative_score(monkeypatch):
     assert client.post("/api/v1/share_cards/mint", json={}).status_code == 200
     assert client.post("/api/v1/share_cards/mint", json={}).status_code == 429
     assert calls == 1
+
+
+def test_the_market_drop_band_needs_a_beta_that_covers_the_account():
+    """The score's beta leaves options out, and options can lose far more."""
+    score = _score()
+    assert share_card.build_payload(score, now=NOW).stress_band == "10_to_20_pct"
+    score["options"] = {"penalty": 0, "flags": []}
+    assert share_card.build_payload(score, now=NOW).stress_band == "unavailable"
+
+
+def test_a_weak_risk_match_is_about_volatility():
+    score = _score() | {
+        "concentration": {},
+        "dimensions": {"risk_match": {"score": 2.0}, "downside_protection": {"score": 5.0}},
+    }
+    assert share_card.build_payload(score, now=NOW).top_risk_category == "volatility"

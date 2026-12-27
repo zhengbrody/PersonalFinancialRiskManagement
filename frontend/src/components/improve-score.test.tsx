@@ -15,7 +15,7 @@ function makeScore(over: {
   return {
     overall_score: 600,
     risk_preference: 3,
-    risk_target: over.target ?? { label: "Balanced growth", annual_volatility: 0.14, beta: 0.8 },
+    risk_target: over.target ?? { label: "Balanced growth", annual_volatility: 0.14 },
     metrics: {
       annual_volatility: 0.12,
       beta_to_benchmark: 0.8,

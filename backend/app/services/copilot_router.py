@@ -788,6 +788,10 @@ class ToolBudget:
         return safe(label, fn)
 
 
+# The risk report has another beta: options included, loan and cash left out.
+_BETA_LABEL = "Beta to market (with loan and cash, without options)"
+
+
 def _score_evidence(score) -> list[EvidenceItem]:
     m = score.metrics
     return _compact(
@@ -802,7 +806,7 @@ def _score_evidence(score) -> list[EvidenceItem]:
             _ev("Sharpe ratio", _num(m.sharpe_ratio), "engine"),
             _ev("Max drawdown", _pct(m.max_drawdown), "engine"),
             _ev("Daily VaR (95%)", _pct(m.var_95_daily), "engine"),
-            _ev("Beta to market", _num(m.beta_to_benchmark), "engine"),
+            _ev(_BETA_LABEL, _num(m.beta_to_benchmark), "engine"),
             _ev("Portfolio value", _money(m.total_value), "engine"),
             # Margin context — present (>1) only for a leveraged book, so
             # margin_risk questions are grounded in the real leverage + carry.
@@ -1620,9 +1624,10 @@ _FACT_TXT: dict[str, dict[str, str]] = {
             "大约每二十天会有一天亏损达到或超过 {loss}（95% 日 VaR）。",
         ),
         (
-            "Beta to market",
-            "Beta to the market is {v}. Above 1 means it moves more than the market.",
-            "对市场的贝塔为 {v}，大于 1 表示波动比市场更大。",
+            _BETA_LABEL,
+            "Beta to the market is {v}, with any loan and cash but without options. "
+            "Above 1 means it moves more than the market.",
+            "对市场的贝塔为 {v}（含融资和现金，不含期权），大于 1 表示波动比市场更大。",
         ),
         ("Portfolio value", "The portfolio value used here is {v}.", "这里使用的组合市值为 {v}。"),
         (
@@ -1757,10 +1762,6 @@ _REFERENCE_TXT = {
         "Your bad-day loss (one day in twenty) is {v} or more. A common daily limit is 1% to 2%.",
         "您在较差的一天（约每二十天一次）会亏损 {v} 或更多。常见的单日限度是 1% 到 2%。",
     ),
-    "Beta to market": (
-        "Your beta to the market is {v}. A broad index fund is 1.0.",
-        "您对市场的贝塔为 {v}。大盘指数基金为 1.0。",
-    ),
     "Largest position": (
         "{t}, your largest holding, is {v} of your invested money. Common guidance keeps one name near 5% to 10%.",
         "您最大的持仓 {t} 占投资金额的 {v}。常见的分散建议是单只约 5% 到 10%。",
@@ -1796,7 +1797,7 @@ _CHANGES = (
     ),
     (
         "market",
-        "Beta to market",
+        _BETA_LABEL,
         "It starts to follow the market more, or less, closely.",
         "组合跟随市场的程度发生变化。",
     ),
