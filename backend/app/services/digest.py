@@ -144,7 +144,7 @@ def latest_snapshots(
     rows = (
         _admin()
         .table("portfolio_snapshots")
-        .select("portfolio_id,created_at,net_equity,risk_metrics,score_version")
+        .select("portfolio_id,created_at,net_equity,risk_metrics,data_quality,score_version")
         .eq("user_id", user_id)
         .eq("portfolio_id", portfolio_id)
         .order("created_at", desc=True)
@@ -268,7 +268,9 @@ def build_digest(
     # alone are insufficient: a changed/missing preference starts a new baseline.
     latest_version = latest.get("score_version")
     prev_version = (prev or {}).get("score_version")
-    methodology_changed = prev is not None and not is_comparable(prev_version, latest_version)
+    methodology_changed = prev is not None and not is_comparable(
+        prev_version, latest_version, earlier_quality=prev.get("data_quality")
+    )
 
     def _risk_preference(metrics: dict[str, Any]) -> Optional[int]:
         try:

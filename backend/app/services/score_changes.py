@@ -298,7 +298,9 @@ def build_change_report(
     # move is not a market/holdings change — it's (partly) a rules change. Refuse
     # to express a comparable delta or decompose it; surface a clear notice.
     prev_version = (prev_snapshot or {}).get("score_version")
-    if not is_comparable(prev_version, SCORE_VERSION):
+    if not is_comparable(
+        prev_version, SCORE_VERSION, earlier_quality=(prev_snapshot or {}).get("data_quality")
+    ):
         return ScoreChangeReport(
             window=window,
             available=True,

@@ -857,7 +857,7 @@ def test_risk_outlook_withheld_when_a_holding_has_too_little_history(
     """NEWCO is priced, so the distance to a call stands, but the score's
     volatility leaves it out, so a swing would not describe the account."""
     history = _make_history(["SPY", "NEWCO"])
-    history.loc[history.index[:-35], "NEWCO"] = np.nan
+    history.loc[history.index[:-20], "NEWCO"] = np.nan
     fake_active_portfolio.set({"SPY": {"shares": 1000}, "NEWCO": {"shares": 1}})
     fake_price_history.set(history)
     fake_capital["margin_loan"] = 1000.0
@@ -865,6 +865,36 @@ def test_risk_outlook_withheld_when_a_holding_has_too_little_history(
     assert outlook["swings_unavailable_reason"] == "missing_history"
     assert outlook["margin"]["status"] == "comfortable"
     assert outlook["margin"]["bad_month_decline_pct"] is None
+
+
+def test_a_recent_listing_keeps_the_history_and_says_so(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_capital
+):
+    from libs.mindmarket_core.market_calendar import session_rows
+
+    history = session_rows(_make_history(["SPY", "NEWCO"]))
+    fake_active_portfolio.set({"SPY": {"shares": 1000}, "NEWCO": {"shares": 1}})
+
+    def score(sub):
+        resp = test_client.post(
+            "/api/v1/risk/score_from_active",
+            json={},
+            headers={"Authorization": f"Bearer {mint_token(sub=sub)}"},
+        )
+        return resp.json()["data"]
+
+    fake_price_history.set(history)
+    before = score("listing-full")
+    history = history.copy()
+    history.loc[history.index[:-60], "NEWCO"] = np.nan
+    fake_price_history.set(history)
+    after = score("listing-late")
+    assert after["metrics"]["observations"] == before["metrics"]["observations"]
+    assert abs(after["overall_score"] - before["overall_score"]) <= 5
+    assert after["data_confidence"]["label"] == "high"
+    assert len(after["risk_outlook"]["swings"]) == 3
+    notes = after["metrics"]["data_quality_notes"]
+    assert any("Listed recently: NEWCO (59 trading days)" in n for n in notes)
 
 
 def test_risk_outlook_withheld_under_sixty_observations(

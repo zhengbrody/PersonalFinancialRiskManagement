@@ -133,7 +133,10 @@ def prepare_prices(
     symbols: list[str],
     *,
     now: datetime | None = None,
+    late_listings: bool = False,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Checked prices and their daily returns, on days every symbol has one.
+    ``late_listings`` keeps the days before a symbol's first price, without a value."""
     now = now or datetime.now(timezone.utc)
     if prices.empty or not set(symbols).issubset(prices.columns):
         _reject(
@@ -168,9 +171,11 @@ def prepare_prices(
             "A holding lacks a recent common closing price. Refresh data before comparing.",
         )
     # Calculate returns BEFORE alignment: never turn a gap into a one-day move.
-    returns = (
-        frame.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan).dropna(how="any")
-    )
+    returns = frame.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan)
+    usable = returns.notna()
+    if late_listings:
+        usable |= frame.ffill().shift().isna()
+    returns = returns[usable.all(axis=1)]
     days = np.array([stamp.date() for stamp in frame.index], dtype="datetime64[D]")
     # No exchange-calendar dependency: conservatively omit intervals with an
     # extra weekday (including exchange holidays), rather than treating a

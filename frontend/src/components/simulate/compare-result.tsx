@@ -74,7 +74,7 @@ export function CompareResult({
           {snapshot.observations > 0 &&
             ` Past risk is measured from ${day(snapshot.history_start)}, ${snapshot.observations} trading days.`}
           {snapshot.window_limited_by.length > 0 &&
-            ` ${snapshot.window_limited_by.map(tickerLabel).join(", ")} has a shorter history, so every side uses the shorter period. These figures can differ from Today.`}
+            ` ${snapshot.window_limited_by.map(tickerLabel).join(", ")} was listed less than a year ago. For the days before, the rest of the account stands in for it.`}
         </p>
       </div>
 

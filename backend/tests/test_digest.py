@@ -24,9 +24,10 @@ from libs.mindmarket_core.score_version import SCORE_VERSION
 
 class _FakeQuery:
     def __init__(self, rows: list[dict]):
-        self._rows = list(rows)
+        self._rows, self._columns = list(rows), "*"
 
-    def select(self, *_a, **_k):
+    def select(self, columns="*", **_k):
+        self._columns = columns
         return self
 
     def eq(self, key, val):
@@ -50,7 +51,10 @@ class _FakeQuery:
             def __init__(self, data):
                 self.data = data
 
-        return _R(list(self._rows))
+        if self._columns == "*":
+            return _R(list(self._rows))
+        names = [c.strip() for c in self._columns.split(",")]
+        return _R([{k: r[k] for k in names if k in r} for r in self._rows])
 
 
 class _FakeAdmin:
@@ -228,6 +232,19 @@ def test_build_digest_resets_incomparable_baseline(
     assert "+100" not in result["html"]
     assert expected_copy in result["html"]
     assert "starts a new comparison baseline" in result["html"]
+
+
+def test_build_digest_compares_an_older_score_the_new_rule_leaves_alone(digest_env, fake_admin):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    old = _snap(
+        (now - timedelta(days=7)).isoformat(), 726.0, score_version="mindmarket-score-v1.0.0"
+    )
+    old["data_quality"] = {"observations": 249, "dropped_tickers": []}
+    fake_admin.tables["portfolio_snapshots"] = [_snap(now.isoformat(), 712.0), old]
+    snaps = dg.latest_snapshots("u1", "p1")
+    assert "-14" in dg.build_digest("a@b.co", "u1", snaps, "line")["subject"]
 
 
 def test_active_portfolio_and_snapshot_reads_are_portfolio_scoped(fake_admin):

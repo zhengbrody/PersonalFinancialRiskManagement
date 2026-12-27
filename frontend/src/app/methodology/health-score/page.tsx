@@ -213,6 +213,13 @@ export default function HealthScoreMethodologyPage() {
               annualized with {PARAMETERS.tradingDaysPerYear} trading days per year.
             </li>
             <li style={{ marginTop: 8 }}>
+              <strong style={{ color: C.paper }}>Recently listed holdings:</strong> one counts
+              once it has 30 trading days of its own. For the days before it was listed, your
+              other holdings stand in for it, scaled to how much the account has moved since.
+              This is an estimate. It is used only while the others are at least half of what you
+              hold and are not close to cash. Otherwise the history starts with the listing.
+            </li>
+            <li style={{ marginTop: 8 }}>
               <strong style={{ color: C.paper }}>Benchmark:</strong> beta, how much your
               account moves when the market moves, is measured against{" "}
               <strong>{PARAMETERS.benchmark}</strong> (S&amp;P 500). It is shown next to the
