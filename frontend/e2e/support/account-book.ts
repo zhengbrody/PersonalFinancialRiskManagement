@@ -164,7 +164,7 @@ export function compareOf(
     snapshot: {
       captured_at: "2026-12-18T15:00:00Z", input_digest: "0".repeat(64),
       methodology_version: "account-compare-v1", price_as_of: PRICE_DATE,
-      history_start: "2024-12-17", observations: 0, window_limited_by: [],
+      history_start: "2024-12-17", observations: 0, window_limited_by: [], stood_in_for: [],
       price_basis: "split_adjusted_price", sources: { AAA: "massive", BBB: "massive", CCC: "massive" },
       risk_preference: 3, plan_risk_preference: 3, borrowing_rate_known: false,
     },

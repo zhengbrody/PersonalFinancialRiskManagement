@@ -14,6 +14,7 @@ import pandas as pd
 import pytest
 
 from data_provider import DataProvider
+from libs.mindmarket_core.portfolio_scoring import account_history
 from risk_engine import RiskEngine, RiskReport
 
 # ══════════════════════════════════════════════════════════════
@@ -778,7 +779,7 @@ class TestComputeMacroBetas:
         )
         engine.dp.get_macro_returns.return_value = macro_ret
 
-        result = engine._compute_macro_betas(sample_returns, sample_weights)
+        result = engine._compute_macro_betas(sample_returns, sample_returns.dot(sample_weights))
         assert "betas" in result
         assert "r_squared" in result
         assert "alpha" in result
@@ -791,7 +792,7 @@ class TestComputeMacroBetas:
 
     def test_macro_data_unavailable(self, engine, sample_returns, sample_weights):
         engine.dp.get_macro_returns.side_effect = Exception("No data")
-        result = engine._compute_macro_betas(sample_returns, sample_weights)
+        result = engine._compute_macro_betas(sample_returns, sample_returns.dot(sample_weights))
         assert result["betas"] == {}
         assert result["r_squared"] == 0.0
 
@@ -806,7 +807,7 @@ class TestComputeMacroBetas:
             index=pd.date_range("2025-06-01", periods=30),
         )
         engine.dp.get_macro_returns.return_value = macro_ret
-        result = engine._compute_macro_betas(sample_returns, sample_weights)
+        result = engine._compute_macro_betas(sample_returns, sample_returns.dot(sample_weights))
         assert result["betas"] == {}
 
     def test_per_asset_shape(self, engine, sample_returns, sample_weights):
@@ -820,7 +821,7 @@ class TestComputeMacroBetas:
             index=sample_returns.index,
         )
         engine.dp.get_macro_returns.return_value = macro_ret
-        result = engine._compute_macro_betas(sample_returns, sample_weights)
+        result = engine._compute_macro_betas(sample_returns, sample_returns.dot(sample_weights))
         per_asset = result["per_asset"]
         assert isinstance(per_asset, pd.DataFrame)
         assert set(per_asset.index) == set(sample_returns.columns)
@@ -1096,10 +1097,86 @@ class TestPresetScenarios:
 # ══════════════════════════════════════════════════════════════
 
 
+class TestRecentListing:
+    """A holding with 100 days of its own beside two with 252."""
+
+    @pytest.fixture
+    def report(self, engine, sample_returns, sample_weights):
+        rng = np.random.default_rng(5)
+        own = sample_returns.copy()
+        own.iloc[60, :2] = -0.25  # a fall before MSFT was listed
+        own.iloc[:152, 2] = np.nan
+        self.own, self.weights = own, sample_weights
+        self.factors = pd.DataFrame(
+            0.01 * rng.standard_normal((252, 6)), own.index, list(RiskEngine.FACTOR_TICKERS)
+        )
+        engine.dp.get_asset_returns.return_value = own
+        engine.dp.get_daily_returns.return_value = own.dropna()
+        engine.dp.get_weight_array.return_value = sample_weights
+        engine.dp.get_benchmark_returns.side_effect = lambda tickers: self.factors[tickers]
+        self.dollar = 0.005 * pd.Series(rng.standard_normal(252), own.index)
+        engine.dp.get_macro_returns.return_value = pd.DataFrame({"Dollar": self.dollar})
+        engine.dp.get_adv_30d.return_value = pd.Series(dtype=float)
+        engine.dp.weights = dict(zip(own, sample_weights))
+        return engine.run()
+
+    def test_the_account_has_its_whole_history(self, report):
+        assert report.observations == 252 and report.drawdown_series.index[0] == self.own.index[0]
+        assert report.max_drawdown < -0.2
+        assert report.history_notes[0].startswith("Listed recently: MSFT (100 trading days)")
+
+    def test_the_accounts_own_betas_use_that_history(self, report):
+        account, _ = account_history(dict(zip(self.own, self.weights)), self.own)
+        for found, factor in (
+            (report.portfolio_factor_betas.loc["SPY", "beta"], self.factors["SPY"]),
+            (report.macro_betas["betas"]["Dollar"], self.dollar),
+        ):
+            assert found == pytest.approx(np.cov(account, factor)[0, 1] / factor.var())
+
+    def test_the_simulation_drifts_like_the_account(self, report):
+        daily = report.annual_return / 252
+        recent = float(self.own.dropna().dot(self.weights).mean())
+        assert abs(daily - recent) > 5e-4  # or this could not tell them apart
+        assert report.mc_portfolio_returns.mean() == pytest.approx((1 + daily) ** 21 - 1, abs=0.006)
+
+    def test_each_holding_is_measured_on_its_own_days(self, report):
+        spy = self.factors["SPY"]
+        for ticker, days in (("AAPL", 252), ("MSFT", 100)):
+            mine = self.own[ticker].dropna()
+            assert len(mine) == days
+            beta = np.cov(mine, spy[mine.index])[0, 1] / spy[mine.index].var()
+            assert report.betas[ticker] == pytest.approx(beta)
+            assert report.factor_betas.loc[ticker, "S&P 500"] == pytest.approx(beta)
+        whole = np.corrcoef(self.own["AAPL"], self.own["GOOGL"])[0, 1]
+        assert report.corr_matrix.loc["AAPL", "GOOGL"] == pytest.approx(whole)
+
+    def test_a_missing_market_is_told_apart_from_few_days(self, engine, report):
+        assert report.benchmark_missing is False
+        engine.dp.get_benchmark_returns.side_effect = lambda tickers: pd.DataFrame()
+        engine._report = None
+        again = engine.run()
+        assert again.benchmark_missing is True and np.isnan(again.betas["AAPL"])
+
+    def test_too_few_days_for_a_factor_beta_is_that_holdings_problem_only(self, engine, report):
+        self.own.iloc[:207, 2] = np.nan  # 45 days: enough for a beta, not for a factor one
+        found = engine._compute_multi_factor_betas(self.own)["betas"]
+        assert found.loc["MSFT"].isna().all() and found.loc["AAPL"].notna().all()
+
+    def test_a_holding_without_prices_is_counted_as_cash(self, engine, report):
+        engine.dp.weights = {**{t: w / 2 for t, w in engine.dp.weights.items()}, "GONE": 0.5}
+        engine.dp.get_weight_array.return_value = self.weights / 2
+        engine._report = None
+        half = engine.run()
+        assert half.unusable == ["GONE"] and half.too_new == []
+        for name in ("annual_volatility", "annual_return", "stress_loss"):
+            assert getattr(half, name) == pytest.approx(getattr(report, name) / 2), name
+
+
 class TestRunPipeline:
 
     def test_run_returns_risk_report(self, engine, sample_returns, sample_weights):
         """Test that run() returns a fully populated RiskReport."""
+        engine.dp.get_asset_returns.return_value = sample_returns
         engine.dp.get_daily_returns.return_value = sample_returns
         engine.dp.get_weight_array.return_value = sample_weights
 
@@ -1164,6 +1241,7 @@ class TestRunPipeline:
 
     def test_run_caches_result(self, engine, sample_returns, sample_weights):
         """Second call to run() should return cached report."""
+        engine.dp.get_asset_returns.return_value = sample_returns
         engine.dp.get_daily_returns.return_value = sample_returns
         engine.dp.get_weight_array.return_value = sample_weights
         engine.dp.start_date = sample_returns.index[0]
@@ -1202,6 +1280,7 @@ class TestRunPipeline:
 
     def test_run_ewma_corr_matrix_diagonal_is_one(self, engine, sample_returns, sample_weights):
         """EWMA correlation matrix diagonal should be 1."""
+        engine.dp.get_asset_returns.return_value = sample_returns
         engine.dp.get_daily_returns.return_value = sample_returns
         engine.dp.get_weight_array.return_value = sample_weights
         engine.dp.start_date = sample_returns.index[0]

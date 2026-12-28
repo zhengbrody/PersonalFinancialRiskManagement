@@ -136,9 +136,14 @@ class _FakeReport:
     drawdown_stats: Optional[dict[str, Any]] = field(
         default_factory=lambda: {"max_drawdown_pct": -0.07, "longest_drawdown_days": 90}
     )
-    # Engine computes this (risk_engine.py run(): returns.corr()); default None
+    # Engine computes this (risk_engine.py run()); default None
     # keeps every pre-desk test byte-identical (correlation block → null).
     corr_matrix: Optional[pd.DataFrame] = None
+    observations: int = 250
+    history_notes: tuple[str, ...] = ()
+    too_new: list[str] = field(default_factory=list)
+    unusable: list[str] = field(default_factory=list)
+    benchmark_missing: bool = False
 
 
 @pytest.fixture
@@ -761,7 +766,7 @@ def test_nan_beta_fallback_and_short_history_are_flagged(
         }
     )
     fake_price_history.set(_make_history(["BND", "SPY"], days=40))
-    fake_engine.last_report = _FakeReport(betas={"SPY": 0.96, "BND": float("nan")})
+    fake_engine.last_report = _FakeReport(betas={"SPY": 0.96, "BND": float("nan")}, observations=40)
 
     resp = test_client.post(
         "/api/v1/risk/report_from_active",
@@ -784,7 +789,7 @@ def test_all_nan_betas_flag_benchmark_unavailable(
 ):
     fake_active_portfolio.set({"SPY": {"shares": 100, "avg_cost": 400.0}})
     fake_price_history.set(_make_history(["SPY"]))
-    fake_engine.last_report = _FakeReport(betas={"SPY": float("nan")})
+    fake_engine.last_report = _FakeReport(betas={"SPY": float("nan")}, benchmark_missing=True)
 
     resp = test_client.post(
         "/api/v1/risk/report_from_active",
@@ -794,6 +799,38 @@ def test_all_nan_betas_flag_benchmark_unavailable(
     assert resp.status_code == 200, resp.json()
     notes = resp.json()["data"]["data_quality_notes"]
     assert any("Benchmark data was unavailable" in n for n in notes)
+
+
+def test_unknown_betas_do_not_mean_the_benchmark_is_missing(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_engine, fake_capital
+):
+    fake_active_portfolio.set({"SPY": {"shares": 100}})
+    fake_price_history.set(_make_history(["SPY"]))
+    fake_engine.last_report = _FakeReport(betas={"SPY": float("nan")})
+    resp = test_client.post(
+        "/api/v1/risk/report_from_active",
+        json={},
+        headers={"Authorization": f"Bearer {mint_token(sub='user-dq5')}"},
+    )
+    (note,) = resp.json()["data"]["data_quality_notes"]
+    assert "assumed market beta (1.0) for SPY" in note and "unavailable" not in note
+
+
+def test_a_holding_without_usable_prices_is_named(
+    test_client, mint_token, fake_active_portfolio, fake_price_history, fake_engine, fake_capital
+):
+    fake_active_portfolio.set({"SPY": {"shares": 100}, "BND": {"shares": 50}})
+    fake_price_history.set(_make_history(["BND", "SPY"]))
+    fake_engine.last_report = _FakeReport(unusable=["BND"], history_notes=("Listed recently: X.",))
+    resp = test_client.post(
+        "/api/v1/risk/report_from_active",
+        json={},
+        headers={"Authorization": f"Bearer {mint_token(sub='user-dq4')}"},
+    )
+    assert resp.json()["data"]["data_quality_notes"] == [
+        "BND: no usable price history, so counted as cash. Your risk may be higher than shown.",
+        "Listed recently: X. Betas and correlations use only the days a holding traded.",
+    ]
 
 
 def test_clean_report_has_no_data_quality_notes(

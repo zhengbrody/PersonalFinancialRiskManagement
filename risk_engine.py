@@ -16,6 +16,7 @@ import pandas as pd
 from scipy.optimize import minimize
 
 from data_provider import DataProvider
+from libs.mindmarket_core.portfolio_scoring import account_history
 from logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -28,6 +29,15 @@ logger = get_logger(__name__)
 class RiskReport:
     """Container for the results of a single risk computation."""
 
+    # Trading days behind the account's figures, and what to say about them
+    observations: int = 0
+    history_notes: tuple[str, ...] = ()
+    # Holdings the account's figures leave out: too few trading days so far (the
+    # others stand in), or no usable prices (counted as cash)
+    too_new: List[str] = field(default_factory=list)
+    unusable: List[str] = field(default_factory=list)
+    # No prices for the benchmark, so every beta is unknown
+    benchmark_missing: bool = False
     # VaR
     var_95: float = 0.0
     var_99: float = 0.0
@@ -112,6 +122,9 @@ class RiskEngine:
     # column labels — see ``_compute_multi_factor_betas``.
     FACTOR_COL_PREFIX = "__factor__"
 
+    # Shared days a beta or a correlation needs
+    MIN_SHARED_DAYS = 30
+
     # Institutional-standard participation rate (10% of ADV)
     LIQUIDITY_PARTICIPATION_RATE = 0.10
 
@@ -151,17 +164,31 @@ class RiskEngine:
         )
         run_start_time = time.time()
 
+        # ``own``: every priced holding on its own days. ``returns``: only the days
+        # all of them traded, which a recent listing cuts short. Anything about one
+        # holding or a pair uses the first, a covariance needs the second, and the
+        # account's own history follows the Health Score's rule.
+        own = self.dp.get_asset_returns()
         returns = self.dp.get_daily_returns()
         weights = self.dp.get_weight_array()
+        counted = own[returns.columns]
+        port_daily, notes = account_history(
+            dict(zip(returns.columns, weights)), counted, cash=1.0 - float(weights.sum())
+        )
 
-        report = RiskReport()
+        report = RiskReport(
+            observations=len(port_daily),
+            history_notes=notes,
+            too_new=[t for t in own if t not in returns.columns],
+            unusable=[t for t in self.dp.weights if t not in own],
+        )
 
         # ── Dynamic risk-free rate ────────────────────────────
         report.risk_free_rate = self._fetch_risk_free_rate()
 
         # ── Covariance matrix (classic + EWMA) ────────────────
         report.cov_matrix = returns.cov() * self.TRADING_DAYS
-        report.corr_matrix = returns.corr()
+        report.corr_matrix = counted.corr(min_periods=self.MIN_SHARED_DAYS)
 
         ewma_cov_daily = self._ewma_covariance(returns)
         report.cov_matrix_ewma = pd.DataFrame(
@@ -180,14 +207,15 @@ class RiskEngine:
         )
 
         # ── Monte Carlo VaR / CVaR (using EWMA covariance) ────
-        mc_port = self._monte_carlo_var(returns, weights, ewma_cov_daily)
+        mc_port = self._monte_carlo_var(
+            returns, weights, ewma_cov_daily, drift=float(port_daily.mean())
+        )
         report.mc_portfolio_returns = mc_port
         report.var_95 = float(-np.percentile(mc_port, 5))
         report.var_99 = float(-np.percentile(mc_port, 1))
         report.cvar_95 = float(-mc_port[mc_port <= np.percentile(mc_port, 5)].mean())
 
         # ── Annualized return / volatility / Sharpe ───────────
-        port_daily = returns.dot(weights)
         report.annual_return = float(port_daily.mean() * self.TRADING_DAYS)
         ewma_port_var = float(weights @ ewma_cov_daily @ weights) * self.TRADING_DAYS
         report.annual_volatility = float(np.sqrt(ewma_port_var))
@@ -203,21 +231,18 @@ class RiskEngine:
         report.drawdown_series = dd
 
         # ── Single-factor Beta (SPY) ──────────────────────────
-        report.betas = self._compute_betas(returns, self.benchmark_ticker)
+        report.betas = self._compute_betas(own, self.benchmark_ticker)
+        report.benchmark_missing = self._benchmark_returns(self.benchmark_ticker) is None
 
         # ── Multi-factor Beta (SPY/QQQ/GLD/TLT/IWM/VTV) ───────
-        factor_result = self._compute_multi_factor_betas(returns)
+        factor_result = self._compute_multi_factor_betas(own)
         report.factor_betas = factor_result["betas"]
         report.factor_betas_significance = factor_result["significance"]
         # Portfolio-level factor exposure (portfolio returns vs. each factor)
-        report.portfolio_factor_betas = self._compute_portfolio_factor_betas(returns, weights)
+        report.portfolio_factor_betas = self._compute_portfolio_factor_betas(port_daily)
 
         # ── Stress test (uses user-configured market_shock, not default) ───
-        stress_loss, asset_losses = self._stress_test(
-            returns,
-            weights,
-            market_shock=self.market_shock,
-        )
+        stress_loss, asset_losses = self.stress(self.market_shock)
         report.stress_loss = stress_loss
         report.stress_asset_losses = asset_losses
         # Record the shock actually used so downstream UI/AI/exports
@@ -236,7 +261,7 @@ class RiskEngine:
         report.drawdown_stats = self._drawdown_statistics(dd)
 
         # ── v2.1: macro sensitivity ───────────────────────────
-        report.macro_betas = self._compute_macro_betas(returns, weights)
+        report.macro_betas = self._compute_macro_betas(own, port_daily)
 
         # ── v2.1: liquidity risk ──────────────────────────────
         report.liquidity_risk = self._compute_liquidity_risk()
@@ -589,7 +614,7 @@ class RiskEngine:
         return cov
 
     # ── Monte Carlo ───────────────────────────────────────────
-    def _monte_carlo_var(self, returns, weights, cov_daily):
+    def _monte_carlo_var(self, returns, weights, cov_daily, drift=None):
         """
         Fully vectorized Monte Carlo VaR calculation.
 
@@ -599,6 +624,8 @@ class RiskEngine:
             returns: Historical returns DataFrame
             weights: Portfolio weights array
             cov_daily: Daily covariance matrix
+            drift: The account's mean daily return, when it is known from more days
+                than ``returns`` has
 
         Returns:
             portfolio_returns: Array of simulated portfolio returns
@@ -636,6 +663,8 @@ class RiskEngine:
         # Vectorized portfolio returns for each day
         # Shape: (mc_simulations, mc_horizon)
         portfolio_daily_returns = daily_rets @ weights
+        if drift is not None:
+            portfolio_daily_returns += drift - mean_daily @ weights
 
         # Clip to prevent numerical issues (daily return < -99%)
         portfolio_daily_returns = np.clip(portfolio_daily_returns, -0.99, 10.0)
@@ -664,25 +693,30 @@ class RiskEngine:
         return (annual_ret - rf) / annual_vol if annual_vol != 0 else 0.0
 
     # ── Single-factor Beta ────────────────────────────────────
+    def _benchmark_returns(self, benchmark: str) -> Optional[pd.Series]:
+        # DataProvider remembers the fetch (project-wide simple returns).
+        frame = self.dp.get_benchmark_returns([benchmark])
+        if frame is None or frame.empty or benchmark not in frame.columns:
+            return None
+        return frame[benchmark].dropna()
+
     def _compute_betas(self, returns, benchmark):
         logger.info("risk.beta.start", benchmark=benchmark)
         start_time = time.time()
 
-        # Delegate benchmark fetch to DataProvider (project-wide simple returns).
-        bench_df = self.dp.get_benchmark_returns([benchmark])
-        if bench_df is None or bench_df.empty or benchmark not in bench_df.columns:
+        bench_ret = self._benchmark_returns(benchmark)
+        if bench_ret is None:
             logger.warning(
                 "risk.beta.benchmark_unavailable",
                 benchmark=benchmark,
                 reason="no_data_from_provider",
             )
             return {t: np.nan for t in returns.columns}
-        bench_ret = bench_df[benchmark].dropna()
 
         betas = {}
         for ticker in returns.columns:
             aligned = pd.concat([returns[ticker], bench_ret], axis=1, join="inner").dropna()
-            if len(aligned) < 30:
+            if len(aligned) < self.MIN_SHARED_DAYS:
                 betas[ticker] = np.nan
                 continue
             cov = np.cov(aligned.iloc[:, 0], aligned.iloc[:, 1])
@@ -838,12 +872,13 @@ class RiskEngine:
         #     silently turned the univariate regression into a bivariate one,
         #     splitting the coefficient across the two identical columns —
         #     a wrong beta with no error at all.
-        # Only the labels change; the aligned values / join / dropna are
-        # unchanged, so betas for non-overlapping tickers are identical.
+        # Only the labels change, so betas for non-overlapping tickers are identical.
         prefix = self.FACTOR_COL_PREFIX
         factor_ret = factor_ret.rename(columns=lambda c: f"{prefix}{c}")
 
-        aligned = pd.concat([returns, factor_ret], axis=1, join="inner").dropna()
+        # Each holding is measured on its own days, against every factor on the same ones.
+        aligned = pd.concat([returns, factor_ret], axis=1, join="inner")
+        aligned = aligned.dropna(subset=factor_ret.columns)
         asset_cols = returns.columns
         factor_cols = [c for c in factor_ret.columns if c in aligned.columns]
 
@@ -869,12 +904,16 @@ class RiskEngine:
                 beta_result[ticker] = {_factor_name(f): np.nan for f in factor_cols}
                 continue
 
-            y = aligned[ticker].values
+            traded = aligned[aligned[ticker].notna()]
+            if len(traded) < 60:
+                beta_result[ticker] = {_factor_name(f): np.nan for f in factor_cols}
+                continue
+            y = traded[ticker].values
             beta_result[ticker] = {}
 
             # Compute beta and significance separately for each factor
             for f in factor_cols:
-                X_factor = aligned[f].values
+                X_factor = traded[f].values
                 factor_name = _factor_name(f)
 
                 try:
@@ -917,10 +956,10 @@ class RiskEngine:
 
         return {"betas": pd.DataFrame(beta_result).T, "significance": pd.DataFrame(sig_result)}
 
-    def _compute_portfolio_factor_betas(self, returns, weights):
+    def _compute_portfolio_factor_betas(self, port_daily):
         """Portfolio-level factor exposures.
 
-        Regresses the *portfolio* daily return series (returns · weights) on
+        Regresses the *portfolio* daily return series on
         each factor (SPY/QQQ/GLD/TLT/IWM/VTV) univariately — i.e. the
         sensitivity of the whole book to each factor. This is what the
         report UI's "Regression of portfolio returns on each factor" table
@@ -937,8 +976,9 @@ class RiskEngine:
             logger.warning("risk.portfolio_factor_beta.benchmarks_unavailable")
             return None
 
-        port = pd.Series(returns.dot(weights), index=returns.index, name="__port__")
-        aligned = pd.concat([port, factor_ret], axis=1, join="inner").dropna()
+        aligned = pd.concat(
+            [port_daily.rename("__port__"), factor_ret], axis=1, join="inner"
+        ).dropna()
         if len(aligned) < 60:
             logger.warning(
                 "risk.portfolio_factor_beta.insufficient_overlap", observations=len(aligned)
@@ -1090,6 +1130,14 @@ class RiskEngine:
         }
 
     # ── Stress test ───────────────────────────────────────────
+    def stress(self, market_shock: float) -> tuple[float, dict]:
+        """The account's loss when the market moves by ``market_shock``, and each
+        holding's. One with too few days for a beta moves with the market; one without
+        usable prices is counted as cash."""
+        own = self.dp.get_asset_returns()
+        weights = np.array([self.dp.weights[t] for t in own])
+        return self._stress_test(own, weights, market_shock=market_shock)
+
     def _stress_test(self, returns, weights, market_shock=-0.10):
         logger.info("risk.stress.start", market_shock=market_shock)
         start_time = time.time()
@@ -1259,7 +1307,7 @@ class RiskEngine:
     def _compute_macro_betas(
         self,
         returns: pd.DataFrame,
-        weights: np.ndarray,
+        port_daily: pd.Series,
     ) -> dict:
         """
         Multivariate linear regression: Portfolio_Return ~ β1·ΔRate + β2·ΔUSD + β3·ΔOil + ε
@@ -1285,9 +1333,6 @@ class RiskEngine:
         # Degraded path: empty macro data (e.g. offline / provider failure)
         if macro_ret is None or macro_ret.empty:
             return self._empty_macro_result()
-
-        # Portfolio daily returns
-        port_daily = returns.dot(weights)
 
         # Align dates
         aligned = pd.concat(

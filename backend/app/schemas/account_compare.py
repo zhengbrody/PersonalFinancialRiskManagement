@@ -127,8 +127,10 @@ class CompareSnapshot(BaseModel):
     price_as_of: str
     history_start: str
     observations: int
-    # Tickers whose shorter history shortened the window for BOTH sides.
+    # Tickers listed after the others. The rest of the account stands in on the days
+    # before the ones in ``stood_in_for``; every side starts after the others' listing.
     window_limited_by: list[str] = Field(default_factory=list)
+    stood_in_for: list[str] = Field(default_factory=list)
     price_basis: Literal["split_adjusted_price", "adjusted_close", "mixed"]
     sources: dict[str, str]
     risk_preference: int

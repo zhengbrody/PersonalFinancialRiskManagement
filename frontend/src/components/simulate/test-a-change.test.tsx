@@ -183,6 +183,29 @@ describe("the same account, kept or changed", () => {
     await waitFor(() => expect(sent("/api/v1/journey/record")).toHaveLength(1));
   });
 
+  it("says which new listing the others stand in for, and which one every side starts at", async () => {
+    let listed = { window_limited_by: ["NEW"], stood_in_for: ["NEW"] };
+    server.compare = (body) => {
+      const data = compare(BOOK, body);
+      return { data: { ...data, snapshot: { ...data.snapshot, ...listed } } };
+    };
+    show();
+    await sellAAA("2000");
+    await run();
+    const stands = "NEW was listed less than a year ago. For the days before, the rest of the account stands in.";
+    expect(await result()).toHaveTextContent(stands);
+    expect(await result()).not.toHaveTextContent("every side starts there");
+
+    listed = { window_limited_by: ["LATE", "NEW", "NEXT"], stood_in_for: ["LATE"] };
+    await user.click(screen.getByRole("radio", { name: /Buy/ }));
+    await run();
+    await waitFor(async () =>
+      expect(await result()).toHaveTextContent(
+        "NEW, NEXT were listed less than a year ago, so every side starts there. LATE was listed less than a year ago. For the days before",
+      ),
+    );
+  });
+
   it("with a loan, cash or repayment changes the cash and the loan but not the loss", async () => {
     server.books = [LOAN_BOOK];
     show();

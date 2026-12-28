@@ -165,6 +165,7 @@ export const compareSnapshotSchema = z.looseObject({
   history_start: z.string(),
   observations: num,
   window_limited_by: z.array(z.string()),
+  stood_in_for: z.array(z.string()).optional().default([]),
   price_basis: z.enum(["split_adjusted_price", "adjusted_close", "mixed"]),
   sources: z.record(z.string(), z.string()),
   risk_preference: num,

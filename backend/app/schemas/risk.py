@@ -170,14 +170,15 @@ class BestDiversifier(BaseModel):
 
 class CorrelationOut(BaseModel):
     """Pairwise correlation of holdings' daily returns (the engine's plain
-    Pearson ``corr_matrix``, estimated on the engine DataProvider's ~2-year
-    window) plus deterministic diversification insights. Insights are
-    computed over the FULL matrix; ``tickers``/``matrix`` are capped at the
-    top 30 by portfolio weight (``truncated`` flags the cut).
-    ``diversification_ratio`` = Σŵᵢσᵢ / σₚ — computed on the ENDPOINT's
-    price window (``history_days``, default ~1y), a different window than
-    the matrix; numerator and denominator share one frame and ddof, so
-    DR ≥ 1 holds by construction regardless. The UI labels both windows."""
+    Pearson ``corr_matrix`` over the engine DataProvider's ~2-year window, each
+    pair on the days both traded; ``null`` under 30 of those) plus deterministic
+    diversification insights. Insights are computed over the FULL matrix;
+    ``tickers``/``matrix`` are capped at the top 30 by portfolio weight
+    (``truncated`` flags the cut). ``diversification_ratio`` = Σŵᵢσᵢ / σₚ —
+    computed on the ENDPOINT's price window (``history_days``, default ~1y), a
+    different window than the matrix; numerator and denominator share one frame
+    and ddof, so DR ≥ 1 holds by construction regardless. The UI labels both
+    windows."""
 
     tickers: list[str]
     matrix: list[list[Optional[float]]]
