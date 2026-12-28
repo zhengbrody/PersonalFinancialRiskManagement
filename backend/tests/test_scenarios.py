@@ -90,6 +90,8 @@ def fake_engine(monkeypatch):
         def get_daily_returns(self, winsorize=False):
             return _RETURNS
 
+        get_asset_returns = get_daily_returns
+
     class _Engine:
         TRADING_DAYS = 252
 
@@ -102,9 +104,9 @@ def fake_engine(monkeypatch):
                 "frontier_rets": [0.04, 0.07, 0.10],
             }
 
-        def _stress_test(self, returns, weights, market_shock=-0.10):
+        def stress(self, market_shock):
             # Portfolio beta ≈ 1 → P&L tracks the market shock 1:1.
-            return float(market_shock), {c: float(market_shock) for c in returns.columns}
+            return float(market_shock), {c: float(market_shock) for c in _RETURNS}
 
     import data_provider as dpmod
     import risk_engine as rem

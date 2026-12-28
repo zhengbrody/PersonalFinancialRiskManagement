@@ -10,6 +10,18 @@ import { SavePlan } from "@/components/simulate/save-plan";
 import { describePlan, everyHoldingIn, isComparable, isExampleData } from "@/lib/whatif";
 import { tickerLabel } from "@/lib/crypto-assets";
 
+/** Which recent listings every side starts at, and which the rest of the account stands in for. */
+function newListings({ window_limited_by, stood_in_for }: AccountComparison["snapshot"]) {
+  const listed = (tickers: string[], rest: string) =>
+    tickers.length > 0
+      ? ` ${tickers.map(tickerLabel).join(", ")} ${tickers.length > 1 ? "were" : "was"} listed less than a year ago${rest}`
+      : "";
+  return (
+    listed(window_limited_by.filter((t) => !stood_in_for.includes(t)), ", so every side starts there.") +
+    listed(stood_in_for, ". For the days before, the rest of the account stands in.")
+  );
+}
+
 export function CompareResult({
   comparison,
   outdated,
@@ -73,8 +85,7 @@ export function CompareResult({
           Prices from {day(snapshot.price_as_of)}.
           {snapshot.observations > 0 &&
             ` Past risk is measured from ${day(snapshot.history_start)}, ${snapshot.observations} trading days.`}
-          {snapshot.window_limited_by.length > 0 &&
-            ` ${snapshot.window_limited_by.map(tickerLabel).join(", ")} was listed less than a year ago. For the days before, the rest of the account stands in for it.`}
+          {snapshot.observations > 0 && newListings(snapshot)}
         </p>
       </div>
 

@@ -102,8 +102,8 @@ export function DiversificationCard({ correlation }: { correlation: Correlation 
         <CorrHeatmap tickers={c.tickers} matrix={c.matrix} totalTickers={c.total_tickers} />
 
         <p className="text-xs text-muted-foreground">
-          Correlations use about two years of daily returns. The diversification ratio uses about
-          one year.
+          Correlations use up to two years of daily returns, on the days both holdings traded. The
+          diversification ratio uses up to one year.
         </p>
 
         <LearnHint topic="diversification-correlation" />

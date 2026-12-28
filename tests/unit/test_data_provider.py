@@ -12,7 +12,42 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from data_provider import CachedDataProvider, DataProvider
+from data_provider import CachedDataProvider, DataProvider, NoUsableHistory
+from libs.mindmarket_core.market_calendar import session_rows
+
+
+class TestRecentListings:
+    """Every holding keeps its own days; one too new to count is stood in for."""
+
+    def provider(self, weights, days):
+        dates = session_rows(pd.Series(0, pd.bdate_range("2024-01-01", periods=400))).index[:300]
+        rng = np.random.default_rng(1)
+        path = pd.DataFrame(
+            {t: 100 * (1 + 0.01 * rng.standard_normal(300)).cumprod() for t in days}, index=dates
+        )
+        for ticker, n in days.items():
+            path.loc[dates[: 300 - n], ticker] = np.nan
+        dp = DataProvider(weights)
+        dp._prices = path
+        return dp
+
+    def test_own_days_and_shared_days(self):
+        dp = self.provider({"OLD": 0.8, "NEW": 0.2}, {"OLD": 300, "NEW": 100})
+        own = dp.get_asset_returns()
+        assert own.notna().sum().to_dict() == {"OLD": 299, "NEW": 99}
+        assert len(dp.get_daily_returns()) == 99
+        assert dp.get_weight_array().tolist() == [0.8, 0.2]
+
+    def test_the_rest_stands_in_for_one_too_new_and_cash_for_one_without_prices(self):
+        weights = {"A": 0.3, "B": 0.3, "NEW": 0.2, "GONE": 0.2}
+        dp = self.provider(weights, {"A": 300, "B": 300, "NEW": 12})
+        assert list(dp.get_daily_returns()) == ["A", "B"]
+        assert dp.get_weight_array() == pytest.approx([0.4, 0.4])
+        assert "NEW" in dp.get_asset_returns() and "GONE" not in dp.get_asset_returns()
+
+    def test_nothing_old_enough(self):
+        with pytest.raises(NoUsableHistory):
+            self.provider({"NEW": 1.0}, {"NEW": 12}).get_daily_returns()
 
 
 class TestDataValidation:
@@ -40,17 +75,13 @@ class TestDataValidation:
         assert is_valid is False
         assert "Data is empty" in msg
 
-    def test_validate_ticker_data_insufficient(self):
-        """Test insufficient data"""
+    def test_a_short_series_is_not_bad_data(self):
+        """Whether a new listing has enough days to count is decided later, so it can
+        be named and stood in for instead of vanishing with the failed downloads."""
         dp = DataProvider({"TEST": 1.0}, period_years=1)
-
-        # Only 10 data points (fewer than 20)
         dates = pd.date_range("2024-01-01", periods=10)
         data = pd.DataFrame({"Close": [100 + i for i in range(10)]}, index=dates)
-
-        is_valid, msg = dp._validate_ticker_data("TEST", data)
-        assert is_valid is False
-        assert "Insufficient data" in msg
+        assert dp._validate_ticker_data("TEST", data) == (True, "")
 
     def test_validate_ticker_data_high_missing_rate(self):
         """Test data with an excessively high missing rate"""

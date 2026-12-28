@@ -3112,6 +3112,13 @@
             "title": "Sources",
             "type": "object"
           },
+          "stood_in_for": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stood In For",
+            "type": "array"
+          },
           "window_limited_by": {
             "items": {
               "type": "string"
@@ -4209,7 +4216,7 @@
         "type": "object"
       },
       "CorrelationOut-Input": {
-        "description": "Pairwise correlation of holdings' daily returns (the engine's plain\nPearson ``corr_matrix``, estimated on the engine DataProvider's ~2-year\nwindow) plus deterministic diversification insights. Insights are\ncomputed over the FULL matrix; ``tickers``/``matrix`` are capped at the\ntop 30 by portfolio weight (``truncated`` flags the cut).\n``diversification_ratio`` = \u03a3\u0175\u1d62\u03c3\u1d62 / \u03c3\u209a \u2014 computed on the ENDPOINT's\nprice window (``history_days``, default ~1y), a different window than\nthe matrix; numerator and denominator share one frame and ddof, so\nDR \u2265 1 holds by construction regardless. The UI labels both windows.",
+        "description": "Pairwise correlation of holdings' daily returns (the engine's plain\nPearson ``corr_matrix`` over the engine DataProvider's ~2-year window, each\npair on the days both traded; ``null`` under 30 of those) plus deterministic\ndiversification insights. Insights are computed over the FULL matrix;\n``tickers``/``matrix`` are capped at the top 30 by portfolio weight\n(``truncated`` flags the cut). ``diversification_ratio`` = \u03a3\u0175\u1d62\u03c3\u1d62 / \u03c3\u209a \u2014\ncomputed on the ENDPOINT's price window (``history_days``, default ~1y), a\ndifferent window than the matrix; numerator and denominator share one frame\nand ddof, so DR \u2265 1 holds by construction regardless. The UI labels both\nwindows.",
         "properties": {
           "avg_pairwise": {
             "anyOf": [
@@ -26524,7 +26531,7 @@
         "type": "object"
       },
       "backend__app__schemas__risk__CorrelationOut": {
-        "description": "Pairwise correlation of holdings' daily returns (the engine's plain\nPearson ``corr_matrix``, estimated on the engine DataProvider's ~2-year\nwindow) plus deterministic diversification insights. Insights are\ncomputed over the FULL matrix; ``tickers``/``matrix`` are capped at the\ntop 30 by portfolio weight (``truncated`` flags the cut).\n``diversification_ratio`` = \u03a3\u0175\u1d62\u03c3\u1d62 / \u03c3\u209a \u2014 computed on the ENDPOINT's\nprice window (``history_days``, default ~1y), a different window than\nthe matrix; numerator and denominator share one frame and ddof, so\nDR \u2265 1 holds by construction regardless. The UI labels both windows.",
+        "description": "Pairwise correlation of holdings' daily returns (the engine's plain\nPearson ``corr_matrix`` over the engine DataProvider's ~2-year window, each\npair on the days both traded; ``null`` under 30 of those) plus deterministic\ndiversification insights. Insights are computed over the FULL matrix;\n``tickers``/``matrix`` are capped at the top 30 by portfolio weight\n(``truncated`` flags the cut). ``diversification_ratio`` = \u03a3\u0175\u1d62\u03c3\u1d62 / \u03c3\u209a \u2014\ncomputed on the ENDPOINT's price window (``history_days``, default ~1y), a\ndifferent window than the matrix; numerator and denominator share one frame\nand ddof, so DR \u2265 1 holds by construction regardless. The UI labels both\nwindows.",
         "properties": {
           "avg_pairwise": {
             "anyOf": [

@@ -143,7 +143,8 @@ def test_report_confidence_missing_benchmark_and_short_history():
         {"by_ticker": {"AAPL": "yfinance"}, "missing": ["MSFT", "GOOG"]},
         _frame(20),
         C.PriceCoverage(3, {"MSFT": "empty", "GOOG": "empty"}, None),
-        notes=["Benchmark data was unavailable — the stress test assumed market beta (1.0)."],
+        trading_days=20,
+        benchmark_missing=True,
     )
     assert dc.label in ("low", "medium")
     assert dc.conviction_cap != "high"  # thin history + missing benchmark caps it

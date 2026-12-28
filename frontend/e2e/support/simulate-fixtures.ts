@@ -74,6 +74,7 @@ const SNAPSHOT = {
   history_start: "2025-12-15",
   observations: 249,
   window_limited_by: [] as string[],
+  stood_in_for: [] as string[],
   price_basis: "adjusted_close",
   sources: { AAA: "fixture", BBB: "fixture", CCC: "fixture" },
   risk_preference: 3,

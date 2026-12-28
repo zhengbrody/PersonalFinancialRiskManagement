@@ -8,7 +8,7 @@ from the same engine as the score page, on the same days for every side.
 
 import hashlib
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 from typing import NoReturn
@@ -268,6 +268,7 @@ class _Window:
     returns: pd.DataFrame | None
     limited_by: list[str]
     last_is_older: bool
+    stood_in_for: list[str] = field(default_factory=list)
 
 
 def _shared_window(prices: pd.DataFrame, now: datetime) -> _Window:
@@ -416,7 +417,13 @@ def _same_days(books: list[_Book], window: _Window) -> _Window:
     if window.returns is None or days < MIN_SHARED_DAYS:
         return replace(window, returns=None)
     returns = window.returns.tail(days)
-    return replace(window, returns=returns, history_start=returns.index[0].date().isoformat())
+    start = returns.index[0]
+    return replace(
+        window,
+        returns=returns,
+        history_start=start.date().isoformat(),
+        stood_in_for=[t for t in window.limited_by if returns[t].first_valid_index() > start],
+    )
 
 
 def _historical(book: _Book, window: _Window, preference: int) -> HistoricalRisk | None:
@@ -587,6 +594,7 @@ def compare(
             history_start=window.history_start,
             observations=len(window.returns) if has_history and window.returns is not None else 0,
             window_limited_by=window.limited_by,
+            stood_in_for=window.stood_in_for,
             price_basis=basis,
             sources={s: capture.sources.get(s, "unknown") for s in symbols},
             risk_preference=baseline_preference,
@@ -597,6 +605,12 @@ def compare(
         baseline=baseline,
         plans=results,
         limitations=_limitations(window, sides, has_history, basis),
+    )
+
+
+def _listed(tickers: list[str]) -> str:
+    return (
+        f"{', '.join(tickers)} {'was' if len(tickers) == 1 else 'were'} listed less than a year ago"
     )
 
 
@@ -635,9 +649,13 @@ def _limitations(
         notes.append(
             "There are too few shared days of price history for past swings or a health score."
         )
-    if window.limited_by and has_history:
+    filled = window.stood_in_for
+    first = [t for t in window.limited_by if t not in filled]
+    if has_history and first:
+        notes.append(f"{_listed(first)}, so every side starts there.")
+    if has_history and filled:
         notes.append(
-            f"{', '.join(window.limited_by)} was listed less than a year ago. For the days before, "
-            "the rest of the account stands in for it, scaled to how much it has moved since."
+            f"{_listed(filled)}. For the days before, the rest of the account stands in, scaled "
+            "to how much it has moved since."
         )
     return notes

@@ -531,6 +531,20 @@ def test_history_is_account_level_on_the_shared_days(call, world):
     assert data["plans"][0]["side"]["historical"]["annual_volatility"] < found["annual_volatility"]
 
 
+def test_a_side_that_is_mostly_new_starts_every_side_at_the_listing(call, world):
+    world.prices.iloc[:100, world.prices.columns.get_loc("NEW")] = np.nan
+    world.prices.iloc[:180, world.prices.columns.get_loc("CCC")] = np.nan
+    plan = {"changes": [change("NEW", 90000)], "funding": "external"}
+    data = call("POST", COMPARE, request(plan))
+    snapshot = data["snapshot"]
+    # Nothing stands in for NEW: no side has a day from before it. CCC came later.
+    assert snapshot["observations"] == 151
+    assert snapshot["window_limited_by"] == ["CCC", "NEW"] and snapshot["stood_in_for"] == ["CCC"]
+    said = " ".join(data["limitations"])
+    assert "NEW was listed less than a year ago, so every side starts there." in said
+    assert "CCC was listed less than a year ago. For the days before, the rest" in said
+
+
 def test_a_recently_listed_ticker_keeps_the_whole_history(call, world):
     world.prices.iloc[:100, world.prices.columns.get_loc("NEW")] = np.nan
     alone = call("POST", COMPARE, request(KEEP))
@@ -539,7 +553,11 @@ def test_a_recently_listed_ticker_keeps_the_whole_history(call, world):
     assert alone["snapshot"]["window_limited_by"] == []
     assert (alone["snapshot"]["observations"], data["snapshot"]["observations"]) == (251, 251)
     assert data["baseline"]["historical"] == alone["baseline"]["historical"]
-    assert any("NEW was listed less than a year ago" in x for x in data["limitations"])
+    assert data["snapshot"]["stood_in_for"] == ["NEW"]
+    assert any(
+        "NEW was listed less than a year ago. For the days before, the rest" in x
+        for x in data["limitations"]
+    )
     assert len(world.fetches) == 2 and world.fetches[1] == (["AAA", "BBB", "CCC", "NEW"], 365)
 
 

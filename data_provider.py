@@ -20,6 +20,7 @@ import pandas as pd
 import yfinance as yf
 
 from libs.mindmarket_core.market_calendar import daily_returns
+from libs.mindmarket_core.portfolio_scoring import enough_history
 from logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -164,6 +165,10 @@ class CachedDataProvider:
             return None
 
 
+class NoUsableHistory(ValueError):
+    """Every holding is too new to measure."""
+
+
 class DataProvider:
     """Downloads market data from Yahoo Finance and preprocesses it.
 
@@ -202,6 +207,7 @@ class DataProvider:
 
         # Caches
         self._prices: Optional[pd.DataFrame] = None
+        self._asset_returns: Optional[pd.DataFrame] = None
         self._returns: Optional[pd.DataFrame] = None
         self._macro_prices: Optional[pd.DataFrame] = None
         self._macro_returns: Optional[pd.DataFrame] = None
@@ -386,21 +392,18 @@ class DataProvider:
         if isinstance(close_data, pd.DataFrame):
             close_data = close_data.iloc[:, 0]
 
-        # Check 1: insufficient data
-        if len(close_data) < 20:  # at least 20 trading days
-            return False, f"Insufficient data ({len(close_data)} days)"
-
-        # Check 2: missing rate
+        # Check 1: missing rate. A short series passes: ``get_daily_returns`` decides
+        # whether a new listing has enough days to count.
         missing_pct = close_data.isnull().sum() / len(close_data)
         if missing_pct > 0.3:
             return False, f"Missing rate {missing_pct:.1%} exceeds 30%"
 
-        # Check 3: price <= 0
+        # Check 2: price <= 0
         valid_prices = close_data.dropna()
         if len(valid_prices) > 0 and (valid_prices <= 0).any():
             return False, "Contains prices <= 0"
 
-        # Check 4: extreme single-day move (possibly a stock split/merger)
+        # Check 3: extreme single-day move (possibly a stock split/merger)
         if len(valid_prices) > 1:
             returns = valid_prices.pct_change(fill_method=None).dropna()
             if len(returns) > 0:
@@ -417,7 +420,7 @@ class DataProvider:
                             max_return=round(returns.abs().max(), 3),
                         )
 
-        # Check 5: consecutive identical prices (suspended trading) - relaxed threshold, since some assets may legitimately stall
+        # Check 4: consecutive identical prices (suspended trading) - relaxed threshold, since some assets may legitimately stall
         if len(valid_prices) > 10:
             price_changes = valid_prices.diff().fillna(0)
             consecutive_zeros = (price_changes == 0).rolling(window=15).sum().max()
@@ -427,7 +430,7 @@ class DataProvider:
                     f"Contains {int(consecutive_zeros)} days of consecutive identical prices (possibly halted)",
                 )
 
-        # Check 6: detect large gaps
+        # Check 5: detect large gaps
         gaps = self._detect_gaps(close_data, max_gap_days=5)
         if gaps:
             total_gap_days = sum(g[2] for g in gaps)
@@ -441,7 +444,7 @@ class DataProvider:
                     total_gap_days=total_gap_days,
                 )
 
-        # Check 7: abnormal price volatility (may be a data error)
+        # Check 6: abnormal price volatility (may be a data error)
         if len(valid_prices) > 30:
             returns = valid_prices.pct_change(fill_method=None).dropna()
             if len(returns) > 0:
@@ -609,9 +612,17 @@ class DataProvider:
 
         return self._prices
 
+    def get_asset_returns(self) -> pd.DataFrame:
+        """Simple daily returns of every priced holding on its own trading days. The
+        days before a listing, and any gap, stay empty."""
+        if self._asset_returns is None:
+            self._asset_returns = daily_returns(self.fetch_prices()).dropna(how="all")
+        return self._asset_returns
+
     def get_daily_returns(self, winsorize: bool = False) -> pd.DataFrame:
         """
-        Compute simple daily returns (simple/arithmetic returns).
+        Compute simple daily returns (simple/arithmetic returns), for the holdings
+        with enough days to count and on the days all of those traded.
 
         Project-wide convention: SIMPLE returns, (P_t / P_{t-1}) - 1.
         Rationale: retail UX familiarity, backtest_engine uses simple, and
@@ -627,10 +638,13 @@ class DataProvider:
         if self._returns is not None:
             return self._returns
 
-        prices = self.fetch_prices()
+        every = self.get_asset_returns()
+        counted = [t for t in every if enough_history(every[t])]
+        if not counted:
+            raise NoUsableHistory("No holding has enough trading days yet")
         # Only days every holding has a one-session return for: no price is
         # invented across a halt or before a listing.
-        returns = daily_returns(prices).dropna()
+        returns = every[counted].dropna()
 
         if winsorize:
             # Apply winsorization to each ticker
@@ -643,16 +657,19 @@ class DataProvider:
 
     def get_portfolio_cumulative_returns(self) -> pd.Series:
         """Weight by portfolio weights and return the portfolio's cumulative net-value curve."""
-        ret = self.get_daily_returns()
-        w = np.array([self.weights[t] for t in ret.columns])
-        port_ret = ret.dot(w)
+        port_ret = self.get_daily_returns().dot(self.get_weight_array())
         cum = (1 + port_ret).cumprod()
         cum.name = "Portfolio"
         return cum
 
     def get_weight_array(self) -> np.ndarray:
-        ret = self.get_daily_returns()
-        return np.array([self.weights[t] for t in ret.columns])
+        """Weights in the order of ``get_daily_returns``. The rest of the account
+        stands in for a holding too new to count. A holding without usable prices
+        keeps its share, so the sum is then below 1 and that part counts as cash."""
+        counted = self.get_daily_returns().columns
+        w = np.array([self.weights[t] for t in counted])
+        too_new = sum(self.weights[t] for t in self.get_asset_returns() if t not in counted)
+        return w * (1 + too_new / w.sum()) if too_new else w
 
     # ══════════════════════════════════════════════════════════
     #  Convenience property accessors

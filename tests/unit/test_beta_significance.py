@@ -242,7 +242,7 @@ def test_portfolio_factor_betas_shape_is_factor_indexed():
 
     engine = RiskEngine(mock_dp)
     weights = np.array([0.6, 0.4])
-    fb = engine._compute_portfolio_factor_betas(asset_returns, weights)
+    fb = engine._compute_portfolio_factor_betas(asset_returns.dot(weights))
 
     assert isinstance(fb, pd.DataFrame)
     # Indexed by factor ticker, NOT by holding ticker.
@@ -437,7 +437,7 @@ def test_portfolio_factor_betas_with_held_factor_etf():
     engine = _engine_with_factors(factor_ret)
 
     with patch.object(risk_engine.logger, "warning") as mock_warn:
-        fb = engine._compute_portfolio_factor_betas(asset_returns, np.array([0.4, 0.2, 0.2, 0.2]))
+        fb = engine._compute_portfolio_factor_betas(asset_returns.dot([0.4, 0.2, 0.2, 0.2]))
 
     assert fb is not None
     assert set(fb.index) == set(FACTOR_TICKERS_ORDER)

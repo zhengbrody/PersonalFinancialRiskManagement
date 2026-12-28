@@ -272,19 +272,16 @@ def _score_data_confidence(metrics, price_prov, price_frame, coverage, reason_co
     )
 
 
-def _report_data_confidence(price_prov, price_frame, coverage, notes):
+def _report_data_confidence(
+    price_prov, price_frame, coverage, *, trading_days: int, benchmark_missing: bool
+):
     """Assemble the risk report's confidence block. The report has no scalar
     confidence today, so a default is derived from coverage + history; the
     conviction cap enforces rule #3 identically to the score."""
     from ...services import confidence as _conf
 
     overall = coverage.share
-    trading_days = int(len(price_frame)) if price_frame is not None else 0
     hist_adequacy = max(0.0, min(1.0, trading_days / 60.0))
-    notes_blob = " ".join(notes or []).lower()
-    benchmark_missing = (
-        "benchmark data was unavailable" in notes_blob or "assumed market beta" in notes_blob
-    )
     # 0.6 (not 0.7) so a fully-priced book with a MISSING benchmark lands BELOW
     # the 0.70 low-cap boundary (the cap check is strict `<`) and actually caps
     # conviction, rather than sitting exactly on it and slipping through.
@@ -1306,6 +1303,15 @@ _ROLL_VOL_CALM = 0.80  # current < 0.8× median → calm
 _ROLL_VOL_ELEVATED = 1.25  # current > 1.25× median → elevated
 
 
+def _account_returns(price_frame, weights: dict[str, float]) -> pd.Series:
+    """The account's daily returns over the endpoint's own window, by the Health
+    Score's rule for a recent listing. Raises when nothing can be measured."""
+    from libs.mindmarket_core.portfolio_scoring import account_history
+
+    priced = {t: float(w) for t, w in weights.items() if t in price_frame.columns}
+    return account_history(priced, daily_returns(price_frame[list(priced)]))[0]
+
+
 def _correlation_block(report, weights: dict[str, float], price_frame) -> CorrelationOut | None:
     """Serialize the engine's already-computed Pearson ``corr_matrix`` with
     deterministic diversification insights. Insights use the FULL matrix;
@@ -1348,7 +1354,7 @@ def _correlation_block(report, weights: dict[str, float], price_frame) -> Correl
         # risk_scale, so it needs no leverage adjustment).
         div_ratio = None
         try:
-            cols = [t for t in weights if t in price_frame.columns]
+            cols = [t for t in weights if t in price_frame.columns and t in m.columns]
             rets = daily_returns(price_frame[cols]).dropna(how="any")
             if len(cols) >= 2 and len(rets) >= 2:
                 w = np.array([float(weights[t]) for t in cols])
@@ -1394,22 +1400,11 @@ def _rolling_volatility_block(
     the book holds it, else a fail-soft cached fetch (NO shared provenance
     dict — a second call would overwrite the report's by_ticker/missing)."""
     try:
-        cols = [t for t in weights if t in price_frame.columns]
-        if not cols:
+        port = _account_returns(price_frame, weights)
+        if len(port) < _ROLL_VOL_MIN_OBS:
             return None
-        rets = daily_returns(price_frame[cols]).dropna(how="any")
-        if len(rets) < _ROLL_VOL_MIN_OBS:
-            return None
-        w = np.array([float(weights[t]) for t in cols])
-        if w.sum() <= 0:
-            return None
-        w = w / w.sum()
         port_roll = (
-            pd.Series(rets[cols].to_numpy().dot(w), index=rets.index)
-            .rolling(_ROLL_VOL_WINDOW)
-            .std()
-            * math.sqrt(252.0)
-            * float(risk_scale)
+            port.rolling(_ROLL_VOL_WINDOW).std() * math.sqrt(252.0) * float(risk_scale)
         ).dropna()
         if port_roll.empty:
             return None
@@ -1484,17 +1479,7 @@ def _one_day_downside(
     This is a genuine 1-DAY estimate, distinct from the report's headline
     ``var_95`` which is a 21-day Monte-Carlo number."""
     try:
-        cols = [t for t in weights if t in price_frame.columns]
-        if not cols:
-            return None, None, None
-        rets = daily_returns(price_frame[cols]).dropna(how="any")
-        if len(rets) < 20:
-            return None, None, None
-        w = np.array([float(weights[t]) for t in cols])
-        if w.sum() <= 0:
-            return None, None, None
-        w = w / w.sum()
-        port = pd.Series(rets[cols].to_numpy().dot(w), index=rets.index).dropna()
+        port = _account_returns(price_frame, weights)
         if len(port) < 20:
             return None, None, None
         scale = float(risk_scale) if math.isfinite(risk_scale) and risk_scale > 0 else 1.0
@@ -1869,6 +1854,24 @@ def _concentration_from_values(
     )
 
 
+def _history_notes(report) -> list[str]:
+    """What the report's figures leave out, and what stands in for it."""
+    notes = []
+    if report.too_new:
+        notes.append(
+            f"{', '.join(report.too_new)}: fewer than 30 trading days of prices so far, so not "
+            "counted yet. The rest of the account stands in, except in the stress test."
+        )
+    if report.unusable:
+        notes.append(
+            f"{', '.join(report.unusable)}: no usable price history, so counted as cash. "
+            "Your risk may be higher than shown."
+        )
+    for note in report.history_notes:
+        notes.append(f"{note} Betas and correlations use only the days a holding traded.")
+    return notes
+
+
 def _serialize_report(
     report,
     market_values: dict[str, float],
@@ -1965,14 +1968,12 @@ def _serialize_report(
     concentration = _concentration_from_values(conc_source, holdings)
 
     # The engine's stress test substitutes β=1.0 (market-like) for any
-    # holding whose benchmark beta is NaN (e.g. <30 days of overlapping
-    # history, or the benchmark fetch failed). That substitution was
-    # previously silent — surface it so the stress numbers aren't read
-    # as more precise than they are.
+    # holding whose benchmark beta is NaN (<30 days of overlapping history, or
+    # the benchmark fetch failed). Say so, and why, so the stress numbers aren't
+    # read as more precise than they are.
     notes: list[str] = []
-    raw_betas = report.betas or {}
-    beta_fallbacks = sorted(t for t, v in raw_betas.items() if _finite(v) is None)
-    if beta_fallbacks and len(beta_fallbacks) == len(raw_betas):
+    beta_fallbacks = sorted(t for t, v in (report.betas or {}).items() if _finite(v) is None)
+    if report.benchmark_missing:
         notes.append(
             "Benchmark data was unavailable — the stress test assumed market "
             "beta (1.0) for every holding."
@@ -2032,6 +2033,10 @@ def _serialize_report(
         data_quality_notes=notes,
     )
 
+
+_ALL_TOO_NEW = (
+    "None of your holdings has 30 trading days of prices yet, so their risk cannot be measured."
+)
 
 _check_capacity = threading.BoundedSemaphore(1)
 
@@ -2171,7 +2176,7 @@ def compute_active_report(
     # for liquidity calculations. Engine takes the DP, does its own
     # internal fetches via the same CachedDataProvider file cache.
     try:
-        from data_provider import DataProvider
+        from data_provider import DataProvider, NoUsableHistory
         from risk_engine import RiskEngine
     except Exception as exc:  # pragma: no cover - import guard
         raise server_error("Risk engine modules unavailable.", reason=str(exc)) from exc
@@ -2184,6 +2189,8 @@ def compute_active_report(
             market_shock=body.market_shock,
         )
         report = engine.run()
+    except NoUsableHistory as exc:
+        raise unprocessable(_ALL_TOO_NEW) from exc
     except Exception as exc:
         # Anything inside the engine (MC failure, factor regression
         # convergence, etc.) becomes a 500 — but we don't leak the
@@ -2198,7 +2205,7 @@ def compute_active_report(
         holdings=holdings,
         concentration_values=concentration_values,
     )
-    notes = list(out.data_quality_notes)
+    notes = [*_history_notes(report), *out.data_quality_notes]
     if option_note:
         notes.append(option_note)
     if value.gaps:
@@ -2207,19 +2214,25 @@ def compute_active_report(
             + ", ".join(h.ticker for h in value.gaps)
             + ", so the account's value, return and distance to a margin call are not shown."
         )
-    if len(price_frame) < 60:
+    if report.observations < 60:
         notes.append(
-            f"Only {len(price_frame)} trading days of price history; "
+            f"Only {report.observations} trading days of price history; "
             "annualized risk estimates are low-confidence."
         )
-    coverage = price_coverage(value, price_prov.get("by_ticker") or {})
+    coverage = price_coverage(value, price_prov.get("by_ticker") or {}, report.too_new)
     out = out.model_copy(
         update={
             "risk_preference": resolved_profile.value,
             "risk_preference_source": resolved_profile.source,
             "price_provenance": _price_provenance(price_prov, price_frame, coverage),
             "data_quality_notes": notes,
-            "data_confidence": _report_data_confidence(price_prov, price_frame, coverage, notes),
+            "data_confidence": _report_data_confidence(
+                price_prov,
+                price_frame,
+                coverage,
+                trading_days=report.observations,
+                benchmark_missing=report.benchmark_missing,
+            ),
             "component_return": _component_return_rows(price_frame, weights),
             "correlation": _correlation_block(report, weights, price_frame),
             "rolling_volatility": _rolling_volatility_block(
@@ -2283,7 +2296,7 @@ def compute_active_report(
             has_options=has_options,
             current_drawdown=current_dd,
             net_equity=net_equity,
-            observations=len(price_frame),
+            observations=report.observations,
             base_confidence=(out.data_confidence.label if out.data_confidence else None),
             history=snapshots.get_snapshot_history(
                 user.access_token,
@@ -2410,7 +2423,7 @@ def _build_active_engine(user: AuthedUser, body: ReportFromActiveRequest, active
     )
 
     try:
-        from data_provider import DataProvider
+        from data_provider import DataProvider, NoUsableHistory
         from risk_engine import RiskEngine
     except Exception as exc:  # pragma: no cover - import guard
         raise server_error("Risk engine modules unavailable.", reason=str(exc)) from exc
@@ -2423,6 +2436,8 @@ def _build_active_engine(user: AuthedUser, body: ReportFromActiveRequest, active
             market_shock=body.market_shock,
         )
         returns = dp.get_daily_returns()
+    except NoUsableHistory as exc:
+        raise unprocessable(_ALL_TOO_NEW) from exc
     except Exception as exc:
         raise server_error("Risk engine init failed.", reason=type(exc).__name__) from exc
 
@@ -2505,12 +2520,14 @@ def scenarios_endpoint(
     _holdings = active_context.holdings
 
     def _compute() -> dict:
-        engine, returns, w, equity_value, risk_scale = _build_active_engine(
+        engine, returns, _w, equity_value, risk_scale = _build_active_engine(
             user, body, active_context
         )
 
         if returns is None or returns.empty:
             raise unprocessable("No return history to simulate scenarios on.")
+        # The betas behind the sweep use each holding's own days, like the report's.
+        returns = engine.dp.get_asset_returns()
 
         # The investor holds NET equity (= equity + cash − margin = equity/scale).
         # `pnl_pct` is the return ON that net equity (leverage amplifies it); the
@@ -2522,11 +2539,11 @@ def scenarios_endpoint(
         points: list[ScenarioPoint] = []
         for shock in _SCENARIO_SHOCKS:
             try:
-                # _stress_test → signed equity-book P&L (Σ wᵢ·βᵢ·shock) + the
+                # stress → signed equity-book P&L (Σ wᵢ·βᵢ·shock) + the
                 # per-asset signed return (βᵢ·shock). Scale the PORTFOLIO pnl to
                 # the net-equity (leverage-aware) return; per-asset moves are the
                 # asset's own price change and are NOT leverage-scaled.
-                port_pnl, asset_losses = engine._stress_test(returns, w, market_shock=shock)
+                port_pnl, asset_losses = engine.stress(shock)
                 pnl = float(port_pnl) * risk_scale_f
             except Exception:  # noqa: BLE001 - a single bad shock shouldn't sink the sweep
                 continue

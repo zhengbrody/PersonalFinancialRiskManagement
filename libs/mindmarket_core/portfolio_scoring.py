@@ -526,7 +526,7 @@ class _ReturnSeries:
     own_days: int  # days each holding traded itself, averaged by value
 
 
-def _enough_history(series: pd.Series) -> bool:
+def enough_history(series: pd.Series) -> bool:
     """Enough returns to count, judged from the holding's first one: a new listing
     is short, a series full of holes is unusable."""
     traded = series.loc[series.first_valid_index() :]
@@ -601,7 +601,7 @@ def _portfolio_return_series(
         n_priceable += 1
         if ticker in returns.columns:
             series = returns[ticker].astype(float)
-            if series.notna().any() and _enough_history(series):
+            if series.notna().any() and enough_history(series):
                 included[ticker] = series
                 included_values[ticker] = float(p.market_value)
                 if ticker not in held:
@@ -659,6 +659,19 @@ def _portfolio_return_series(
         dropped=tuple(dropped),
         own_days=own_days,
     )
+
+
+def account_history(
+    values: Mapping[str, float], returns: pd.DataFrame, *, cash: float = 0.0
+) -> tuple[pd.Series, tuple[str, ...]]:
+    """Daily returns of holdings in these amounts, and what to say about them. The
+    score's rule for a recent listing, for anything else that measures the account.
+    ``cash`` earns nothing here: callers add interest themselves."""
+    positions = [AssetPosition(t, t, "public_security", float(v)) for t, v in values.items()]
+    if cash > 0:
+        positions.append(AssetPosition("CASH", "Cash", "cash", float(cash)))
+    history = _portfolio_return_series(positions, returns, 0.0)
+    return history.series, history.notes
 
 
 def compute_portfolio_metrics(
