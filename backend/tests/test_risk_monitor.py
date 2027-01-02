@@ -111,10 +111,10 @@ def test_a_coins_unfinished_day_is_not_a_close():
         (
             held(AAA=1, BBB=1),
             prices(AAA={"d11": 5, "d15": 5}, BBB={"d11": 5}),
-            "prices_behind",
+            "stale_prices",
             ("BBB",),
         ),
-        (held(AAA=1), prices(AAA={"d11": 5}), "prices_behind", ()),
+        (held(AAA=1), prices(AAA={"d11": 5}), "stale_prices", ()),
         (held(AAA=10**13), prices(AAA={"d15": 5}), "invalid_quantity", ("AAA",)),
     ],
 )
@@ -125,6 +125,35 @@ def test_what_cannot_be_valued_is_unknown_and_says_why(book, known, reason, name
     text = rm.reason_text(reason, list(names))
     assert text and "{" not in text and "()" not in text and " ." not in text
     assert all(name in text for name in names)
+
+
+@pytest.mark.parametrize(
+    "book,known",
+    [
+        (held(AAA=100, BBB=100), prices(AAA={"d14": 99, "d15": 100}, BBB={"d15": 60})),
+        (held(AAA=100, BBB=100), prices(AAA={"d14": 99, "d15": 100}, BBB={"d14": 60})),
+        (held(AAA=100), prices(AAA={"d11": 99})),
+        (held(AAA=100, BBB=100), prices(AAA={"d15": 100}, BBB={"d14": 60})),
+        (held(AAA=100, BBB=100), prices(AAA={"d15": 100})),
+        (held(AAA=100, BBB=100), {}),
+        ({}, {}),
+    ],
+)
+def test_it_answers_exactly_when_the_account_page_covers_the_whole_account(book, known):
+    from backend.app.services import account_overview
+    from backend.app.services.account_valuation import value_account
+
+    page = account_overview._scenario(
+        value_account(
+            book, prices=known, option_values={}, cash=0, margin_loan=0, now=EVENING,
+            valued_at="close",
+        ),
+        -0.1,
+    )  # fmt: skip
+    mine = rm.value_at_common_close(book, known, EVENING)
+    assert (mine.session is not None) == (page is not None and page.coverage == "whole")
+    if mine.session:
+        assert rm.loss_usd(mine.stocks, Decimal("-0.1")) == Decimal(str(abs(page.pnl_usd)))
 
 
 def option(side="long", contracts=1):
@@ -324,6 +353,20 @@ def test_a_running_job_that_skips_this_limit_is_not_watching_it():
     assert watching(now, MONDAY, None) == "not_checked_recently"
     # Agreed to after Monday's close: nothing is overdue yet.
     assert watching(now, MONDAY, None, updated="2026-12-22T15:00") is None
+
+
+def test_the_job_asks_for_closes_only(monkeypatch):
+    from backend.app.services import market_data
+
+    asked = []
+
+    def latest(tickers, **options):
+        asked.append((list(tickers), options["intraday"]))
+        return [row(t, d15=5) for t in tickers]
+
+    monkeypatch.setattr(market_data, "get_latest_prices", latest)
+    assert set(job.fetch_closes(["BBB", "AAA"])) == {"AAA", "BBB"}
+    assert asked == [(["AAA", "BBB"], False)]
 
 
 # ── a pass over several accounts ───────────────────────────────────

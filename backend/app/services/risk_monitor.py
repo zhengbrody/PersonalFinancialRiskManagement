@@ -8,30 +8,22 @@ the last one that was known, so missing data can't look like a recovery.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Mapping, Optional
 
 from libs.auth.active_portfolio import portfolio_context
-from libs.mindmarket_core.market_calendar import (
-    exchange_time,
-    last_completed_session,
-    previous_session,
-    sessions_after,
-)
+from libs.mindmarket_core.market_calendar import last_completed_session, previous_session
 
 from ..schemas.risk_limits import CheckChange, CheckState, NotWatching
 from ._common import has_own_price, is_option_holding
 from .account_math import parallel_shock
-from .account_valuation import AccountValue, value_account
+from .account_valuation import VALUATION_VERSION, value_account
 
-# Bump when a figure or a state changes meaning. The next check then says the
-# method changed instead of reporting a breach or a recovery.
-METHOD_VERSION = "limit-check-v1"
-MAX_PRICE_AGE = timedelta(days=7)
-# A provider can publish a close the next morning; one session behind is normal.
-MAX_SESSIONS_BEHIND = 1
+# When it changes, the next check says the method changed instead of reporting a
+# breach or a recovery. Changing what a state means needs a new version too.
+METHOD_VERSION = VALUATION_VERSION
 # The job runs the evening of a close and the morning after. Noon is late.
 REPORT_GRACE = timedelta(hours=20)
 MAX_NAMED = 5
@@ -79,51 +71,41 @@ def value_at_common_close(
 ) -> CloseValue:
     """Value the account on the newest final close every holding has.
 
-    ``prices`` maps a ticker to a ``market_data.LatestPrice``; only its closes
-    are used. Cash and the loan don't move with prices, so they aren't needed."""
+    ``prices`` maps a ticker to a ``market_data.LatestPrice``. An answer means what
+    ``scenario.coverage == "whole"`` means on the account page. Cash and the loan
+    don't move with prices, so they aren't needed."""
     if holdings is None:
         return CloseValue(reason="unreadable_holdings")
     if options := _options(holdings):
         return _blocked("options_not_repriced", options)
-
-    newest = last_completed_session(now)
-    latest = _valued_on(newest, holdings, prices, now)
-    if latest.gaps:
-        reason = latest.gaps[0].gap or "no_price"
-        return _blocked(reason, [h.ticker for h in latest.gaps if h.gap == reason])
-    dated = {h.ticker: h.price_as_of for h in latest.holdings}
-
-    session, today = newest, exchange_time(now).date()
-    while today - session <= MAX_PRICE_AGE:
-        value = _valued_on(session, holdings, prices, now)
-        if value.complete and all(h.price_as_of == session.isoformat() for h in value.holdings):
-            if sessions_after(session, newest) > MAX_SESSIONS_BEHIND:
-                return _blocked("prices_behind", _laggards(dated))
-            if value.stock_value >= _IMPLAUSIBLE:
-                return _blocked(
-                    "invalid_quantity", [max(value.stocks, key=value.stocks.__getitem__)]
-                )
-            return CloseValue(session, value.stocks)
-        session = previous_session(session)
-    return _blocked("mixed_prices", _laggards(dated))
-
-
-def _valued_on(session: date, holdings, prices, now: datetime) -> AccountValue:
-    """The account from closes up to ``session`` only."""
-    last = session.isoformat()
-    until = {
-        ticker: replace(row, quote_time=None, closes=tuple(c for c in row.closes if c[0] <= last))
-        for ticker, row in prices.items()
-    }
-    return value_account(
-        holdings, prices=until, option_values={}, cash=0.0, margin_loan=0.0, now=now
+    value = value_account(
+        holdings,
+        prices=prices,
+        option_values={},
+        cash=0.0,
+        margin_loan=0.0,
+        now=now,
+        valued_at="close",
     )
+    if value.gaps:
+        reason = value.gaps[0].gap or "no_price"
+        return _blocked(reason, [h.ticker for h in value.gaps if h.gap == reason])
+    if not value.holdings:
+        return CloseValue(last_completed_session(now), {})
+    session = value.common_close.session
+    if session is None:
+        return _blocked("mixed_prices", list(value.common_close.missing))
+    if value.days.problem:
+        return _blocked(value.days.problem, _held_up_by(value.stocks, prices, session))
+    if value.stock_value >= _IMPLAUSIBLE:
+        return _blocked("invalid_quantity", [max(value.stocks, key=value.stocks.__getitem__)])
+    return CloseValue(date.fromisoformat(session), value.stocks)
 
 
-def _laggards(dated: Mapping[str, Optional[str]]) -> list[str]:
-    """Who stands behind the others. Nobody in particular when all are equal."""
-    latest = max(d for d in dated.values() if d)
-    return [t for t, d in dated.items() if d != latest]
+def _held_up_by(tickers: Mapping[str, Any], prices: Mapping[str, Any], session: str) -> list[str]:
+    """Who has nothing newer than ``session``. Nobody in particular if that is all."""
+    last = [t for t in tickers if prices[t].closes[-1][0] <= session]
+    return last if len(last) < len(tickers) else []
 
 
 def loss_usd(stocks: Mapping[str, Decimal], shock_pct: Decimal) -> Decimal:
@@ -299,7 +281,7 @@ _REASON_TEXT = {
     "a fall is not worked out, so there is no whole-account loss to compare.",
     "mixed_prices": "There is no recent day with a closing price for every holding. "
     "Behind the others: {names}.",
-    "prices_behind": "The newest close that every holding has is too old. Behind the others: {names}.",
+    "stale_prices": "The newest close that every holding has is too old. Behind the others: {names}.",
     "unreadable_holdings": "The saved holdings could not be read.",
 }
 
@@ -307,7 +289,7 @@ _REASON_TEXT = {
 def reason_text(reason: Optional[str], blocked_by: list[str]) -> Optional[str]:
     if reason is None:
         return None
-    if not blocked_by and reason in {"prices_behind", "mixed_prices"}:
+    if not blocked_by and reason in {"stale_prices", "mixed_prices"}:
         return "There are no recent closing prices for this account."
     template = _REASON_TEXT.get(reason, "There was not enough data for this check.")
     return template.format(names=", ".join(blocked_by))

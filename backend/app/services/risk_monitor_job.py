@@ -51,10 +51,10 @@ Fetch = Callable[[Iterable[str]], dict[str, Any]]
 
 def fetch_closes(tickers: Iterable[str]) -> dict[str, Any]:
     """``market_data.LatestPrice`` by ticker, from the product's own price layer
-    and cache. Public market data: nothing says whose holdings they are."""
+    and cache: closes only. Nothing in the request says whose holdings they are."""
     from ..api.v1 import risk
 
-    return risk.current_price_map(list(tickers))
+    return risk.current_price_map(list(tickers), intraday=False)
 
 
 class _Closes:

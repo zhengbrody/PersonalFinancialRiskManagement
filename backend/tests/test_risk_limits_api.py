@@ -72,7 +72,7 @@ class Tables:
         row = {
             "id": f"0000000{number}-0000-4000-8000-000000000000", "limit_id": LIMIT, "user_id": ME,
             "number": number, "rule_version": 1, "account_version": ACCOUNT,
-            "method_version": "limit-check-v1", "session": "2026-12-15", "state": state,
+            "method_version": "account-value-v2", "session": "2026-12-15", "state": state,
             "loss_usd": loss, "limit_usd": 1800.0, "shock_pct": -0.1, "reason": None,
             "blocked_by": [], "change": "went_over", "is_notice": True,
             "checked_at": "2026-12-15T22:30:00.123456+00:00", **over,
