@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: 2026-07-10_
+_Last updated: 2027-01-01_
 
 This privacy policy explains how MindMarket AI (mindmarket.app) handles data
 during the beta preview period. Every statement here corresponds to behavior
@@ -27,6 +27,9 @@ analytics filters described below are enforced in code.
   stored
 - Daily snapshots of your computed Health Score and risk metrics (drives the
   "what changed" view and, only if you opt in, the weekly digest)
+- Risk plans you save, with the figures they were based on
+- A loss limit you ask us to watch (the market move, the amount and when you
+  agreed) and the result of each check — only if you set one
 
 **Usage and AI telemetry:**
 - Per-feature usage events with timestamps (fair-use limits during the beta)
@@ -89,12 +92,14 @@ We rely on these providers:
 - **Export:** Portfolios page → "Export CSV / JSON" on any portfolio. The
   file is generated in your browser from data already loaded — no export
   request touches our servers or any third party.
+- **Watched loss limit:** pause or delete it on Today at any time. Deleting it
+  deletes its checks too.
 - **Saved transaction history:** download it as CSV, or delete it import by
   import, in Analyze → History; deleting a portfolio deletes its saved history.
 - **Deletion:** Settings → Danger zone → type the confirmation phrase. This
   immediately deletes your auth account and cascades your profile,
-  portfolios, saved transaction history, score history, usage records, and
-  email preferences.
+  portfolios, saved transaction history, saved plans, watched limits and their
+  checks, score history, usage records, and email preferences.
 - **Backups:** encrypted database backups are retained for up to 90 days;
   deleted data disappears from them as they rotate.
 - **Weekly digest:** OFF by default. You can opt in from Settings, and every

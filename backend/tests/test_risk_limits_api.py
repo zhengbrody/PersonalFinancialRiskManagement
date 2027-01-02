@@ -372,7 +372,7 @@ def test_a_notice_is_read_once_and_only_its_own(db, call):
 def test_switched_off_nobody_can_agree_but_everyone_can_stop(db, call, switch):
     db.watch()
     switch(False)
-    assert call("PUT", json=AGREED, expect=503)["code"] == "service_unavailable"
+    assert call("PUT", json=AGREED, expect=503)["code"] == "not_provisioned"
     call("POST", "/resume", expect=503)
     assert db.writes == []
     assert call("POST", "/pause")["limit"]["status"] == "paused"
@@ -383,7 +383,7 @@ def test_switched_off_nobody_can_agree_but_everyone_can_stop(db, call, switch):
 def test_without_the_migration_it_is_unavailable_not_broken(db, call, method, path):
     db.missing = {"risk_limits", "risk_limit_checks", "risk_monitor_heartbeat"}
     error = call(method, path, 503, json=AGREED if method == "PUT" else None)
-    assert error["code"] == "service_unavailable"
+    assert error["code"] == "not_provisioned"
 
 
 def test_a_failure_repeats_nothing_from_the_database(db, call, caplog):

@@ -406,17 +406,17 @@ def test_dispatch_is_fair_per_owner_and_bounded_globally():
     dispatcher.shutdown()
 
 
-def test_active_count_counts_only_live_trusted_jobs(journal):
+def test_only_live_trusted_jobs_are_active(journal):
     log, id, clock = journal
-    assert log.active_count() == 1  # the queued reservation
-    assert log.active_count(exclude=id) == 0
+    assert len(log.active()) == 1  # the queued reservation
+    assert len(log.active(exclude=id)) == 0
     log.claim(id)
-    assert log.active_count() == 1  # running with a live lease
+    assert len(log.active()) == 1  # running with a live lease
     clock[0] += jobs.LEASE + timedelta(seconds=1)
-    assert log.active_count() == 0  # lease expired: no longer holding anything
+    assert len(log.active()) == 0  # lease expired: no longer holding anything
     clock[0] -= jobs.LEASE + timedelta(seconds=1)
     log.store.rows[id]["signature"] = "a" * 64
-    assert log.active_count() == 0  # untrusted rows are not counted
+    assert len(log.active()) == 0  # untrusted rows are not counted
 
 
 def test_reader_does_not_interrupt_when_the_database_refuses(journal):

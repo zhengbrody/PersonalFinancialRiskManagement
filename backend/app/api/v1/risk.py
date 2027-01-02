@@ -1651,6 +1651,14 @@ def _option_results_from_holdings(holdings: dict) -> list[dict] | None:
         return None
 
 
+def _option_rows(holdings: dict, option_results: list[dict] | None) -> dict[str, dict]:
+    """The analytics row of each option holding that has one, keyed like ``holdings``."""
+    parsed = [key for key, h in (holdings or {}).items() if _option_specs_from_holdings({key: h})]
+    if option_results is None or len(option_results) != len(parsed):
+        return {}
+    return dict(zip(parsed, option_results))
+
+
 def _option_values(holdings: dict, option_results: list[dict] | None) -> dict[str, float | None]:
     """Signed market value per option row, keyed like ``holdings``.
 
@@ -1659,11 +1667,9 @@ def _option_values(holdings: dict, option_results: list[dict] | None) -> dict[st
     values: dict[str, float | None] = {
         key: None for key, holding in (holdings or {}).items() if _is_option_holding(holding)
     }
-    parsed = [key for key in values if _option_specs_from_holdings({key: holdings[key]})]
-    if option_results is not None and len(option_results) == len(parsed):
-        for key, row in zip(parsed, option_results):
-            if row.get("source") != "theoretical_fallback":
-                values[key] = _finite_float(row.get("market_value"))
+    for key, row in _option_rows(holdings, option_results).items():
+        if row.get("source") != "theoretical_fallback":
+            values[key] = _finite_float(row.get("market_value"))
     return values
 
 
@@ -2278,7 +2284,10 @@ def compute_active_report(
     coverage = price_coverage(
         value, price_prov.get("by_ticker") or {}, [*report.too_new, *report.unusable]
     )
-    approximations = approximated_holdings(value, report, weights)
+    modelled = {k for k, r in _option_rows(holdings, option_results).items() if r.get("greeks")}
+    approximations = approximated_holdings(
+        value, report, weights, modelled if option_note else frozenset()
+    )
     rolling_volatility = _rolling_volatility_block(
         price_frame, weights, risk_scale=risk_scale, history_days=body.history_days
     )

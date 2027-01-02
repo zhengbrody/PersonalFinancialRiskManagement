@@ -300,9 +300,6 @@ class JobJournal:
             )
         ]
 
-    def active_count(self, exclude=None):
-        return len(self.active(exclude))
-
     def newer_task_version(self, portfolio_id, task_id, version):
         """True when a verified stored run for the same decision task carries a
         higher confirmed version. Bounded: the owner's recent rows only (same

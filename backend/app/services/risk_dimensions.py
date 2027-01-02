@@ -328,6 +328,11 @@ def _dim_liquidity(report: RiskReportOut, ctx: DimensionContext) -> RiskDimensio
         )
         if status in ("elevated", "high"):
             expl += " Exiting quickly could move the price against you."
+        unknown = [r.ticker for r in rows if _finite(r.days_to_liquidate) is None]
+        if unknown:
+            # A long exit stands. A short one says nothing about the others.
+            status = status if status in ("elevated", "high") else "n/a"
+            expl += f" Not known for {', '.join(unknown)}: no trading volume was found."
     return RiskDimension(
         key="liquidity",
         name="Liquidity",
@@ -425,7 +430,12 @@ def _dim_options(report: RiskReportOut, ctx: DimensionContext) -> RiskDimension:
     ne = _finite(ctx.net_equity)
     exposure = (abs(notional) / ne) if (notional is not None and ne and ne > 0) else None
     status = _band(exposure, 0.10, 0.25, 0.50)
-    if exposure is None:
+    if notional is not None and ne is None:
+        expl = (
+            "You hold options. Their size next to your net equity is not shown, because your "
+            "net equity is not fully known."
+        )
+    elif exposure is None:
         expl = "You hold options, but their delta-equivalent exposure couldn't be sized."
     else:
         direction = "long" if (notional or 0) >= 0 else "short"

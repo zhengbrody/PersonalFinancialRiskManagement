@@ -85,7 +85,8 @@ class AccountValuation(BaseModel):
     # recent as its oldest input.
     as_of: str | None = None
     price_basis: Literal["close", "intraday"] = "close"
-    # What was asked for: the latest price of each holding, or one common close.
+    # What was asked for: one recent day for all where there is one, or the last close
+    # everything has. account_valuation.py has the rule, ``timing`` the days used.
     valued_at: Literal["latest", "close"] = "latest"
     timing: PriceTiming = Field(default_factory=PriceTiming)
     common_close: CommonClose = Field(default_factory=CommonClose)

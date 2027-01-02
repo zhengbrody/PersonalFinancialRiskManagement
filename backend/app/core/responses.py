@@ -230,7 +230,11 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
     """
     err = APIError(
         status=exc.status_code,
-        code=_status_to_code(exc.status_code),
+        code=(
+            "not_provisioned"
+            if isinstance(exc, NotProvisioned)
+            else _status_to_code(exc.status_code)
+        ),
         message=str(exc.detail) if exc.detail else "Request failed.",
     )
     # Same reason as api_error_handler: handling it means Sentry's middleware
@@ -291,7 +295,8 @@ def _status_to_code(status: int) -> str:
 
 
 class NotProvisioned(HTTPException):
-    """A 5xx that is a DESIGNED, DOCUMENTED state — not a fault.
+    """A 5xx that is a DESIGNED, DOCUMENTED state — not a fault. Its code is
+    ``not_provisioned``, so a client can tell it from an outage.
 
     Some endpoints answer 503 to signal "this feature's backing store isn't
     provisioned yet", because a client contract keys off it (the weekly-digest

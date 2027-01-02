@@ -130,7 +130,7 @@ describe("the card", () => {
 
   it.each([
     ["the switch is off and there is no limit", { ...NONE, not_watching: "off" as const, message: "Off." }, null],
-    ["the server has no place for limits", NONE, { status: 503, code: "http_error" }],
+    ["the server has no place for limits", NONE, { status: 503, code: "not_provisioned" }],
   ])("is not offered when %s", async (_, answer, failing) => {
     stored = answer;
     unavailable = failing;
@@ -234,7 +234,7 @@ describe("keeping it", () => {
     expect(await screen.findByText("Paused")).toBeInTheDocument();
     await press("Resume");
     await press("Edit");
-    await press("Confirm and start checking");
+    await press("Confirm and keep it paused"); // it still is, in this stand-in
     expect(changes().map((c) => `${c.method} ${c.path}`)).toEqual([
       "POST /api/v1/risk/limits/pf1/pause", "POST /api/v1/risk/limits/pf1/resume", "PUT /api/v1/risk/limits/pf1",
     ]);

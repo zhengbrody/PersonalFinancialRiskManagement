@@ -70,7 +70,7 @@ Four questions with four separate answers. One never stands in for another.
   labelled so. `out_of_sample` carries the day-by-day check: each day's figure
   uses only prices before that day, including the weights.
 
-## File ownership while the work is in parallel
+## File ownership while the work was in parallel
 
 | Owner | Files |
 |---|---|
@@ -90,26 +90,21 @@ Four questions with four separate answers. One never stands in for another.
 | Frontend units | 1,263 | 10 | 0 | dates across the new year, five files |
 | Browser, desktop and phone | 221 | 4 | 1 | the same, two specs |
 
-## Where the work stands (2027-01-01, evening)
+## Where the work stands
 
-Nothing is pushed or deployed. Branch `codex/risk-monitor-0101`.
+Everything is merged into `codex/risk-monitor-0101`. Nothing is pushed or deployed,
+and every new switch is off outside the local demo.
 
-| Part | State |
-| --- | --- |
-| Prices, timing, option lookup, shared downloads | merged, reviewed, acceptance tests pass |
-| Out-of-sample check, approximated holdings, common exposure | merged, reviewed, acceptance tests pass |
-| Watched limit: migration 0024, job, API | merged, reviewed, acceptance tests pass on a real PostgreSQL 17 |
-| Model files and alert check | merged. PR 306 should wait until the date fixes reach `main` |
-| Background checks over SSE | on `rm0101/c-runs`, not merged. Most of it reviewed, nothing found |
-| Today, charts, what-if, mobile, watched-limit card | on `rm0101/e-pages`, not merged, not reviewed |
-
-Next, in this order:
-
-1. Merge `rm0101/c-runs`, regenerate the API types, run `test_monitor_runs.py`.
-2. Merge `rm0101/e-pages` (it also fixes the ten frontend tests that broke with the new year).
-3. Run every gate, the PostgreSQL suites and the local Supabase suites on the merged branch.
-4. Local demo: the whole chain, with the browser closed and reopened; the same
-   screenshots and timings as before the change.
-5. An independent review of the whole diff, fixes, and the final report.
+* Migration 0024 is the only one. It was applied twice, rolled back with the commands
+  at its top and applied again on a local PostgreSQL 17.
+* A reviewer who wrote none of the code went through the whole change. What they
+  found is fixed; their tests are `test_review_findings.py` and
+  `monitor-limit-review.test.tsx`.
+* Not verified: hosted Supabase switching to the `risk_monitor` role, the event
+  stream behind Cloudflare, the workflow on GitHub, memory on the 916 MB server,
+  Safari. `docs/risk-limits-2027-01.md` and `docs/realtime-decision-2027-01.md` say
+  how to check the first three before anything is switched on.
+* PR 306 (the model retrained on 28 December) should wait until the date fixes here
+  reach `main`, or its checks will be red.
 
 Engine tests need `SKIP_NETWORK_TESTS=1`, or three of them ask Yahoo.

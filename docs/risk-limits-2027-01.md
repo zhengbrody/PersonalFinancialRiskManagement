@@ -34,8 +34,9 @@ limit. Remove the repository secret too, or the workflow turns red with `off`.
 
 ## Undo it
 
-Switch it off, deploy the previous images if needed (they ignore the tables),
-then run the commands under "Rollback" at the top of the migration, in one
+Switch it off. If the previous images are needed, go back with the frontend
+first, or with both together: new pages on the old server cannot load the limit
+or start a check. The old images ignore the tables. Then run the commands under "Rollback" at the top of the migration, in one
 transaction. **That deletes every saved limit and its history.** Without the
 tables the API answers 503 "not available" and everything else works.
 

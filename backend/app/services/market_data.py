@@ -93,11 +93,18 @@ _quotes: CoalescingCache[Quote] = CoalescingCache(
 _histories: CoalescingCache[Optional[pd.DataFrame]] = CoalescingCache(
     "daily_history", ttl=0, wait=_HISTORY_WAIT_SECONDS
 )
+# A file kept for a day can be from the evening before a close was published.
+# One that lacks it is downloaded again after this long, whatever comes back.
+_LATE_CLOSE_RETRY = timedelta(minutes=30)
+_late_closes: CoalescingCache[bool] = CoalescingCache(
+    "late_close", ttl=_LATE_CLOSE_RETRY.total_seconds(), wait=_HISTORY_WAIT_SECONDS
+)
 
 
 def reset_quote_cache() -> None:
     """Test hook."""
     _quotes.reset()
+    _late_closes.reset()
 
 
 def _last_quote(series: pd.Series) -> Optional[Quote]:
@@ -249,14 +256,38 @@ def _download_history(
 ) -> Optional[pd.DataFrame]:
     from . import metrics
 
+    window = (ticker, start, end, data_type)
+    fetched_at = getattr(cache_provider, "fetched_at", None)
+
+    def fetch(**how) -> Optional[pd.DataFrame]:
+        return cache_provider.fetch_with_cache(ticker, start, end, data_type=data_type, **how)
+
     try:
-        df = cache_provider.fetch_with_cache(ticker, start, end, data_type=data_type)
+        df = fetch()
+        if fetched_at and _lacks_last_close(df, ticker, end, fetched_at(*window)):
+            place = (getattr(cache_provider, "cache_dir", None), *window)
+            if _late_closes.get(place, lambda: fetch(force_refresh=True) is not None):
+                df = fetch()
         metrics.record_provider("yfinance", "ok" if df is not None and not df.empty else "empty")
         return df
     except Exception as exc:
         _logger.warning("market_data.fetch_failed ticker=%s err=%s", ticker, exc)
         metrics.record_provider("yfinance", "error")
         return None
+
+
+def _lacks_last_close(
+    df: Optional[pd.DataFrame], ticker: str, end: str, fetched: Optional[datetime]
+) -> bool:
+    """The last finished session belongs in this window and is not there, and the
+    download is old enough to ask again. A pair's file has a new name every day."""
+    if df is None or df.empty or fetched is None or trades_every_day(ticker):
+        return False
+    now = datetime.now(timezone.utc)
+    last = last_completed_session(now)
+    return df.index.max().date() < last < date.fromisoformat(end) and (
+        now - fetched >= _LATE_CLOSE_RETRY
+    )
 
 
 def _bars_to_series(bars) -> Optional[pd.Series]:

@@ -10,7 +10,7 @@ none of its figures.
 
 from __future__ import annotations
 
-from typing import Iterable, Optional
+from typing import Collection, Iterable, Optional
 
 from ..schemas.risk import ApproximatedHolding, ApproximationsOut
 from .account_valuation import AccountValue, ValuedHolding
@@ -45,12 +45,17 @@ _EXPLANATIONS = {
         "leave out its risk."
     ),
 }
+_OPTION_MODELLED = (
+    "No market price for this option, so what it is worth is unknown. Its risk is counted in "
+    "these figures with a modelled price."
+)
 
 
 def approximated_holdings(
-    value: AccountValue, report, in_figures: Iterable[str]
+    value: AccountValue, report, in_figures: Iterable[str], modelled: Collection[str] = ()
 ) -> Optional[ApproximationsOut]:
-    """``report`` is the engine's ``RiskReport``, ``in_figures`` the tickers it was given.
+    """``report`` is the engine's ``RiskReport``, ``in_figures`` the tickers it was given,
+    ``modelled`` the options without a market price whose risk was counted all the same.
     None when every holding has its own prices for the whole window."""
     given = set(in_figures)
     total = float(value.gross_assets) if value.gross_assets else None
@@ -66,9 +71,9 @@ def approximated_holdings(
                 ticker=holding.ticker,
                 reason=reason,
                 treatment=treatment,
-                explanation=_EXPLANATIONS[treatment].format(
-                    days=report.own_days.get(holding.ticker), last=holding.last_price_date
-                ),
+                explanation=(
+                    _OPTION_MODELLED if holding.ticker in modelled else _EXPLANATIONS[treatment]
+                ).format(days=report.own_days.get(holding.ticker), last=holding.last_price_date),
                 market_value=worth,
                 share_of_assets=None if worth is None or not total else abs(worth) / total,
                 trading_days=report.own_days.get(holding.ticker),

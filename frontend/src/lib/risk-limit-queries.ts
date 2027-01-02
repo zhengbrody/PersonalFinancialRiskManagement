@@ -87,7 +87,7 @@ export function useRiskLimit(portfolioId: string) {
         );
         return !status.limit && status.not_watching === "off" ? null : status;
       } catch (error) {
-        if (error instanceof ApiError && error.status === 503) return null;
+        if (error instanceof ApiError && error.code === "not_provisioned") return null;
         throw error;
       }
     },

@@ -123,9 +123,11 @@ function Card({ portfolioId, portfolioName, shockPct, limitUsd }: Props) {
           portfolioName={portfolioName}
           shockPct={limit?.shock_pct ?? shockPct}
           limitUsd={limit?.max_loss_usd ?? limitUsd}
+          version={limit?.version ?? 0}
+          paused={limit?.status === "paused"}
           busy={change.isPending}
           onCancel={back}
-          onConfirm={(rule) => send({ do: "save", version: limit?.version ?? 0, ...rule })}
+          onConfirm={(rule) => send({ do: "save", ...rule })}
         />
       )}
       {data && !limit && mode !== "edit" && (
@@ -288,6 +290,8 @@ function LimitForm({
   portfolioName,
   shockPct,
   limitUsd,
+  version,
+  paused,
   busy,
   onCancel,
   onConfirm,
@@ -295,9 +299,11 @@ function LimitForm({
   portfolioName: string;
   shockPct: number;
   limitUsd: number | null;
+  version: number;
+  paused: boolean;
   busy: boolean;
   onCancel: () => void;
-  onConfirm: (rule: { shockPct: number; maxLossUsd: number }) => void;
+  onConfirm: (rule: { version: number; shockPct: number; maxLossUsd: number }) => void;
 }) {
   const { hidden } = useAmounts();
   const id = useId();
@@ -305,6 +311,8 @@ function LimitForm({
   const [move, setMove] = useState(shockPct < 0 ? shockPct : FALLS[1]);
   const [text, setText] = useState(limitUsd == null || hidden ? "" : toAmountText(limitUsd));
   const [error, setError] = useState<string | null>(null);
+  // What the form was opened on. Another device's later change is not overwritten.
+  const [openedOn] = useState(version);
   const moves = FALLS.includes(move) ? FALLS : [move, ...FALLS];
   useEffect(() => moveRef.current?.focus(), []);
 
@@ -312,7 +320,7 @@ function LimitForm({
     e.preventDefault();
     const amount = parseCents(text, { allowZero: false });
     setError(amount.ok ? null : amount.error);
-    if (amount.ok) onConfirm({ shockPct: move, maxLossUsd: amount.cents / 100 });
+    if (amount.ok) onConfirm({ version: openedOn, shockPct: move, maxLossUsd: amount.cents / 100 });
   };
   return (
     <form onSubmit={submit} aria-label="The limit to check" className="space-y-4">
@@ -369,7 +377,7 @@ function LimitForm({
       </div>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" className="min-h-11" disabled={busy}>
-          {busy ? "Saving…" : "Confirm and start checking"}
+          {busy ? "Saving…" : paused ? "Confirm and keep it paused" : "Confirm and start checking"}
         </Button>
         <Button type="button" variant="ghost" className="min-h-11" disabled={busy} onClick={onCancel}>
           Cancel

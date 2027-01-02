@@ -73,3 +73,25 @@ _AGREED = {
     "scope": "whole_account",
     "frequency": "each_close",
 }
+
+
+def daily_downloads(world) -> int:
+    return world.market.downloads - world.market.minute_downloads
+
+
+def test_a_late_close_is_asked_for_again_twice_an_hour_at_most(book1):
+    """Also when nothing new comes back, and never for a download just made."""
+    book1.clock.set("2026-12-09T22:30:00Z")
+    common_close(book1)
+    asked = daily_downloads(book1)
+    common_close(book1)
+    assert daily_downloads(book1) == asked  # the files are new
+    for file in Path(".cache/market_data").iterdir():
+        os.utime(file, (Clock.now().timestamp() - 3600,) * 2)
+    common_close(book1)
+    again = daily_downloads(book1)
+    assert again == asked + 3  # one for each of the three stocks
+    for file in Path(".cache/market_data").iterdir():  # as if nothing was sent
+        os.utime(file, (Clock.now().timestamp() - 3600,) * 2)
+    common_close(book1)
+    assert daily_downloads(book1) == again
