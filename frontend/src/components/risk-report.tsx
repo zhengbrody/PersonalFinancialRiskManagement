@@ -213,7 +213,7 @@ function VarCheck() {
 function KpiGrid({ report }: { report: RiskReport }) {
   return (
     <section className="space-y-2">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-3 md:grid-cols-4">
         <Kpi label="Today's mix, average past return (yearly)" value={fmtPct(report.annual_return)} />
         <Kpi label="Recent volatility (yearly)" value={fmtPct(report.annual_volatility)} />
         <Kpi label="Sharpe" value={fmtNum(report.sharpe_ratio, 2)} />
@@ -258,7 +258,7 @@ function ConcentrationCard({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-3 md:grid-cols-4">
           <Kpi
             label="Top holding"
             value={

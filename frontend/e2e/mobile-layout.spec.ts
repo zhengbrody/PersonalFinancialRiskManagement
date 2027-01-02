@@ -37,8 +37,14 @@ test.describe("large text", () => {
   for (const path of ["/", "/portfolios", "/analyze?view=overview", "/analyze?view=drivers", "/analyze?view=stress", "/copilot"]) {
     test(`${path} keeps every control on the screen`, async ({ page }) => {
       await seedSession(page);
+      await page.route("**/api/v1/risk/report_from_active", (route) =>
+        route.fulfill({ json: { data: report, error: null, meta: { request_id: "e2e" } } }),
+      );
       await page.goto(path);
       await page.waitForLoadState("networkidle");
+      if (path.endsWith("drivers")) {
+        for (const part of await page.locator("details > summary:visible").all()) await part.click();
+      }
       await page.addStyleTag({ content: "html { font-size: 200% !important }" });
       expect(await pageOverflowPx(page)).toBeLessThanOrEqual(1);
       const [labels, value] = await page.evaluate(() => {
