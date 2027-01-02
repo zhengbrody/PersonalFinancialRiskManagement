@@ -80,3 +80,15 @@ def test_production_without_explicit_list_blocks_all(monkeypatch):
 
     h = _preflight(client, "https://mindmarket.app")
     assert h.get("access-control-allow-origin") != "https://mindmarket.app"
+
+
+def test_a_page_on_another_port_may_use_every_method_the_api_has(test_client):
+    """A method left out here fails only where page and API are apart, as on a
+    developer's machine, and there it looks like a lost connection."""
+    paths = test_client.app.openapi()["paths"].values()
+    for method in sorted({m.upper() for path in paths for m in path}):
+        answer = test_client.options(
+            "/api/v1/health",
+            headers={"Origin": "http://localhost:3000", "Access-Control-Request-Method": method},
+        )
+        assert answer.status_code == 200, method
