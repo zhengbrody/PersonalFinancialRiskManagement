@@ -401,7 +401,7 @@ class JobJournal:
                 if str(record.portfolio_id) != portfolio_id:
                     raise ValueError("Wrong portfolio index")
                 if record.expires_at > self.clock():
-                    records.append(self.get(str(record.id)))
+                    records.append(self.get(str(record.id), row))
             except (APIError, ValueError, KeyError, TypeError):
                 untrusted += 1
             if len(records) >= 20:

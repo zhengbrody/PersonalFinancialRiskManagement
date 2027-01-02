@@ -2,6 +2,7 @@
 in-memory run table. Database rules are proven in test_copilot_jobs_postgres."""
 
 import json
+import time
 from datetime import timedelta
 from types import SimpleNamespace
 from uuid import uuid4
@@ -382,6 +383,21 @@ def test_storage_holds_no_token_and_the_answer_no_holdings(api, world):
     done = settle(api, run_id, "completed")
     assert headers()["Authorization"][7:40] not in world.table.rows[run_id]["record"]
     assert not {"snapshot", "user_id", "attempts", "lease_until"} & set(done)
+
+
+def test_looking_for_waiting_checks_is_one_read_however_many_there_are(api, world):
+    """The worker looks after every job."""
+    world.calculation.release()
+    for _ in range(3):
+        run_id = str(uuid4())
+        wait_until(lambda run_id=run_id: api("POST", json=body(run_id)).status_code == 202)
+        settle(api, run_id, "completed")
+    wait_until(lambda: not api.client.app.state.copilot_dispatcher.pending)
+    log = jobs.JobJournal(world.table.view(None, ANA), jobs.key(), ANA)
+    time.sleep(0.2)
+    before = world.table.reads
+    records, _ = log.recent(MAIN)
+    assert len(records) == 3 and world.table.reads - before == 1
 
 
 def test_a_check_finished_by_newer_code_is_still_a_check(api, world, monkeypatch):
