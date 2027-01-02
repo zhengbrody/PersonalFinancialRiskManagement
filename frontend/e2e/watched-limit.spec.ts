@@ -45,6 +45,9 @@ test("from a limit for this visit to a result found on a later one", async ({ pa
   const next = page.getByRole("region", { name: "What to look at next" });
   await expect(next).toContainText("Needs attention: Over your watched limit");
   await expect(page.getByTestId("limit-status")).toHaveText("$200 over your limit of $1,800");
+  const link = (await page.getByRole("link", { name: "This is the limit you have watched" }).boundingBox())!;
+  const button = (await page.getByRole("link", { name: "Test a change" }).boundingBox())!;
+  expect(button.y).toBeGreaterThanOrEqual(link.y + link.height); // two targets, never side by side
   await next.getByRole("link").click();
   await expect(watched).toBeInViewport();
   await expect(watched).toContainText("First check: over your limit at the Dec 17 close");

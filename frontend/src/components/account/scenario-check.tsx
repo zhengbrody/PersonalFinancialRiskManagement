@@ -127,7 +127,7 @@ export function ScenarioCheck({
           {shockPct < 0 && !problem && (kept != null || (typed != null && watched && !watched.limit)) && (
             <a
               href={WATCHED_LIMIT}
-              className="inline-flex min-h-11 items-center text-[0.9375rem] font-medium text-primary hover:underline"
+              className="flex min-h-11 w-fit items-center text-[0.9375rem] font-medium text-primary hover:underline"
             >
               {kept != null ? "This is the limit you have watched" : "Have it checked after each close"}
             </a>
