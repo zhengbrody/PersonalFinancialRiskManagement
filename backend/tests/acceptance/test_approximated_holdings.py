@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import pytest
 
+from backend.tests.acceptance import test_report_listings as listings
 from backend.tests.acceptance.conftest import LAST_CLOSE, data
 from backend.tests.acceptance.edges import closes, sessions
-from backend.tests.acceptance.test_report_listings import listed, market, report  # noqa: F401
+
+market, listed, report = listings.market, listings.listed, listings.report
 
 CALM = {"AAA": 100, "BBB": 100}
 
@@ -37,13 +39,13 @@ def diagnosis(world, out, score=800):
     return data(world.call("POST", "/risk/explain", json=payload))
 
 
-def test_an_account_with_full_histories_has_nothing_to_list(world, market):  # noqa: F811
+def test_an_account_with_full_histories_has_nothing_to_list(world, market):
     out = report(world, CALM)
     assert out["approximations"] is None
     assert diagnosis(world, out)["severity"] == "low"
 
 
-def test_a_holding_counted_as_cash_is_not_evidence_of_low_risk(world, market):  # noqa: F811
+def test_a_holding_counted_as_cash_is_not_evidence_of_low_risk(world, market):
     before = report(world, CALM)
     halted(market, "HALT")
     out = report(world, {**CALM, "HALT": 300})
@@ -75,7 +77,7 @@ def test_a_holding_counted_as_cash_is_not_evidence_of_low_risk(world, market):  
     assert not any("Below our warning levels" in b for b in said["summary_bullets"])
 
 
-def test_a_holding_stood_in_for_is_not_evidence_of_low_risk(world, market):  # noqa: F811
+def test_a_holding_stood_in_for_is_not_evidence_of_low_risk(world, market):
     listed(market, "NEW", 12)
     out = report(world, {**CALM, "NEW": 100})
     row = one(out, "NEW")
@@ -94,7 +96,7 @@ def test_a_holding_stood_in_for_is_not_evidence_of_low_risk(world, market):  # n
         (1000, "history_starts_at_listing", "starts at its listing"),
     ],
 )
-def test_the_time_before_a_listing_is_named(world, market, shares, treatment, words):  # noqa: F811
+def test_the_time_before_a_listing_is_named(world, market, shares, treatment, words):
     listed(market, "NEW", 120)
     out = report(world, {**CALM, "NEW": shares})
     row = one(out, "NEW")
@@ -104,7 +106,7 @@ def test_the_time_before_a_listing_is_named(world, market, shares, treatment, wo
     assert diagnosis(world, out)["severity"] != "low"
 
 
-def test_a_holding_without_any_price_has_no_value_and_no_share(world, market):  # noqa: F811
+def test_a_holding_without_any_price_has_no_value_and_no_share(world, market):
     out = report(world, {**CALM, "GONE": 5})
     row = one(out, "GONE")
     assert (row["reason"], row["treatment"]) == ("no_price", "left_out")
@@ -114,7 +116,7 @@ def test_a_holding_without_any_price_has_no_value_and_no_share(world, market):  
     assert statuses(out)["volatility"] == "n/a"
 
 
-def test_an_old_price_is_named_without_a_value(world, market):  # noqa: F811
+def test_an_old_price_is_named_without_a_value(world, market):
     bars = closes(LAST_CLOSE, 50.0, count=480, wave=5)
     last = sessions(LAST_CLOSE, 15)[0]
     market.close("OLD", {d: p for d, p in bars.items() if d <= last})
@@ -123,7 +125,7 @@ def test_an_old_price_is_named_without_a_value(world, market):  # noqa: F811
     assert last in row["explanation"] and row["market_value"] is None
 
 
-def test_an_option_without_a_price_is_named(world, market):  # noqa: F811
+def test_an_option_without_a_price_is_named(world, market):
     world.fresh_market()
     world.book(
         {
@@ -146,7 +148,7 @@ def test_an_option_without_a_price_is_named(world, market):  # noqa: F811
     assert row["market_value"] is None
 
 
-def test_a_part_too_small_to_matter_is_named_but_hides_nothing(world, market):  # noqa: F811
+def test_a_part_too_small_to_matter_is_named_but_hides_nothing(world, market):
     halted(market, "HALT")
     before, out = report(world, CALM), report(world, {**CALM, "HALT": 10})
     assert one(out, "HALT")["share_of_assets"] < 0.05
@@ -154,7 +156,7 @@ def test_a_part_too_small_to_matter_is_named_but_hides_nothing(world, market):  
     assert statuses(out) == statuses(before)
 
 
-def test_largest_first_and_unknown_before_all(world, market):  # noqa: F811
+def test_largest_first_and_unknown_before_all(world, market):
     halted(market, "HALT")
     listed(market, "NEW", 12)
     out = report(world, {**CALM, "HALT": 20, "NEW": 100, "GONE": 1})
@@ -165,7 +167,7 @@ def test_largest_first_and_unknown_before_all(world, market):  # noqa: F811
     assert out["approximations"]["share_of_assets"] == pytest.approx(6 / 22)
 
 
-def test_the_export_lists_them_before_any_figure(world, market):  # noqa: F811
+def test_the_export_lists_them_before_any_figure(world, market):
     halted(market, "HALT")
     out = report(world, {**CALM, "HALT": 300})
     page = world.call("POST", "/reports/portfolio/html", json={"report": out}).text
