@@ -2483,6 +2483,13 @@ export interface components {
             positions?: components["schemas"]["OverviewPosition"][];
             price_change: components["schemas"]["HoldingsPriceChange"];
             scenario?: components["schemas"]["ParallelShock"] | null;
+            /** Scenarios */
+            scenarios?: components["schemas"]["ParallelShock"][];
+            /**
+             * Snapshot Id
+             * @default
+             */
+            snapshot_id?: string;
             valuation: components["schemas"]["AccountValuation"];
         };
         /** AccountPlanReview */
@@ -2556,6 +2563,7 @@ export interface components {
             as_of?: string | null;
             /** Cash */
             cash: number;
+            common_close?: components["schemas"]["CommonClose"];
             /** Gaps */
             gaps?: components["schemas"]["ValuationGap"][];
             /** Gross Assets */
@@ -2583,6 +2591,13 @@ export interface components {
              * @enum {string}
              */
             status: "complete" | "partial" | "unavailable";
+            timing?: components["schemas"]["PriceTiming"];
+            /**
+             * Valued At
+             * @default latest
+             * @enum {string}
+             */
+            valued_at?: "latest" | "close";
             /** Valued Count */
             valued_count: number;
         };
@@ -3428,6 +3443,16 @@ export interface components {
             key: string;
             /** Label */
             label: string;
+        };
+        /**
+         * CommonClose
+         * @description The newest final close every stock, fund and coin has.
+         */
+        CommonClose: {
+            /** Missing */
+            missing?: string[];
+            /** Session */
+            session?: string | null;
         };
         /** CompareChange */
         CompareChange: {
@@ -7248,6 +7273,18 @@ export interface components {
             /** Message */
             message: string;
         };
+        /**
+         * OffSessionHolding
+         * @description A holding priced on another day than the rest of the account.
+         */
+        OffSessionHolding: {
+            /** Market Value */
+            market_value: number;
+            /** Session */
+            session: string;
+            /** Ticker */
+            ticker: string;
+        };
         /** OptionAnalyticsOut */
         OptionAnalyticsOut: {
             /** Assignment Risk */
@@ -7765,6 +7802,12 @@ export interface components {
             cash_usd?: number;
             /** Contributions */
             contributions?: components["schemas"]["ScenarioContribution"][];
+            /**
+             * Coverage
+             * @default partial
+             * @enum {string}
+             */
+            coverage?: "whole" | "partial" | "mixed_prices" | "stale_prices";
             /** Covers Whole Account */
             covers_whole_account: boolean;
             /**
@@ -8239,6 +8282,52 @@ export interface components {
             source?: string;
             /** Ticker */
             ticker: string;
+        };
+        /**
+         * PriceTiming
+         * @description WHEN the prices are from. Separate from ``status``, which only says
+         *     whether every holding has one: a price can exist and still be from another
+         *     day than the others, and then there is no one moment the total describes.
+         *
+         *     Stocks, funds and coins only. Options carry no trade time (``untimed``).
+         */
+        PriceTiming: {
+            /**
+             * Alignment
+             * @default none
+             * @enum {string}
+             */
+            alignment?: "one_session" | "mixed" | "none";
+            /**
+             * Freshness
+             * @default unknown
+             * @enum {string}
+             */
+            freshness?: "current" | "behind" | "unknown";
+            /** Newest Session */
+            newest_session?: string | null;
+            /** Off Session */
+            off_session?: components["schemas"]["OffSessionHolding"][];
+            /** Oldest Session */
+            oldest_session?: string | null;
+            /**
+             * Priced Count
+             * @default 0
+             */
+            priced_count?: number;
+            /**
+             * Same Session Count
+             * @default 0
+             */
+            same_session_count?: number;
+            /** Same Session Share */
+            same_session_share?: number | null;
+            /** Session */
+            session?: string | null;
+            /** Sessions Behind */
+            sessions_behind?: number | null;
+            /** Untimed */
+            untimed?: string[];
         };
         /**
          * PricesResponse

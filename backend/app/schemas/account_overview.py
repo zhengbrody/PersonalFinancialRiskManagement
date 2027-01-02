@@ -27,6 +27,48 @@ class ValuationGap(BaseModel):
     fix: str
 
 
+class OffSessionHolding(BaseModel):
+    """A holding priced on another day than the rest of the account."""
+
+    ticker: str
+    session: str
+    market_value: FiniteFloat
+
+
+class PriceTiming(BaseModel):
+    """WHEN the prices are from. Separate from ``status``, which only says
+    whether every holding has one: a price can exist and still be from another
+    day than the others, and then there is no one moment the total describes.
+
+    Stocks, funds and coins only. Options carry no trade time (``untimed``)."""
+
+    # ``mixed``: at least two different exchange days. ``none``: nothing priced.
+    alignment: Literal["one_session", "mixed", "none"] = "none"
+    # The day the account is valued on; holdings in ``off_session`` are not.
+    session: str | None = None
+    oldest_session: str | None = None
+    newest_session: str | None = None
+    # Completed sessions after ``oldest_session``. One is normal: a provider can
+    # publish a close the next morning.
+    sessions_behind: int | None = None
+    freshness: Literal["current", "behind", "unknown"] = "unknown"
+    priced_count: int = 0
+    same_session_count: int = 0
+    # Share of the priced holdings' value that is from ``session``. Cash and the
+    # loan are not in it. ``None`` while any holding has no value.
+    same_session_share: FiniteFloat | None = None
+    off_session: list[OffSessionHolding] = Field(default_factory=list)  # largest first
+    untimed: list[str] = Field(default_factory=list)
+
+
+class CommonClose(BaseModel):
+    """The newest final close every stock, fund and coin has."""
+
+    session: str | None = None
+    # When there is none within the last week: who stands in the way.
+    missing: list[str] = Field(default_factory=list)
+
+
 class AccountValuation(BaseModel):
     """``complete``: every holding is valued. ``partial``: some are not, so every
     whole-account figure is ``None`` and only ``known_value`` is shown."""
@@ -43,6 +85,10 @@ class AccountValuation(BaseModel):
     # recent as its oldest input.
     as_of: str | None = None
     price_basis: Literal["close", "intraday"] = "close"
+    # What was asked for: the latest price of each holding, or one common close.
+    valued_at: Literal["latest", "close"] = "latest"
+    timing: PriceTiming = Field(default_factory=PriceTiming)
+    common_close: CommonClose = Field(default_factory=CommonClose)
     quote_time: AwareDatetime | None = None
     holdings_count: int
     valued_count: int
@@ -96,7 +142,11 @@ class ParallelShock(BaseModel):
     market-index move: no beta is involved. Cash and the loan do not move."""
 
     shock_pct: FiniteFloat
+    # True only for coverage "whole"; the only case a whole-account limit can be
+    # checked. "partial": holdings are left out. "mixed_prices": priced on
+    # different days. "stale_prices": every price is from too long ago.
     covers_whole_account: bool
+    coverage: Literal["whole", "partial", "mixed_prices", "stale_prices"] = "partial"
     pnl_usd: FiniteFloat
     # None unless the whole account is covered and net equity is positive.
     pct_of_net_equity: FiniteFloat | None = None
@@ -116,7 +166,13 @@ class AccountOverview(BaseModel):
     valuation: AccountValuation
     price_change: HoldingsPriceChange
     positions: list[OverviewPosition] = Field(default_factory=list)
+    # Same account, prices and method for everything in this response: two
+    # answers with the same id may be shown together, any others may not.
+    snapshot_id: str = ""
     scenario: ParallelShock | None = None
+    # The usual sizes, worked out from the same snapshot, so picking another
+    # size never asks for prices again. Empty when ``scenario`` is ``None``.
+    scenarios: list[ParallelShock] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
 

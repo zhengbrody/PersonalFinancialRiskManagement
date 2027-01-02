@@ -160,6 +160,16 @@ class Settings:
         default_factory=lambda: _env_str("MINDMARKET_PLAN_HISTORY_ENABLED", "false").lower()
         == "true"
     )
+    # Checks a loss limit the user asked us to watch after each new common
+    # close. Requires migration 0024. Off: nothing runs and the page says so.
+    risk_monitor_enabled: bool = field(
+        default_factory=lambda: _env_str("MINDMARKET_RISK_MONITOR_ENABLED", "false").lower()
+        == "true"
+    )
+    # Shared secret of whoever schedules the checks. Blank: the trigger is closed.
+    risk_monitor_cron_token: str = field(
+        default_factory=lambda: _env_str("RISK_MONITOR_CRON_TOKEN"), repr=False
+    )
     # Trust the CF-Connecting-IP header for rate-limit identity. ONLY safe
     # when the deployment guarantees Cloudflare-only ingress (our prod SG
     # admits only Cloudflare ranges); anywhere else the header is

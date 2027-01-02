@@ -297,6 +297,18 @@
               }
             ]
           },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ParallelShock"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "snapshot_id": {
+            "default": "",
+            "title": "Snapshot Id",
+            "type": "string"
+          },
           "valuation": {
             "$ref": "#/components/schemas/AccountValuation"
           }
@@ -538,6 +550,9 @@
             "title": "Cash",
             "type": "number"
           },
+          "common_close": {
+            "$ref": "#/components/schemas/CommonClose"
+          },
           "gaps": {
             "items": {
               "$ref": "#/components/schemas/ValuationGap"
@@ -618,6 +633,18 @@
               "unavailable"
             ],
             "title": "Status",
+            "type": "string"
+          },
+          "timing": {
+            "$ref": "#/components/schemas/PriceTiming"
+          },
+          "valued_at": {
+            "default": "latest",
+            "enum": [
+              "latest",
+              "close"
+            ],
+            "title": "Valued At",
             "type": "string"
           },
           "valued_count": {
@@ -2878,6 +2905,31 @@
           "definition"
         ],
         "title": "ClassDefinitionOut",
+        "type": "object"
+      },
+      "CommonClose": {
+        "description": "The newest final close every stock, fund and coin has.",
+        "properties": {
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session"
+          }
+        },
+        "title": "CommonClose",
         "type": "object"
       },
       "CompareChange": {
@@ -14712,6 +14764,30 @@
         "title": "NotComputable",
         "type": "object"
       },
+      "OffSessionHolding": {
+        "description": "A holding priced on another day than the rest of the account.",
+        "properties": {
+          "market_value": {
+            "title": "Market Value",
+            "type": "number"
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "session",
+          "market_value"
+        ],
+        "title": "OffSessionHolding",
+        "type": "object"
+      },
       "OptionAnalyticsOut": {
         "additionalProperties": true,
         "properties": {
@@ -16162,6 +16238,17 @@
             "title": "Contributions",
             "type": "array"
           },
+          "coverage": {
+            "default": "partial",
+            "enum": [
+              "whole",
+              "partial",
+              "mixed_prices",
+              "stale_prices"
+            ],
+            "title": "Coverage",
+            "type": "string"
+          },
           "covers_whole_account": {
             "title": "Covers Whole Account",
             "type": "boolean"
@@ -17443,6 +17530,112 @@
           "as_of"
         ],
         "title": "PriceRow",
+        "type": "object"
+      },
+      "PriceTiming": {
+        "description": "WHEN the prices are from. Separate from ``status``, which only says\nwhether every holding has one: a price can exist and still be from another\nday than the others, and then there is no one moment the total describes.\n\nStocks, funds and coins only. Options carry no trade time (``untimed``).",
+        "properties": {
+          "alignment": {
+            "default": "none",
+            "enum": [
+              "one_session",
+              "mixed",
+              "none"
+            ],
+            "title": "Alignment",
+            "type": "string"
+          },
+          "freshness": {
+            "default": "unknown",
+            "enum": [
+              "current",
+              "behind",
+              "unknown"
+            ],
+            "title": "Freshness",
+            "type": "string"
+          },
+          "newest_session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Session"
+          },
+          "off_session": {
+            "items": {
+              "$ref": "#/components/schemas/OffSessionHolding"
+            },
+            "title": "Off Session",
+            "type": "array"
+          },
+          "oldest_session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Session"
+          },
+          "priced_count": {
+            "default": 0,
+            "title": "Priced Count",
+            "type": "integer"
+          },
+          "same_session_count": {
+            "default": 0,
+            "title": "Same Session Count",
+            "type": "integer"
+          },
+          "same_session_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Same Session Share"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session"
+          },
+          "sessions_behind": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sessions Behind"
+          },
+          "untimed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Untimed",
+            "type": "array"
+          }
+        },
+        "title": "PriceTiming",
         "type": "object"
       },
       "PricesResponse": {
