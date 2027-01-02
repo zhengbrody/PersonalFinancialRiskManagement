@@ -1,8 +1,8 @@
 """A limit the user asks to have watched.
 
-Written from ``docs/risk-monitor-2027-01.md`` alone. That document does not name
-the fields, so every assumption is in ``Limits`` below and nowhere else: if the
-routes are called something different, change them there.
+Written from ``docs/risk-monitor-2027-01.md`` alone, before the feature existed.
+That document names no fields, so how the routes are called is in ``Limits``
+below and nowhere else.
 
 Most of it needs a real database (see ``monitor_postgres``) and is skipped
 without one. A skip here means it was not checked.
@@ -15,13 +15,13 @@ from __future__ import annotations
 
 import os
 import re
-import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from postgrest.exceptions import APIError
 
+from backend.app.services import risk_monitor_job
 from backend.tests.acceptance import edges
 from backend.tests.acceptance.conftest import PUT, STOCKS, data
 from backend.tests.acceptance.edges import Clock
@@ -35,42 +35,37 @@ real_database = pytest.mark.skipif(
 
 
 class Limits:
-    """ASSUMED, because the contract gives the address and the meaning only:
+    """The watched limit of one portfolio, over HTTP."""
 
-    * ``PUT /risk/limits`` stores or changes the limit, ``GET`` reads it,
-      ``DELETE`` stops it; the portfolio is ``expected_portfolio_id``, the move
-      ``shock_pct``, the amount ``loss_limit_usd`` and consent ``confirmed``,
-      as on the neighbouring account routes;
-    * the answer has ``rule`` (null without one), ``watching``, ``last_check``
-      with ``state``, ``session`` and ``loss_usd``, and ``notices``, each with
-      the ``state`` it reports and its ``session``;
-    * ``POST /risk/limits/run`` with ``X-Risk-Monitor-Token`` runs the job, as
-      ``POST /digest/run`` does for the digest.
-    """
-
-    PATH, RUN, HEADER = "/risk/limits", "/risk/limits/run", "X-Risk-Monitor-Token"
+    PATH, RUN, HEADER = "/risk/limits/{portfolio_id}", "/risk/limits/run", "X-Risk-Monitor-Token"
 
     def __init__(self, world) -> None:
         self.world, self.http = world, world.http
 
+    def url(self, pid=None) -> str:
+        return self.PATH.format(portfolio_id=pid or self.world.pid)
+
     def put(self, limit=1800.0, pid=None, user=None, **over):
+        seen = self.get(pid=pid, user=user)
+        current = data(seen)["limit"] if seen.status_code == 200 else None
         body = {
-            "expected_portfolio_id": pid or self.world.pid,
+            "version": current["version"] if current else 0,
             "shock_pct": -0.10,
-            "loss_limit_usd": limit,
+            "max_loss_usd": limit,
+            "currency": "USD",
+            "scope": "whole_account",
+            "frequency": "each_close",
             "confirmed": True,
             **over,
         }
         body = {k: v for k, v in body.items() if v is not None}
-        return self.world.call("PUT", self.PATH, json=body, user=user)
+        return self.world.call("PUT", self.url(pid), json=body, user=user)
 
     def get(self, pid=None, user=None):
-        path = f"{self.PATH}?expected_portfolio_id={pid or self.world.pid}"
-        return self.world.call("GET", path, user=user)
+        return self.world.call("GET", self.url(pid), user=user)
 
     def stop(self, pid=None, user=None):
-        path = f"{self.PATH}?expected_portfolio_id={pid or self.world.pid}"
-        return self.world.call("DELETE", path, user=user)
+        return self.world.call("DELETE", self.url(pid), user=user)
 
     def trigger(self, secret: str | None = TRIGGER_SECRET):
         headers = {} if secret is None else {self.HEADER: secret}
@@ -83,14 +78,18 @@ class Limits:
         assert answer.status_code in (200, 201), f"{answer.status_code}: {answer.text[:300]}"
 
     def check(self) -> None:
-        """One run of the job, finished."""
-        answer = self.trigger()
-        assert answer.status_code in (200, 202), f"{answer.status_code}: {answer.text[:300]}"
-        if answer.status_code == 202:
-            time.sleep(2)
+        """One run of the job, finished. The route answers before it is."""
+        for _ in range(3):  # "busy": another test thread's run is still going
+            answer = self.trigger()
+            assert answer.status_code == 200, f"{answer.status_code}: {answer.text[:300]}"
+            with risk_monitor_job._running:
+                pass
+            if data(answer)["status"] == "started":
+                return
+        raise AssertionError("the job never started")
 
     def rule(self, **kw):
-        return data(self.get(**kw))["rule"]
+        return data(self.get(**kw))["limit"]
 
     def watching(self) -> bool:
         return data(self.get())["watching"]
@@ -103,8 +102,7 @@ class Limits:
 
     def notices(self) -> list[str]:
         """The state each notice reports, oldest first."""
-        found = data(self.get())["notices"]
-        return [n["state"] for n in sorted(found, key=lambda n: n["session"] or "")]
+        return [c["state"] for c in reversed(data(self.get())["history"]) if c["is_notice"]]
 
 
 @pytest.fixture
@@ -163,7 +161,7 @@ def test_door_everything_is_off_by_default(routes, book1):
 
 def test_door_signing_in_is_required(routes, switches, book1):
     assert ("GET", Limits.PATH) in routes
-    path = f"/api/v1{Limits.PATH}?expected_portfolio_id={book1.pid}"
+    path = f"/api/v1{Limits(book1).url()}"
     for method in ("GET", "DELETE"):
         assert book1.http.request(method, path).status_code == 401
     assert book1.http.put(path, json={}).status_code == 401
@@ -181,6 +179,7 @@ def hosted():
 @pytest.fixture
 def connected(hosted, switches, monkeypatch):
     hosted.reset()
+    hosted.run("truncate public.risk_monitor_heartbeat;")  # belongs to no user
     monkeypatch.setattr(edges, "Database", lambda: hosted)
 
 
@@ -247,7 +246,8 @@ def test_sequence_over_repeated_missing_recovered_over_again_revoked(limits):
     assert limits.rule() is None and limits.watching() is False
     close(world, "2026-12-15", AAA=300.0)
     limits.check()
-    assert "2026-12-15" not in str(data(limits.get()))
+    after = data(limits.get())  # the job itself still reports that it ran
+    assert after["last_check"] is None and after["history"] == [] and after["unread"] == []
 
 
 @real_database
@@ -356,7 +356,7 @@ def test_consent_withdrawn_while_the_job_works_stores_nothing(limits, monkeypatc
         job.result(30)
     assert stored(limits) == kept, "a result was stored after consent was withdrawn"
     answer = data(limits.get())
-    assert answer["rule"] is None and answer["notices"] == []
+    assert answer["limit"] is None and answer["history"] == [] and answer["unread"] == []
     assert (answer["last_check"] or {}).get("state") is None
 
 
@@ -468,6 +468,7 @@ def test_database_the_job_can_run_three_functions_and_read_no_table(hosted):
     may_run = hosted.ask(f"""select coalesce(json_agg(p.proname order by p.proname), '[]')
         from pg_proc p where p.pronamespace = 'public'::regnamespace
         and has_function_privilege('{role}', p.oid, 'execute')
+        and p.prorettype <> 'trigger'::regtype  -- nobody can call those
         and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')""")
     mine = [name for name in may_run if re.search(rf"\b{name}\b", migration())]
     assert len(mine) == 3, mine
