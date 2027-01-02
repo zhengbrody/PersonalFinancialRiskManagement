@@ -746,6 +746,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/copilot/runs/{run_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watch Run
+         * @description Read-only status of a background check. Closing it stops watching and
+         *     nothing else. The result is read with the normal GET.
+         */
+        get: operations["watch_run_api_v1_copilot_runs__run_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/copilot/runs/{run_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Run
+         * @description Run an interrupted background check again, or start one that is stored
+         *     but was never picked up. At most two attempts, and never a second check.
+         */
+        post: operations["resume_run_api_v1_copilot_runs__run_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/copilot/saved-plans": {
         parameters: {
             query?: never;
@@ -10419,7 +10461,7 @@ export interface components {
              */
             created_at: string;
             /** Error Code */
-            error_code?: ("analysis_failed" | "run_expired") | null;
+            error_code?: ("analysis_failed" | "reauthentication_required" | "execution_expired" | "portfolio_changed" | "execution_version_changed" | "run_expired" | "no_market_data" | "no_priced_holdings") | null;
             /**
              * Expires At
              * Format: date-time
@@ -10436,11 +10478,15 @@ export interface components {
              */
             portfolio_id: string;
             result?: components["schemas"]["RiskCheck-Output"] | null;
+            /** Revision */
+            revision?: number | null;
             /**
              * State
              * @enum {string}
              */
-            state: "running" | "completed" | "failed" | "cancelled" | "interrupted";
+            state: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+            /** Step */
+            step?: ("queued" | "capturing" | "evaluating" | "done") | null;
             /**
              * Updated At
              * Format: date-time
@@ -11247,6 +11293,11 @@ export interface components {
         };
         /** StartRun */
         StartRun: {
+            /**
+             * Background
+             * @default false
+             */
+            background?: boolean;
             /**
              * Expected Portfolio Id
              * Format: uuid
@@ -13279,6 +13330,15 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope_RunOut_"];
                 };
             };
+            /** @description Queued or running */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RunOut_"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -13334,6 +13394,81 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RunOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watch_run_api_v1_copilot_runs__run_id__events_get: {
+        parameters: {
+            query: {
+                expected_portfolio_id: string;
+            };
+            header?: {
+                "last-event-id"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_run_api_v1_copilot_runs__run_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RunOut_"];
+                };
+            };
+            /** @description Queued or running */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

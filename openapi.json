@@ -23428,7 +23428,13 @@
               {
                 "enum": [
                   "analysis_failed",
-                  "run_expired"
+                  "reauthentication_required",
+                  "execution_expired",
+                  "portfolio_changed",
+                  "execution_version_changed",
+                  "run_expired",
+                  "no_market_data",
+                  "no_priced_holdings"
                 ],
                 "type": "string"
               },
@@ -23463,8 +23469,21 @@
               }
             ]
           },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
           "state": {
             "enum": [
+              "queued",
               "running",
               "completed",
               "failed",
@@ -23473,6 +23492,23 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "enum": [
+                  "queued",
+                  "capturing",
+                  "evaluating",
+                  "done"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
           },
           "updated_at": {
             "format": "date-time",
@@ -25561,6 +25597,11 @@
       "StartRun": {
         "additionalProperties": false,
         "properties": {
+          "background": {
+            "default": false,
+            "title": "Background",
+            "type": "boolean"
+          },
           "expected_portfolio_id": {
             "format": "uuid",
             "title": "Expected Portfolio Id",
@@ -29584,6 +29625,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RunOut_"
+                }
+              }
+            },
+            "description": "Queued or running"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -29682,6 +29733,126 @@
           }
         },
         "summary": "Cancel Run",
+        "tags": [
+          "copilot"
+        ]
+      }
+    },
+    "/api/v1/copilot/runs/{run_id}/events": {
+      "get": {
+        "description": "Read-only status of a background check. Closing it stops watching and\nnothing else. The result is read with the normal GET.",
+        "operationId": "watch_run_api_v1_copilot_runs__run_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expected Portfolio Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "last-event-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {}
+            },
+            "description": "Status changes"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Watch Run",
+        "tags": [
+          "copilot"
+        ]
+      }
+    },
+    "/api/v1/copilot/runs/{run_id}/resume": {
+      "post": {
+        "description": "Run an interrupted background check again, or start one that is stored\nbut was never picked up. At most two attempts, and never a second check.",
+        "operationId": "resume_run_api_v1_copilot_runs__run_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RunOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RunOut_"
+                }
+              }
+            },
+            "description": "Queued or running"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Run",
         "tags": [
           "copilot"
         ]
