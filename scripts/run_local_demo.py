@@ -5,7 +5,8 @@
 
 Needs Docker Desktop, the Supabase CLI and `npm ci` in frontend/. It starts its
 own local Supabase project (real sign-in and row security), the real API without
-internet access, and the real frontend. It never contacts a hosted project.
+internet access, the real daily check of watched limits (every minute here), and
+the real frontend. It never contacts a hosted project.
 
 Useful variables:
     MM_DEMO_WEB_PORT / MM_DEMO_API_PORT   default 3210 / 8210
@@ -253,9 +254,12 @@ def api_env(keys: dict) -> dict:
         "SUPABASE_JWT_SECRET": keys["JWT_SECRET"],
         "MINDMARKET_ENV": "staging",
         "MINDMARKET_ALLOWED_ORIGINS": f"http://127.0.0.1:{WEB_PORT},http://localhost:{WEB_PORT}",
+        "MINDMARKET_ASYNC_ANALYSIS_ENABLED": "true",
         "MINDMARKET_COMPARISON_REPLAY_ENABLED": "true",
         "MINDMARKET_COMPARISON_SAVE_ENABLED": "true",
+        "MINDMARKET_COPILOT_RUNS_ENABLED": "true",
         "MINDMARKET_PLAN_HISTORY_ENABLED": "true",
+        "MINDMARKET_RISK_MONITOR_ENABLED": "true",
         "MINDMARKET_RISK_RUN_SIGNING_SECRET": secret.read_text(),
     }
 
@@ -270,7 +274,10 @@ def web_env(keys: dict) -> dict:
         "NEXT_PUBLIC_SUPABASE_ANON_KEY": keys["ANON_KEY"],
         "NEXT_PUBLIC_SITE_URL": f"http://127.0.0.1:{WEB_PORT}",
         "NEXT_PUBLIC_BILLING_ENABLED": "false",
+        "NEXT_PUBLIC_BACKGROUND_CHECKS_ENABLED": "true",
+        "NEXT_PUBLIC_COPILOT_RUNS_ENABLED": "true",
         "NEXT_PUBLIC_PLAN_HISTORY_ENABLED": "true",
+        "NEXT_PUBLIC_RISK_MONITOR_ENABLED": "true",
         "NEXT_PUBLIC_TRANSACTION_HISTORY_ENABLED": "true",
         "NEXT_PUBLIC_DEMO_NOTICE": "Local demo. Companies, prices and headlines are made up.",
         # Nothing the demo does is reported anywhere: both point at a closed local port.
@@ -310,6 +317,16 @@ def main() -> int:
                 )
             )
         wait_for(f"http://127.0.0.1:{API_PORT}/api/v1/health", running[0], 60)
+        with (STATE / "watch.log").open("w") as log:
+            running.append(
+                subprocess.Popen(
+                    [sys.executable, "-m", "scripts.local_demo.watch", "--every", "60"],
+                    cwd=cache,
+                    env=api_env(keys),
+                    stdout=log,
+                    stderr=log,
+                )
+            )
         if os.environ.get("MM_DEMO_SKIP_BUILD") != "1":
             print("Building the frontend (about a minute)...", flush=True)
             subprocess.run(
@@ -329,7 +346,7 @@ def main() -> int:
                     stderr=log,
                 )
             )
-        wait_for(f"http://127.0.0.1:{WEB_PORT}/login", running[1], 60)
+        wait_for(f"http://127.0.0.1:{WEB_PORT}/login", running[-1], 60)
         print(
             f"\nReady: http://127.0.0.1:{WEB_PORT}/login\n"
             f"  Three sample accounts:  {ACCOUNTS['trader']}\n"
