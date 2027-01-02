@@ -170,7 +170,9 @@ def test_one_limit_from_consent_to_revocation(stack, people):
     # Less than the limit, then more again.
     save_shares(next(edits))
     run_job(stack)
-    assert api(me, "GET", url)["last_check"]["loss_usd"] == 1300
+    lower = api(me, "GET", url)["last_check"]
+    # They sold; prices did not move. The result says which.
+    assert (lower["loss_usd"], lower["account_saved"]) == (1300, True)
     save_shares(next(edits))
     run_job(stack)
     assert told()[2:] == [("ok", "back_under"), ("over", "over_again")]

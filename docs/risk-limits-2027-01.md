@@ -50,7 +50,7 @@ tables the API answers 503 "not available" and everything else works.
 | `42501` from the database | The project no longer accepts tokens signed with that secret (for example after its signing keys were changed), or the role's grants are gone: apply 0024 again |
 
 After restoring a backup into a **new** project, apply 0024 again. A dump does not
-carry the role.
+carry the role. Until then the functions do nothing for anyone.
 
 ## What it can't do
 

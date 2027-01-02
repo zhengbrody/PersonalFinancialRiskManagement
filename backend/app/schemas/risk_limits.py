@@ -96,6 +96,9 @@ class LimitCheck(BaseModel):
     rule_version: int
     method_version: str
     is_notice: bool
+    # The portfolio was saved since the result this one is compared with: what
+    # changed may be the holdings, not prices. None: there was no earlier result.
+    account_saved: bool | None = None
     # Only for ``unknown``: why, who stands in the way, and the same in a sentence.
     reason: str | None = None
     blocked_by: list[str] = Field(default_factory=list)

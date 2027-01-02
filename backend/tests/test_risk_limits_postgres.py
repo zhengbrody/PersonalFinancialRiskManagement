@@ -520,6 +520,31 @@ def test_due_means_no_result_yet_for_this_close_rule_account_and_method(run):
     assert len(claim(run)) == 1
 
 
+def test_an_edit_or_a_resume_does_not_wait_for_a_check_of_the_old_limit(run):
+    watch(run)
+    for change in ("max_loss_usd = 1900", "status = 'paused'"):
+        assert len(claim(run)) == 1 and claim(run) is None
+        run(f"update risk_limits set {change};", USER)
+    run("update risk_limits set status = 'active';", USER)
+    assert len(claim(run)) == 1
+
+
+def test_a_result_says_whether_the_portfolio_was_saved_in_between(run):
+    """A fall below the limit after a save may be the owner's doing, not prices'."""
+    limit = watch(run)
+    publish(run, limit, p_session="2026-12-11")
+    publish(run, limit, p_session="2026-12-14")
+    run(f"update portfolios set cash_balance = 1 where id = '{MINE}';", USER)
+    gap = {"p_state": "unknown", "p_loss_usd": None, "p_reason": "no_price",
+           "p_change": "not_enough_data"}  # fmt: skip
+    publish(run, limit, p_session="2026-12-15", **gap)
+    # Compared with the last result, which the gap in between is not.
+    publish(run, limit, p_session="2026-12-15", p_state="ok", p_loss_usd="5", p_change="back_under")
+    publish(run, limit, p_session="2026-12-16", p_state="ok", p_loss_usd="6", p_change="no_change")
+    saved = "select string_agg(coalesce(account_saved::text, '-'), ',' order by number) from risk_limit_checks;"
+    assert one(run(saved, USER)) == "-,false,true,true,false"
+
+
 def test_could_not_tell_stays_due_until_there_is_a_result(run):
     limit = watch(run)
     unknown = {"p_state": "unknown", "p_loss_usd": None, "p_reason": "no_price",

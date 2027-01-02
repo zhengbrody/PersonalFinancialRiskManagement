@@ -74,7 +74,7 @@ class Tables:
             "number": number, "rule_version": 1, "account_version": ACCOUNT,
             "method_version": "account-value-v2", "session": "2026-12-15", "state": state,
             "loss_usd": loss, "limit_usd": 1800.0, "shock_pct": -0.1, "reason": None,
-            "blocked_by": [], "change": "went_over", "is_notice": True,
+            "blocked_by": [], "change": "went_over", "is_notice": True, "account_saved": False,
             "checked_at": "2026-12-15T22:30:00.123456+00:00", **over,
         }  # fmt: skip
         self.rows["risk_limit_checks"].append(row)
@@ -309,6 +309,7 @@ def test_the_status_says_what_was_found_and_how_far_off_it_is(db, call):
     assert (data["last_check"]["state"], data["last_check"]["remaining_usd"]) == ("over", -200)
     assert [c["session"] for c in data["history"]] == ["2026-12-15", "2026-12-14"]
     assert data["history"][1]["remaining_usd"] == 99.75
+    assert data["last_check"]["account_saved"] is False
     assert [c["id"] for c in data["unread"]] == [data["last_check"]["id"]]
     assert data["account_saved_since"] is False
     assert "claimed_until" not in str(data) and "user_id" not in str(data)

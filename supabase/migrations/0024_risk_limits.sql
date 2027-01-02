@@ -82,6 +82,9 @@ create table if not exists public.risk_limit_checks (
     'back_under', 'not_enough_data', 'limit_edited', 'method_changed'
   )),
   is_notice boolean not null,
+  -- The portfolio was saved since the result this one is compared with, so the
+  -- owner may have caused the change, not prices. Null: nothing to compare with.
+  account_saved boolean,
   checked_at timestamptz not null default clock_timestamp(),
   unique (limit_id, number),
   -- The state is arithmetic, and a result without an amount is not one.
@@ -303,11 +306,13 @@ begin
 
   insert into public.risk_limit_checks (
     limit_id, user_id, number, rule_version, account_version, method_version, session,
-    state, loss_usd, limit_usd, shock_pct, reason, blocked_by, change, is_notice
+    state, loss_usd, limit_usd, shock_pct, reason, blocked_by, change, is_notice, account_saved
   ) values (
     p_limit_id, v_limit.user_id, v_last + 1, v_limit.version, v_account, p_method, p_session,
     p_state, p_loss_usd, v_limit.max_loss_usd, v_limit.shock_pct, p_reason,
-    coalesce(p_blocked_by, '{}'), p_change, p_is_notice
+    coalesce(p_blocked_by, '{}'), p_change, p_is_notice,
+    (select c.account_version <> v_account from public.risk_limit_checks c
+     where c.limit_id = p_limit_id and c.state <> 'unknown' order by c.number desc limit 1)
   ) on conflict do nothing;
   if not found then return 'duplicate'; end if;
   update public.risk_limits set claimed_until = clock_timestamp() where id = p_limit_id;
