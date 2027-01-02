@@ -446,6 +446,24 @@ def test_the_common_close_is_the_newest_day_everyone_has():
     assert (result.change.amount, result.change.from_date) == (11, PAST_FRI)
 
 
+def test_without_a_shared_close_each_keeps_its_own_last_one():
+    """Two of the three closed on Monday, and that is still not a day for all.
+    BBB's trade today is not a close, so it is not used either."""
+    result = value_at_close(
+        {**TWO, "CCC": {"shares": 1}},
+        price("AAA", [(MON, 100), (TUE, 101)]),
+        price("BBB", [(MON, 50)], quote=55, at=NOON_WED),
+        price("CCC", [(PAST_FRI, 10)]),
+    )
+    assert {h.ticker: h.price_as_of for h in result.holdings} == {
+        "AAA": TUE,
+        "BBB": MON,
+        "CCC": PAST_FRI,
+    }
+    assert (result.net_equity, result.basis, result.days.alignment) == (1070, "close", "mixed")
+    assert (result.common_close.session, result.common_close.missing) == (None, ("CCC",))
+
+
 def test_a_holding_without_any_price_stands_in_the_way_and_is_still_a_gap():
     """The others keep the close they share: one bad row must not date them all
     differently."""

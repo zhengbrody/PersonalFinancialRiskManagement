@@ -194,6 +194,17 @@ def test_each_failure_in_a_row_is_left_alone_longer_up_to_a_limit(clock, source)
     assert len(source.calls) == calls + 1, "a success must start the count again"
 
 
+def test_other_traffic_does_not_make_a_failing_key_look_new(clock, source):
+    cache = make(clock, first_backoff=5)
+    fail, work = (lambda keys: {}), (lambda keys: {k: 1 for k in keys})
+    cache.get_many(["BAD"], fail)
+    clock.now += 6
+    cache.get_many(["GOOD"], work)  # a store clears what is out of date
+    cache.get_many(["BAD"], fail)
+    clock.now += 6  # past the first pause, within the second
+    assert cache.get_many(["BAD"], work) == {}
+
+
 def test_one_failing_key_does_not_hold_back_another(clock, source):
     cache = make(clock)
     source.answer = lambda keys: {}
