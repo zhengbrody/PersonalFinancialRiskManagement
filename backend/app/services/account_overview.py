@@ -14,7 +14,7 @@ import hashlib
 import json
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Optional
+from typing import Mapping, Optional
 
 from libs.mindmarket_core.crypto_assets import (
     SUPPORTED_COINS,
@@ -39,6 +39,7 @@ from ..schemas.account_overview import (
 from ._common import normalize_asset_type
 from .account_math import parallel_shock, usd
 from .account_valuation import VALUATION_VERSION, AccountValue, ValuedHolding
+from .options_analytics import LOOKUP_FAILED, LOOKUP_NO_QUOTE, LOOKUP_NOT_LISTED
 
 CURRENCY = "USD"
 # The sizes the page offers, all worked out from one valuation.
@@ -51,8 +52,12 @@ def build_overview(
     *,
     shock_pct: float,
     generated_at: datetime,
+    option_lookups: Optional[Mapping[str, str]] = None,
 ) -> AccountOverview:
-    """Assemble the response for one ``ActivePortfolioContext``."""
+    """Assemble the response for one ``ActivePortfolioContext``.
+
+    ``option_lookups`` is how the price lookup of each option row ended
+    (``options_analytics.LOOKUP_*``); it only words the fix for a missing one."""
     scenario = _scenario(value, shock_pct)
     moves = {c.ticker: c.pnl_usd for c in scenario.contributions} if scenario else {}
     today = exchange_time(generated_at).date()
@@ -81,7 +86,7 @@ def build_overview(
             quote_time=value.quote_time,
             holdings_count=len(value.holdings),
             valued_count=len(value.holdings) - len(value.gaps),
-            gaps=[_gap(h, context.holdings, today) for h in value.gaps],
+            gaps=[_gap(h, context.holdings, today, option_lookups or {}) for h in value.gaps],
         ),
         price_change=_price_change(value),
         positions=[_position(h, value.gross_assets, moves) for h in _by_size(value)],
@@ -219,17 +224,33 @@ def _scenario(value: AccountValue, shock_pct: float) -> Optional[ParallelShock]:
     )
 
 
-def _gap(h: ValuedHolding, holdings: dict, today: date) -> ValuationGap:
+def _gap(
+    h: ValuedHolding, holdings: dict, today: date, option_lookups: Mapping[str, str]
+) -> ValuationGap:
     raw = next((v for k, v in holdings.items() if str(k).upper() == h.ticker), None)
     return ValuationGap(
         ticker=h.ticker,
         reason=h.gap,
         last_price_date=h.last_price_date,
-        fix=_fix(h, raw if isinstance(raw, dict) else {}, today),
+        fix=_fix(h, raw if isinstance(raw, dict) else {}, today, option_lookups.get(h.ticker)),
     )
 
 
-def _fix(h: ValuedHolding, holding: dict, today: date) -> str:
+# Whose side the missing price is on. Only an answer that names other contracts
+# is about what the user entered.
+_OPTION_FIXES = {
+    LOOKUP_FAILED: (
+        "Option prices could not be loaded just now. Try again in a few minutes. If it keeps "
+        "happening, check the contract's stock and expiry."
+    ),
+    LOOKUP_NOT_LISTED: (
+        "No listed contract has this strike and expiry. Check both against your broker."
+    ),
+    LOOKUP_NO_QUOTE: "This contract has no market price right now. Try again later.",
+}
+
+
+def _fix(h: ValuedHolding, holding: dict, today: date, option_lookup: Optional[str]) -> str:
     if h.gap == "stale_price":
         return (
             f"The last price is from {h.last_price_date}. Check whether it was renamed, "
@@ -253,9 +274,8 @@ def _fix(h: ValuedHolding, holding: dict, today: date) -> str:
     if h.gap == "option_unpriced":
         if str(holding.get("expiry") or "9999") < today.isoformat():
             return "This contract has expired. Remove it or record what happened to it."
-        return (
-            "No market price was found for this contract. Check its strike and expiry, "
-            "or try again later."
+        return _OPTION_FIXES.get(
+            option_lookup, "Check this contract's stock, type, strike and expiry."
         )
     return "No price was found. Check the ticker, or try again later."
 

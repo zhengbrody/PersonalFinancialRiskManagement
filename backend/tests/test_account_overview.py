@@ -513,6 +513,56 @@ def test_the_snapshot_id_follows_an_options_price(test_client, mint_token, book,
     assert snapshot_id(test_client, mint_token) != first
 
 
+# ── an option without a price ────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "lookup, says, blames_the_entry",
+    [
+        ("failed", "could not be loaded just now", False),
+        ("no_quote", "no market price right now", False),
+        ("not_listed", "No listed contract has this strike and expiry", True),
+    ],
+)
+def test_the_fix_for_an_unpriced_option_says_whose_side_it_is_on(
+    test_client, mint_token, book, monkeypatch, lookup, says, blames_the_entry
+):
+    worked_example(book)
+    book["holdings"]["AAA270618C00150000"] = OPTION
+    row = {"market_value": 300.0, "source": "theoretical_fallback", "lookup": lookup}
+    monkeypatch.setattr(
+        options_analytics, "analyze_contracts", lambda specs, **_: {"results": [row]}
+    )
+    data = get(test_client, mint_token).json()["data"]
+    (gap,) = data["valuation"]["gaps"]
+    assert gap["reason"] == "option_unpriced" and says in gap["fix"]
+    assert ("against your broker" in gap["fix"]) is blames_the_entry
+    # No price, so no total and no size is a whole-account figure.
+    assert data["valuation"]["net_equity"] is None
+    assert {s["coverage"] for s in data["scenarios"]} == {"partial"}
+
+
+def test_a_lookup_that_broke_altogether_is_on_our_side_too(
+    test_client, mint_token, book, monkeypatch
+):
+    worked_example(book)
+    book["holdings"]["AAA270618C00150000"] = OPTION
+
+    def dark(specs, **_):
+        raise RuntimeError("no chain")
+
+    monkeypatch.setattr(options_analytics, "analyze_contracts", dark)
+    (gap,) = get(test_client, mint_token).json()["data"]["valuation"]["gaps"]
+    assert "could not be loaded just now" in gap["fix"]
+
+
+def test_a_contract_missing_its_details_asks_for_them(test_client, mint_token, book):
+    worked_example(book)
+    book["holdings"]["OPT"] = {k: v for k, v in OPTION.items() if k != "strike"}
+    (gap,) = get(test_client, mint_token).json()["data"]["valuation"]["gaps"]
+    assert gap["fix"] == "Check this contract's stock, type, strike and expiry."
+
+
 def test_an_account_of_priced_options_has_a_value_and_nothing_to_move(
     test_client, mint_token, book, monkeypatch
 ):

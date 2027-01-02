@@ -57,6 +57,14 @@ def _option_results(holdings: dict, prices: dict) -> list[dict] | None:
         return None
 
 
+def _option_lookups(holdings: dict, results: list[dict] | None) -> dict[str, str]:
+    """How the price lookup of each readable option row ended."""
+    keys = [str(k).upper() for k, h in holdings.items() if risk._option_specs_from_holdings({k: h})]
+    if results is None:
+        return dict.fromkeys(keys, options_analytics.LOOKUP_FAILED)
+    return {key: row["lookup"] for key, row in zip(keys, results) if row.get("lookup")}
+
+
 @router.get(
     "/overview",
     summary="Account value, price change of the current holdings, and one plain price move",
@@ -87,6 +95,7 @@ def account_overview_endpoint(
         value,
         shock_pct=shock_pct,
         generated_at=datetime.now(timezone.utc),
+        option_lookups=_option_lookups(holdings, options),
     )
     return ok(overview.model_dump(mode="json"), request=request, started_at=started)
 

@@ -17,6 +17,7 @@ the math is unit-testable without yfinance.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
@@ -42,6 +43,16 @@ _FALLBACK_IV = 0.40  # conservative default vol when the chain has no IV
 # Short, in-the-money options within these day windows carry assignment risk.
 _ASSIGNMENT_DTE_HIGH = 7
 _ASSIGNMENT_DTE_WATCH = 21
+
+# How a contract's price lookup ended (``lookup`` in a result).
+LOOKUP_PRICED = "priced"
+LOOKUP_NO_QUOTE = "no_quote"  # listed, but nobody quotes or trades it
+LOOKUP_NOT_LISTED = "not_listed"  # the exchange lists other contracts, not this one
+LOOKUP_FAILED = "failed"  # no usable answer: nothing is known about the contract
+
+# A second try is for an answer that came back empty or broken. One that took
+# this long was a timeout, and doubling it would hold up the page.
+_RETRY_WITHIN_SECONDS = 5.0
 
 
 # ── default market fetchers (injectable for tests) ────────────────────────────
@@ -86,55 +97,75 @@ def _trade_date(value: Any) -> Optional[str]:
         return None
 
 
+def _listed_contracts(underlying: str, expiry: str, option_type: str) -> Any:
+    """The calls or puts listed for one expiry; an empty list when the exchange
+    lists other expiries only. ``None`` when the source answered with nothing,
+    which says nothing about the contract."""
+    import yfinance as yf
+
+    ticker = yf.Ticker(underlying)
+    expiries = ticker.options
+    if not expiries:
+        return None
+    if expiry not in expiries:
+        return []
+    chain = ticker.option_chain(expiry)
+    contracts = chain.calls if option_type == "call" else chain.puts
+    return None if contracts is None or len(contracts) == 0 else contracts
+
+
 def _default_chain_row(
     underlying: str, expiry: str, option_type: str, strike: float
 ) -> Optional[dict[str, Any]]:
-    """Fetch the matching contract row from yfinance's option chain.
+    """The matching contract row from yfinance's option chain.
 
-    Returns ``None`` if the chain can't be fetched (bad expiry, rate-limited,
-    network) or does not list that strike: a neighbouring strike is a different
-    contract with a different price. Never raises.
+    ``None`` when the lookup failed, ``{}`` when it worked and this contract is
+    not listed: a neighbouring strike is a different contract with a different
+    price. An empty or broken answer is asked for once more, because the first
+    call after a quiet spell often comes back empty. Never raises.
     """
-    try:
-        import yfinance as yf
-
-        tk = yf.Ticker(underlying)
-        chain = tk.option_chain(expiry)  # raises if expiry not listed
-        df = chain.calls if option_type == "call" else chain.puts
-        if df is None or len(df) == 0:
-            return None
-        distance = (df["strike"] - float(strike)).abs()
-        idx = distance.idxmin()
-        if distance[idx] > 0.01:
-            return None
-        row = df.loc[idx]
-
-        def _f(key: str) -> Optional[float]:
-            try:
-                val = float(row[key])
-                return val if np.isfinite(val) else None
-            except Exception:
-                return None
-
-        return {
-            "contract_symbol": str(row.get("contractSymbol") or ""),
-            "strike": _f("strike"),
-            "bid": _f("bid"),
-            "ask": _f("ask"),
-            "last_price": _f("lastPrice"),
-            "implied_volatility": _f("impliedVolatility"),
-            "open_interest": _f("openInterest"),
-            "volume": _f("volume"),
-            "last_trade_date": _trade_date(row.get("lastTradeDate")),
-        }
-    except Exception as exc:  # noqa: BLE001 - fail-soft to None
-        _log.warning(
-            "options.chain_fetch_failed underlying=%s expiry=%s err=%s",
-            underlying,
-            expiry,
-            type(exc).__name__,
-        )
+    started = time.monotonic()
+    contracts = None
+    for _attempt in range(2):
+        try:
+            contracts = _listed_contracts(underlying, expiry, option_type)
+        except Exception as exc:  # noqa: BLE001 - fail-soft to None
+            _log.warning(
+                "options.chain_fetch_failed underlying=%s expiry=%s err=%s",
+                underlying,
+                expiry,
+                type(exc).__name__,
+            )
+        if contracts is not None or time.monotonic() - started > _RETRY_WITHIN_SECONDS:
+            break
+    if contracts is None:
         return None
+    if len(contracts) == 0:
+        return {}
+    distance = (contracts["strike"] - float(strike)).abs()
+    nearest = distance.idxmin()
+    return {} if distance[nearest] > 0.01 else _contract_row(contracts.loc[nearest])
+
+
+def _contract_row(row: Any) -> dict[str, Any]:
+    def number(key: str) -> Optional[float]:
+        try:
+            value = float(row[key])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return value if np.isfinite(value) else None
+
+    return {
+        "contract_symbol": str(row.get("contractSymbol") or ""),
+        "strike": number("strike"),
+        "bid": number("bid"),
+        "ask": number("ask"),
+        "last_price": number("lastPrice"),
+        "implied_volatility": number("impliedVolatility"),
+        "open_interest": number("openInterest"),
+        "volume": number("volume"),
+        "last_trade_date": _trade_date(row.get("lastTradeDate")),
+    }
 
 
 # ── pure helpers ──────────────────────────────────────────────────────────────
@@ -296,6 +327,7 @@ def analyze_contract(
         "moneyness": None,
         "payoff": [],
         "source": "market",
+        "lookup": None,
         "warnings": warnings,
     }
 
@@ -320,11 +352,16 @@ def analyze_contract(
     mark: Optional[float] = None
     iv: Optional[float] = None
     if row is None:
+        result["lookup"] = LOOKUP_FAILED
         warnings.append("option chain unavailable for this expiry")
+    elif not row:
+        result["lookup"] = LOOKUP_NOT_LISTED
+        warnings.append("no listed contract has this strike and expiry")
     else:
         if row.get("contract_symbol"):
             result["contract_symbol"] = row["contract_symbol"]
         mark = _mark_from_quote(row.get("bid"), row.get("ask"), row.get("last_price"))
+        result["lookup"] = LOOKUP_NO_QUOTE if mark is None else LOOKUP_PRICED
         if mark is None:
             warnings.append("no usable quote (bid/ask/last all empty)")
         else:
