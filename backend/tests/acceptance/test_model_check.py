@@ -165,6 +165,30 @@ def test_missing_days_are_left_out_and_counted(world, market):
     assert out["test_days"] == plain["test_days"] - 4
 
 
+def test_a_zero_price_is_a_missing_price(world, market):
+    prices = bars(1, DRIFT["AAA"])
+    day = sorted(prices)[-100]
+    market.close("AAA", {d: p for d, p in prices.items() if d != day})
+    missing = check(world)
+    market.close("AAA", {**prices, day: 0.0})
+    assert check(world) == missing
+    assert missing["status"] == "checked"
+
+
+@pytest.mark.parametrize(
+    "growth, count", [(0.004, "too_many"), (-0.004, "too_few"), (0, "in_line")]
+)
+def test_it_says_which_way_the_figure_was_wrong(world, market, growth, count):
+    """Swings that keep growing beat a figure made of the year before, and the reverse."""
+    steady = bars(1)
+    closes = np.array([steady[d] for d in sorted(steady)])
+    steps = np.diff(np.log(closes)) * np.exp(growth * np.arange(len(closes) - 1)) / 3
+    market.close("AAA", dict(zip(sorted(steady), 50 * np.exp(np.r_[0, np.cumsum(steps)]))))
+    shown = check(world, {"AAA": {"shares": 20}})["shown"]
+    assert shown["count"] == count
+    assert (shown["p_count"] < 0.05) == (count != "in_line")
+
+
 def test_a_coin_next_to_stocks_is_measured_on_market_days(world, market):
     plain = check(world)
     coin = bars(5, count=1200, every_day=True)

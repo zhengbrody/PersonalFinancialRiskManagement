@@ -32,15 +32,26 @@ const Strong = ({ children }: { children: ReactNode }) => (
   <strong className="font-semibold tabular-nums text-foreground">{children}</strong>
 );
 
-function Market({ data, index }: { data: NonNullable<Data["market"]>; index: string }) {
+function Market({
+  data,
+  index,
+  who,
+}: {
+  data: NonNullable<Data["market"]>;
+  index: string;
+  who: string;
+}) {
   return (
     <Row title="With the market">
       <p>
-        When {index} moved 1%, your holdings moved about <Strong>{num(data.beta_now)}%</Strong> over
-        the last {data.days_now} trading days. That is {CHANGE[data.change]} in the{" "}
+        When {index} moved 1%, {who} moved about <Strong>{num(data.beta_now)}%</Strong> over the
+        last {data.days_now} trading days. That is {CHANGE[data.change]} in the{" "}
         {data.days_before} days before ({num(data.beta_before)}%).
       </p>
-      <p>{pct(data.explained)} of their day-to-day swings went along with the market.</p>
+      <p>
+        Over both periods, {pct(data.explained)} of their day-to-day swings went along with the
+        market.
+      </p>
     </Row>
   );
 }
@@ -79,18 +90,18 @@ function Contributors({ rows }: { rows: Data["contributors"] }) {
   );
 }
 
-function FallingDays({ data }: { data: NonNullable<Data["correlation"]> }) {
+function FallingDays({ data, who }: { data: NonNullable<Data["correlation"]>; who: string }) {
   return (
     <Row title="When the market falls">
       <p>
-        On the {data.days_down} days it fell, your holdings moved together at{" "}
+        On the {data.days_down} days it fell, {who} moved together at{" "}
         <Strong>{num(data.down_days)}</Strong> on average. On the {data.days_up} days it rose it was{" "}
         {num(data.up_days)}, and {num(data.all_days)} over all {data.days} days.
       </p>
       <p className="text-xs">
-        Average correlation of {data.pairs} {data.pairs === 1 ? "pair" : "pairs"}. Compare falling
-        with rising days. Looking at falling days alone lowers the number by itself, so lower than
-        all days does not mean safer.
+        Average correlation of {data.pairs} {data.pairs === 1 ? "pair" : "pairs"}.
+        {data.down_days < data.all_days &&
+          " Compare falling with rising days. Looking at falling days alone lowers the number by itself, so lower than all days does not mean safer."}
       </p>
     </Row>
   );
@@ -98,13 +109,17 @@ function FallingDays({ data }: { data: NonNullable<Data["correlation"]> }) {
 
 function coverage(d: Data): string {
   const counted = `Measured on ${d.measured} of ${d.holdings} ${d.holdings === 1 ? "holding" : "holdings"}`;
-  const share = d.measured_share == null ? "" : ` (${pct(d.measured_share)} of their value)`;
+  let share = "";
+  if (d.measured_share != null) share = ` (${pct(d.measured_share)} of their value)`;
+  else if (d.status === "measured") share = " (shares are of the holdings with a known value)";
   const left = d.not_measured.length ? ` Not measured: ${d.not_measured.map(holdingName).join(", ")}.` : "";
   return `${counted}${share}, before any loan or cash${d.as_of ? `, up to ${d.as_of}` : ""}.${left}`;
 }
 
 export function CommonExposure({ data }: { data: Data | null | undefined }) {
   if (!data) return null;
+  // What was not measured may have moved very differently.
+  const who = data.not_measured.length > 0 ? "the holdings measured here" : "your holdings";
   return (
     <Card data-testid="common-exposure">
       <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-3">
@@ -116,11 +131,15 @@ export function CommonExposure({ data }: { data: Data | null | undefined }) {
         ) : (
           <dl className="divide-y divide-border">
             {data.market && (
-              <Market data={data.market} index={INDEX_NAME[data.benchmark] ?? data.benchmark} />
+              <Market
+                data={data.market}
+                index={INDEX_NAME[data.benchmark] ?? data.benchmark}
+                who={who}
+              />
             )}
             <Pairs data={data} />
             <Contributors rows={data.contributors} />
-            {data.correlation && <FallingDays data={data.correlation} />}
+            {data.correlation && <FallingDays data={data.correlation} who={who} />}
           </dl>
         )}
         <p className="text-xs text-muted-foreground">

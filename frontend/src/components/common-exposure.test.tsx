@@ -43,17 +43,34 @@ const text = (data: Data | null) => {
 describe("CommonExposure", () => {
   it("answers the four questions with their sample, benchmark and denominator", () => {
     const said = text(full);
-    expect(said).toContain("When the S&P 500 (SPY) moved 1%, your holdings moved about 1.24%");
+    expect(said).toContain("When the S&P 500 (SPY) moved 1%, the holdings measured here moved about 1.24%");
     expect(said).toContain("the last 60 trading days. That is more than in the 191 days before (0.98%)");
+    expect(said).toContain("Over both periods, 62% of their day-to-day swings went along");
     expect(said).toContain("AAA and BBB moved together most closely: correlation 0.91 over 252 days");
     expect(said).toContain("Then AAA and Bitcoin (BTC) (0.40).");
     expect(said).toContain("AAA adds 55% of the 21-day loss estimate and is 30% of your holdings");
-    expect(said).toContain("On the 108 days it fell, your holdings moved together at 0.55");
+    expect(said).toContain("On the 108 days it fell, the holdings measured here moved together at 0.55");
     expect(said).toContain("On the 143 days it rose it was 0.40, and 0.62 over all 252 days");
     expect(said).toContain("lower than all days does not mean safer");
     expect(said).toContain("Measured on 3 of 4 holdings (83% of their value)");
     expect(said).toContain("Not measured: HALT.");
     expect(said).toContain("does not look inside funds");
+  });
+
+  it("speaks for the whole account only when all of it was measured", () => {
+    expect(text({ ...full, not_measured: [], measured: 4, measured_share: 1 })).toContain(
+      "moved 1%, your holdings moved about 1.24%",
+    );
+  });
+
+  it("says what the shares are of when a value is unknown", () => {
+    const said = text({ ...full, measured_share: null });
+    expect(said).toContain("3 of 4 holdings (shares are of the holdings with a known value)");
+  });
+
+  it("explains a lower number on falling days only when it is lower", () => {
+    const higher = { ...full.correlation!, down_days: 0.7 };
+    expect(text({ ...full, correlation: higher })).not.toContain("does not mean safer");
   });
 
   it("leaves out a question without enough days", () => {
@@ -74,7 +91,7 @@ describe("CommonExposure", () => {
       measured_share: null,
     });
     expect(said).toContain("Too little data to say. Only 40 trading days of prices.");
-    expect(said).not.toMatch(/Most alike|Most of the risk|% of their value/);
+    expect(said).not.toMatch(/Most alike|Most of the risk|% of their value|known value/);
   });
 
   it("is absent when the report has no such block", () => {
