@@ -48,6 +48,7 @@ from ...schemas.risk import (
     BenchmarkRow,
     BenchmarksOut,
     BestDiversifier,
+    CommonExposureOut,
     ComponentReturnRow,
     ComponentVarRow,
     ConcentrationOut,
@@ -1486,6 +1487,28 @@ def _rolling_volatility_block(
         return None
 
 
+def _common_exposure_block(
+    dp, report, weights: dict[str, float], out: RiskReportOut, approximations
+) -> CommonExposureOut | None:
+    """What the holdings have in common, from what the engine already fetched."""
+    from ...services.common_exposure import common_exposure
+
+    try:
+        market = None if report.benchmark_missing else dp.get_benchmark_returns(["SPY"])["SPY"]
+        unpriced = approximations.holdings if approximations else []
+        return common_exposure(
+            dp.get_asset_returns()[list(dp.get_daily_returns().columns)],
+            weights,
+            market,
+            {row.ticker: row.pct for row in out.component_var_pct},
+            benchmark="SPY",
+            unvalued=[h.ticker for h in unpriced if h.ticker not in weights],
+        )
+    except Exception as exc:  # noqa: BLE001 - an extras block must never sink the report
+        _log.warning("common_exposure.failed reason=%s", type(exc).__name__)
+        return None
+
+
 def _one_day_downside(
     price_frame, weights: dict[str, float], *, risk_scale: float
 ) -> tuple[float | None, float | None, float | None]:
@@ -2275,6 +2298,7 @@ def compute_active_report(
             "correlation": _correlation_block(report, weights, price_frame),
             "rolling_volatility": rolling_volatility,
             "approximations": approximations,
+            "common_exposure": _common_exposure_block(dp, report, weights, out, approximations),
             "financing_resilience": financing,
         }
     )

@@ -339,6 +339,66 @@ class LossBreakdown(BaseModel):
     margin_buffer: Optional[MarginBuffer] = None
 
 
+class MarketLink(BaseModel):
+    """How strongly the holdings move with the market, before any loan or cash."""
+
+    beta_now: float
+    days_now: int
+    beta_before: float  # over the ``days_before`` trading days before those
+    days_before: int
+    # ``about_the_same``: the gap is within two standard errors.
+    change: Literal["more", "less", "about_the_same"]
+    explained: float  # share of day-to-day variation that goes with the market (R²)
+
+
+class MovesTogether(BaseModel):
+    a: str
+    b: str
+    correlation: float
+    days: int  # both have a return
+    share_of_holdings: float  # the two together
+
+
+class RiskContributor(BaseModel):
+    ticker: str
+    share_of_risk: float  # of the report's 21-day loss estimate
+    share_of_holdings: float
+
+
+class CorrelationByMarketDay(BaseModel):
+    """Average over the same pairs of holdings. Compare falling with rising days:
+    any set of days picked by the market's move lowers a correlation by itself."""
+
+    all_days: float
+    down_days: float
+    up_days: float
+    days: int
+    days_down: int
+    days_up: int
+    pairs: int
+
+
+class CommonExposureOut(BaseModel):
+    """What the holdings have in common, by their price moves alone. Shares are of the
+    holdings' value: options count as the shares they move like, cash and the loan
+    do not count."""
+
+    status: Literal["measured", "unavailable"]
+    reason: Optional[str] = None  # when unavailable: nothing is ranked then
+    benchmark: str
+    as_of: Optional[str] = None
+    holdings: int
+    measured: int  # of them have enough days of prices
+    measured_share: Optional[float] = None  # None: a holding has no value
+    not_measured: list[str] = Field(default_factory=list)
+    # None or empty: too few days for that question.
+    market: Optional[MarketLink] = None
+    pairs: list[MovesTogether] = Field(default_factory=list)  # closest first
+    pairs_among: int = 0  # the largest holdings, by value
+    contributors: list[RiskContributor] = Field(default_factory=list)
+    correlation: Optional[CorrelationByMarketDay] = None
+
+
 class ApproximatedHolding(BaseModel):
     """A holding whose own prices are not, or not fully, behind the report's figures."""
 
@@ -451,6 +511,7 @@ class RiskReportOut(BaseModel):
     # Desk analytics (Risk Desk round) — additive, fail-soft to None.
     correlation: Optional[CorrelationOut] = None
     rolling_volatility: Optional[RollingVolatilityOut] = None
+    common_exposure: Optional[CommonExposureOut] = None
 
     # Holdings counted as cash, left out or stood in for. None: there are none.
     approximations: Optional[ApproximationsOut] = None
