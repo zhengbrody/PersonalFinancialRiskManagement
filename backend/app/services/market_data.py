@@ -68,6 +68,8 @@ _QUOTE_TTL_SECONDS = 90
 # How long a request waits for a download another one started. The close is
 # there to fall back on.
 _QUOTE_WAIT_SECONDS = 8.0
+# Nothing stands in for a missing history, so wait as long as a slow download.
+_HISTORY_WAIT_SECONDS = 30.0
 
 
 SPLIT_ADJUSTED_PRICE = "split_adjusted_price"
@@ -83,6 +85,13 @@ class Quote(NamedTuple):
 # A page with several cards asks for the same tickers at once; portfolios overlap.
 _quotes: CoalescingCache[Quote] = CoalescingCache(
     "intraday_quotes", ttl=_QUOTE_TTL_SECONDS, wait=_QUOTE_WAIT_SECONDS
+)
+
+
+# ``data_provider`` caches daily files; this only keeps simultaneous requests
+# from downloading, and writing, the same one. Its counters include file reads.
+_histories: CoalescingCache[Optional[pd.DataFrame]] = CoalescingCache(
+    "daily_history", ttl=0, wait=_HISTORY_WAIT_SECONDS
 )
 
 
@@ -227,6 +236,17 @@ def _fetch_one_history(
 ) -> Optional[pd.DataFrame]:
     """Fetch one ticker's price history through the cache. Returns
     None when yfinance has nothing for the symbol (delisted, typo)."""
+    # The file it is cached in: same window, same price basis, same place.
+    place = getattr(cache_provider, "cache_dir", id(cache_provider))
+    return _histories.get(
+        (place, ticker, start, end, data_type),
+        lambda: _download_history(cache_provider, ticker, start, end, data_type),
+    )
+
+
+def _download_history(
+    cache_provider, ticker: str, start: str, end: str, data_type: str
+) -> Optional[pd.DataFrame]:
     from . import metrics
 
     try:
