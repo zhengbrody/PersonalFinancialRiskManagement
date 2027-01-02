@@ -143,7 +143,8 @@ describe("broker import review", () => {
     ["2026-12-05", true],
     ["2026-12-06", false],
   ])("a file that stops on %s is called old on 12-12: %s", async (date_to, stale) => {
-    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-12T18:00:00Z"));
+    // The reader's own 12 December, whichever time zone runs this.
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-12T12:00"));
     renderForm();
     const review = await upload({ ...ACTIVITY, summary: { ...ACTIVITY.summary!, date_to } });
     const note = within(review).queryByTestId("broker-import-stale");

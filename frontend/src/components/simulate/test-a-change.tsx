@@ -7,7 +7,8 @@
  */
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { moveSubject } from "@/components/account/names";
+import { holdingName, moveSubject } from "@/components/account/names";
+import { shortfall } from "@/components/account/scenario-split";
 import { CompareResult } from "@/components/simulate/compare-result";
 import { type Gap, KnownParts } from "@/components/simulate/known-parts";
 import { type Holding, MixEditor, OptionEditor } from "@/components/simulate/option-editor";
@@ -86,11 +87,8 @@ function Simulation({
   const money = useMoney();
   const scenario = useScenario(book.id);
   const overview = useAccountOverview(book.id, scenario.shockPct, "close");
-  // Another move asks again, but what the account holds is the same answer, so
-  // the form keeps its figures meanwhile.
-  const lastAccount = useRef(overview.data);
-  if (overview.data) lastAccount.current = overview.data;
-  const account = overview.data ?? lastAccount.current;
+  const account = overview.data;
+  const close = account?.valuation.common_close;
   const tickers = useMemo(() => equityTickersFromHoldings(book.holdings), [book.holdings]);
   const holdings: Holding[] = tickers.map((t) => {
     const value = account?.positions.find((p) => p.kind === "equity" && p.ticker === t)?.market_value;
@@ -136,11 +134,23 @@ function Simulation({
         mode, plans, tolerance, scenario.shockPct, limit.usd,
       ]) // prettier-ignore
     : null;
-  const { run, error, result, outdated, running } = useSimulation(inputKey);
+  const { run, error, result, changed, expired, running } = useSimulation(inputKey);
+  const outdated =
+    result == null
+      ? null
+      : changed
+        ? "You changed something since this was run. These figures are out of date. Run it again."
+        : close?.session && close.session > result.snapshot.price_as_of
+          ? "There are newer closing prices than the ones used here. Run it again."
+          : expired
+            ? "This was worked out more than 15 minutes ago. Run it again for current figures."
+            : null;
 
   const gaps = isIncomplete(error) ? gapsFrom(error) : [];
   const partial = account != null && account.valuation.status !== "complete";
   const incomplete = partial || isIncomplete(error);
+  // Every side is valued on one shared close. Without one there is nothing to run on.
+  const noSharedClose = !partial && close?.session === null;
 
   // Switching portfolio would drop a result the user has not saved yet.
   const { registerUnsavedGuard } = usePortfolioContext();
@@ -158,11 +168,10 @@ function Simulation({
   const fromSeed = seed != null;
   useEffect(() => {
     if (!fromSeed && !(fromLink && window.location.hash === `#${TEST_A_CHANGE_ID}`)) return;
-    headingRef.current?.scrollIntoView?.({ block: "start" });
-    headingRef.current?.focus({ preventScroll: true });
+    bringUp(headingRef.current);
   }, [fromLink, fromSeed]);
   useEffect(() => {
-    if (result) resultRef.current?.focus();
+    if (result) bringUp(resultRef.current);
   }, [result]);
 
   function submit() {
@@ -193,6 +202,13 @@ function Simulation({
         <p className="text-sm text-muted-foreground">
           See what a change of your own would do before you make it. Nothing is traded and your holdings stay as they are.
         </p>
+        {account?.valuation.net_equity != null && !noSharedClose && (
+          <p className="text-sm" data-testid="starting-value">
+            It starts from <span className="font-semibold">{money.usd(account.valuation.net_equity)}</span>, your net
+            equity at the {day(account.valuation.as_of)} close. Today uses the latest price of each holding, so its
+            amount can differ.
+          </p>
+        )}
       </div>
 
       <div className="space-y-4">
@@ -226,14 +242,19 @@ function Simulation({
         )}
         {incomplete ? (
           <KnownParts overview={account} gaps={partial ? account.valuation.gaps : gaps} />
-        ) : overview.data ? (
-          <KeepCurrent overview={overview.data} limitUsd={limit.ok ? limit.usd : null} />
-        ) : overview.isLoading ? (
+        ) : noSharedClose ? (
+          <p role="status" className="text-sm text-warning">
+            A change is tested on one closing day for every holding, and the past week has none. Missing:{" "}
+            {close.missing.map(holdingName).join(", ")}.
+          </p>
+        ) : account?.scenario !== undefined ? (
+          <KeepCurrent overview={account} limitUsd={limit.ok ? limit.usd : null} />
+        ) : overview.isLoading || overview.isFetching ? (
           <Skeleton className="h-16 w-full" />
         ) : (
           <p className="text-sm text-muted-foreground">
             We could not load your account summary.{" "}
-            <button type="button" className="min-h-11 font-medium text-primary underline" onClick={() => void overview.refetch()}>
+            <button type="button" className="min-h-11 font-medium text-primary underline" onClick={overview.refetch}>
               Load it again
             </button>
           </p>
@@ -260,7 +281,7 @@ function Simulation({
             </div>
           ))}
           {options.length < 2 && (
-            <Button type="button" variant="outline" className="h-11" onClick={() => setOptions((all) => [...all, emptyOption()])}>
+            <Button type="button" variant="outline" size="wrap" onClick={() => setOptions((all) => [...all, emptyOption()])}>
               Compare a second option
             </Button>
           )}
@@ -290,7 +311,7 @@ function Simulation({
       )}
 
       <div className="space-y-3">
-        <Button type="button" className="h-11 w-full sm:w-auto sm:px-8" disabled={running || partial} onClick={submit}>
+        <Button type="button" className="h-11 w-full sm:w-auto sm:px-8" disabled={running || partial || noSharedClose} onClick={submit}>
           {running ? "Working it out…" : "Run"}
         </Button>
         {partial && <p className="text-sm text-muted-foreground">Fix the missing values above to run this.</p>}
@@ -308,14 +329,14 @@ function Simulation({
           </h4>
           {outdated && (
             <p role="status" className="rounded-xl border border-warning/50 bg-warning/10 p-3 text-sm">
-              You changed something since this was run. These figures are out of date. Run it again.
+              {outdated}
             </p>
           )}
           <div className={outdated ? "opacity-60" : undefined}>
             <CompareResult
               key={result.plans.map((p) => p.result_id).join()}
               comparison={result}
-              outdated={outdated}
+              outdated={outdated !== null}
               stacked={stacked}
               onSaved={(id) => setSavedIds((ids) => [...ids, id])}
             />
@@ -324,6 +345,12 @@ function Simulation({
       )}
     </div>
   );
+}
+
+/** Focus alone scrolls only until the heading shows at the bottom edge. */
+function bringUp(heading: HTMLElement | null) {
+  heading?.scrollIntoView?.({ block: "start" });
+  heading?.focus({ preventScroll: true });
 }
 
 function DraftError({ result }: { result: PlanDraftResult }) {
@@ -350,12 +377,13 @@ function NotEditable({ book }: { book: PortfolioRow }) {
 export function KeepCurrent({ overview, limitUsd }: { overview: AccountOverview; limitUsd: number | null }) {
   const money = useMoney();
   const move = overview.scenario;
-  if (!move?.covers_whole_account) return null;
-  const left = limitRemaining(move.pnl_usd, limitUsd);
+  if (!move) return null;
+  const problem = shortfall(move);
+  const left = problem ? null : limitRemaining(move.pnl_usd, limitUsd);
   return (
     <p className="text-sm leading-relaxed" data-testid="keep-current">
       <span className="font-medium">Keep current:</span> if {moveSubject(overview.positions).every}{" "}
-      {moved(move.shock_pct)}, you would{" "}
+      {moved(move.shock_pct)}, {move.excluded.length > 0 ? "they" : "you"} would{" "}
       {move.pnl_usd < 0 ? "lose" : "gain"}{" "}
       <span className="font-semibold tabular-nums">{money.usd(Math.abs(move.pnl_usd))}</span>
       {move.pct_of_net_equity != null && ` (${pct(Math.abs(move.pct_of_net_equity))} of your net equity)`}.
@@ -368,8 +396,14 @@ export function KeepCurrent({ overview, limitUsd }: { overview: AccountOverview;
               ? `That is ${money.usd(left)} inside your ${money.usd(limitUsd)} limit.`
               : `That is ${money.usd(-left)} over your ${money.usd(limitUsd)} limit.`}
         </>
-      )}{" "}
-      <span className="text-muted-foreground">Closing prices from {day(overview.valuation.as_of)}.</span>
+      )}
+      {problem && (
+        <span className="text-muted-foreground">
+          {" "}
+          {problem}
+          {limitUsd != null && ` Not checked against your ${money.usd(limitUsd)} limit.`}
+        </span>
+      )}
     </p>
   );
 }

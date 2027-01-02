@@ -10,7 +10,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithQuery } from "@/test-utils";
 
@@ -212,11 +212,11 @@ const SAMPLE_VAR_BACKTEST = {
 
 /** A fetch spy that routes by URL so the report page's several parallel calls
  * (portfolios, report, scenarios, explain) each get the right response. */
-function routedFetch() {
+function routedFetch(report: Record<string, unknown> = {}) {
   return vi.spyOn(globalThis, "fetch").mockImplementation((input: RequestInfo | URL) => {
     const url = String(input);
     if (url.includes("/portfolios/me")) return Promise.resolve(mockJson(PORTFOLIO_LIST));
-    if (url.includes("report_from_active")) return Promise.resolve(mockJson(SAMPLE_REPORT));
+    if (url.includes("report_from_active")) return Promise.resolve(mockJson({ ...SAMPLE_REPORT, data: { ...SAMPLE_REPORT.data, ...report } }));
     if (url.includes("/risk/scenarios")) return Promise.resolve(mockJson(SAMPLE_SCENARIOS));
     if (url.includes("/risk/explain")) return Promise.resolve(mockJson(SAMPLE_EXPLAIN));
     if (url.includes("/risk/snapshot_history")) return Promise.resolve(mockJson(SAMPLE_SNAPSHOT_HISTORY));
@@ -343,6 +343,87 @@ describe("PortfolioRiskPage", () => {
     const headers = init.headers as Record<string, string>;
     expect(headers.Authorization).toBe("Bearer jwt-here");
     expect(init.method).toBe("POST");
+  });
+
+  const dimension = (key: string, status: string) => ({
+    key,
+    name: key,
+    display: "1",
+    status,
+    explanation: "",
+    measurable: true,
+  });
+
+  it("puts what it only approximated above every figure, and counts no such level as normal", async () => {
+    authed();
+    const fetchSpy = routedFetch({
+      approximations: {
+        holdings: [
+          {
+            ticker: "HALT",
+            reason: "no_price",
+            treatment: "counted_as_cash",
+            explanation: "No usable price history, so it is counted as cash here.",
+            market_value: 15000,
+            share_of_assets: 0.28,
+          },
+        ],
+        share_of_assets: 0.28,
+        low_readings_withheld: true,
+      },
+      dimensions: [dimension("volatility", "n/a"), dimension("concentration", "high")],
+      correlation: { tickers: ["SPY", "BND"], matrix: [[1, 0.1], [0.1, 1]], avg_pairwise: 0.1, truncated: false, total_tickers: 2 },
+    });
+    renderWithQuery(<PortfolioRiskPage />);
+
+    const box = await screen.findByRole("region", { name: "Approximated holdings" });
+    expect(box).toHaveTextContent("$15,000");
+    const diagnosis = await screen.findByText("Concentration in SPY is your main risk.");
+    expect(box.compareDocumentPosition(diagnosis)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByText("1 of 1 above normal, 1 cannot be judged")).toBeInTheDocument();
+    await openSections("Each kind of risk");
+    expect(await screen.findByText("Can't tell")).toBeInTheDocument();
+
+    const explain = fetchSpy.mock.calls.find((c) => String(c[0]).includes("/risk/explain"))!;
+    expect(JSON.parse(String((explain[1] as RequestInit).body)).low_readings_withheld).toBe(true);
+  });
+
+  it("shows what the holdings have in common without asking for anything more", async () => {
+    authed();
+    const fetchSpy = routedFetch({
+      common_exposure: {
+        status: "measured",
+        benchmark: "SPY",
+        holdings: 2,
+        measured: 2,
+        measured_share: 1,
+        not_measured: [],
+        pairs: [],
+        contributors: [{ ticker: "SPY", share_of_risk: 0.9, share_of_holdings: 0.7 }],
+      },
+    });
+    renderWithQuery(<PortfolioRiskPage />);
+    const card = await screen.findByTestId("common-exposure");
+    expect(within(card).getByText(/adds/)).toHaveTextContent("SPY adds 90% of the 21-day loss estimate");
+    expect(fetchSpy.mock.calls.some((c) => String(c[0]).includes("var_backtest"))).toBe(false);
+  });
+
+  it("says so when the model check could not run", async () => {
+    authed();
+    const routed = routedFetch().getMockImplementation()!;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) =>
+      String(input).includes("/risk/var_backtest")
+        ? Promise.resolve(
+            mockJson(
+              { data: null, error: { code: "no_market_data", message: "No prices just now." }, meta: { request_id: "r" } },
+              { status: 422 },
+            ),
+          )
+        : routed(input, init),
+    );
+    renderWithQuery(<PortfolioRiskPage />);
+    await openSections("Has the loss estimate held up");
+    expect(await screen.findByText(/The check could not run\. No prices just now\./)).toBeInTheDocument();
   });
 
   it("scenario explorer switches shocks WITHOUT refetching", async () => {

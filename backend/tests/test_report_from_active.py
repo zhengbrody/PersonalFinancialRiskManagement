@@ -143,6 +143,8 @@ class _FakeReport:
     history_notes: tuple[str, ...] = ()
     too_new: list[str] = field(default_factory=list)
     unusable: list[str] = field(default_factory=list)
+    own_days: dict[str, int] = field(default_factory=dict)
+    listed_recently: dict[str, bool] = field(default_factory=dict)
     benchmark_missing: bool = False
 
 

@@ -96,6 +96,12 @@ describe("what the two pages tell the explainer", () => {
     expect(explainInputFromReport(report()).overall_score).toBeUndefined();
   });
 
+  it("says when part of the account was not measured", () => {
+    const approximations = { holdings: [], low_readings_withheld: true };
+    expect(explainInputFromReport(report({ approximations })).low_readings_withheld).toBe(true);
+    expect(explainInputFromReport(report()).low_readings_withheld).toBe(false);
+  });
+
   it("never fills a daily field from a 21-day figure", () => {
     const without = explainInputFromReport(report({ losses: null })).metrics!;
     expect([without.var_95_daily, without.cvar_95_daily]).toEqual([null, null]);

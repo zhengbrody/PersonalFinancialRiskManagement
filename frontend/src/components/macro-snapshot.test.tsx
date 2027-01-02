@@ -10,7 +10,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
-import { renderWithQuery } from "@/test-utils";
+import { pinClock, renderWithQuery } from "@/test-utils";
 import { MacroSnapshot } from "./macro-snapshot";
 
 function mockJson(body: unknown, init: { status?: number } = {}) {
@@ -19,6 +19,8 @@ function mockJson(body: unknown, init: { status?: number } = {}) {
     headers: { "Content-Type": "application/json" },
   });
 }
+
+pinClock("2026-12-21T12:00:00Z");
 
 afterEach(() => {
   vi.restoreAllMocks();

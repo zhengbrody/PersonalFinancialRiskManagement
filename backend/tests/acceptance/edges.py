@@ -137,6 +137,7 @@ class Market:
         self.massive: dict[str, dict[str, float]] = {}
         self.dividends: dict[str, tuple[str, float]] = {}
         self.downloads = 0
+        self.minute_downloads = 0
 
     def close(self, ticker: str, bars: dict[str, float] | list[tuple[str, float]]) -> None:
         pairs = list(bars.items()) if isinstance(bars, dict) else list(bars)
@@ -189,6 +190,7 @@ class Market:
         self, tickers, start=None, end=None, period=None, interval="1d", auto_adjust=True, **kw
     ):
         self.downloads += 1
+        self.minute_downloads += interval != "1d"
         self.adjusted = getattr(self, "adjusted", {})
         names = tickers.replace(",", " ").split() if isinstance(tickers, str) else list(tickers)
         parts = {}

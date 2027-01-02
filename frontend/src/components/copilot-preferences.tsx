@@ -201,7 +201,12 @@ export function RiskFitForm({
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" size="sm" disabled={save.isPending || !form.risk_tolerance}>
+        <Button
+          type="submit"
+          size="sm"
+          className="h-auto min-h-9 whitespace-normal"
+          disabled={save.isPending || !form.risk_tolerance}
+        >
           {save.isPending ? "Saving…" : "Confirm preferences"}
         </Button>
         {actions}

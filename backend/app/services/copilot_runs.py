@@ -1,4 +1,4 @@
-"""Signed, RLS-scoped foreground run journal, not a background job queue.
+"""Signed, RLS-scoped journal of the checks that run inside their request.
 
 The request's verified JWT is used only for IO, never persisted. Because RLS
 also permits the owning client to write rows directly, server-produced records
@@ -143,6 +143,10 @@ class RunStore:
             )
         )
 
+    def close(self) -> None:
+        """Give the connections back now rather than at the next collection."""
+        self.client.options.httpx_client.close()
+
 
 class RunJournal:
     def __init__(
@@ -150,14 +154,15 @@ class RunJournal:
     ):
         self.store, self.key, self.user_id, self.clock = store, key, user_id, clock
 
-    def _read(self, run_id: str) -> tuple[dict, RunRecord]:
-        row = self.store.get(run_id)
+    def _read(self, run_id: str, row: dict | None = None) -> tuple[dict, RunRecord]:
+        row = row or self.store.get(run_id)
         if row is None:
             raise APIError(404, "run_not_found", "Saved check not found.")
         return row, decode(row, self.key, self.user_id, run_id)
 
-    def get(self, run_id: str) -> RunRecord:
-        row, record = self._read(run_id)
+    def get(self, run_id: str, row: dict | None = None) -> RunRecord:
+        """``row``: what the caller has just read, to save a second read."""
+        row, record = self._read(run_id, row)
         if record.state == "running" and self.clock() >= record.expires_at:
             expired = self._changed(record, state="interrupted", error_code="run_expired")
             if self.store.replace(row, encode(expired, self.key)):

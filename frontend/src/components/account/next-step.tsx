@@ -9,6 +9,7 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { WorkspaceIcon } from "@/components/ui/workspace-icon";
+import { useAmounts } from "@/lib/account-session";
 import type { TodayAction } from "@/lib/today-priority";
 
 export const WHAT_WE_CHECK = "We check prices, high risks, score drops and review dates.";
@@ -58,8 +59,8 @@ export function NextStep({ status }: { status: StepStatus }) {
     <section
       aria-label="What to look at next"
       aria-live="polite"
-      // One action row plus the two border lines.
-      className="flex min-h-[calc(3.75rem+2px)] flex-col justify-center border-y border-border"
+      // One action row plus the line below it.
+      className="flex min-h-[calc(3.75rem+1px)] flex-col justify-center border-b border-border"
     >
       {status.state === "action" && (
         <>
@@ -83,6 +84,39 @@ export function NextStep({ status }: { status: StepStatus }) {
           </p>
         </div>
       )}
+    </section>
+  );
+}
+
+export function AlsoWorthALook({
+  actions,
+  continueTitle,
+}: {
+  actions: TodayAction[];
+  continueTitle: string | undefined;
+}) {
+  const amounts = useAmounts();
+  if (actions.length === 0 && !continueTitle) return null;
+  return (
+    <section aria-labelledby="also-look">
+      <h2 id="also-look" className="text-[0.9375rem] font-medium">
+        Also worth a look
+      </h2>
+      <div className="mt-1 divide-y divide-border">
+        {actions.map((a) => (
+          <ActionRow key={a.kind} action={a} />
+        ))}
+        {continueTitle && (
+          <ActionRow
+            action={{
+              kind: "review_plan",
+              title: amounts.text(continueTitle),
+              description: "Continue this saved plan.",
+              href: "/analyze?view=plan",
+            }}
+          />
+        )}
+      </div>
     </section>
   );
 }

@@ -26,6 +26,24 @@ export const valuationGapSchema = z.looseObject({
   fix: z.string(),
 });
 
+/** When the prices are from, apart from whether every holding has one. */
+export const priceTimingSchema = z.looseObject({
+  alignment: z.enum(["one_session", "mixed", "none"]),
+  session: z.string().nullish(),
+  oldest_session: z.string().nullish(),
+  newest_session: z.string().nullish(),
+  sessions_behind: maybe,
+  freshness: z.enum(["current", "behind", "unknown"]),
+  priced_count: num,
+  same_session_count: num,
+  /** Of the priced holdings' value; cash and the loan are not in it. */
+  same_session_share: maybe,
+  off_session: z.array(
+    z.looseObject({ ticker: z.string(), session: z.string(), market_value: num }),
+  ),
+  untimed: z.array(z.string()),
+});
+
 export const accountValuationSchema = z.looseObject({
   status: z.enum(["complete", "partial", "unavailable"]),
   net_equity: maybe,
@@ -36,6 +54,12 @@ export const accountValuationSchema = z.looseObject({
   option_value: maybe,
   as_of: z.string().nullish(),
   price_basis: z.enum(["close", "intraday"]),
+  // Optional: a server from before these fields sends none of them.
+  valued_at: z.enum(["latest", "close"]).optional(),
+  timing: priceTimingSchema.optional(),
+  common_close: z
+    .looseObject({ session: z.string().nullish(), missing: z.array(z.string()) })
+    .optional(),
   quote_time: z.string().nullish(),
   holdings_count: num,
   valued_count: num,
@@ -77,6 +101,7 @@ export const overviewPositionSchema = z.looseObject({
 export const parallelShockSchema = z.looseObject({
   shock_pct: num,
   covers_whole_account: z.boolean(),
+  coverage: z.enum(["whole", "partial", "mixed_prices", "stale_prices"]).optional(),
   pnl_usd: num,
   pct_of_net_equity: maybe,
   net_equity_after: maybe,
@@ -94,7 +119,9 @@ export const accountOverviewSchema = z.looseObject({
   valuation: accountValuationSchema,
   price_change: holdingsPriceChangeSchema,
   positions: z.array(overviewPositionSchema),
+  snapshot_id: z.string().optional(),
   scenario: parallelShockSchema.nullish(),
+  scenarios: z.array(parallelShockSchema).optional(),
   notes: z.array(z.string()),
 });
 

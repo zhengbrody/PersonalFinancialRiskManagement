@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ApiError } from "@/lib/api";
-import { overviewOf, partialOverview } from "../../e2e/support/account-book";
+import { mixedOverview, overviewOf, partialOverview } from "../../e2e/support/account-book";
 
 type Q = {
   data?: unknown; error?: unknown; isLoading: boolean; isPending: boolean; isError: boolean;
@@ -26,16 +26,26 @@ const ctx = {
   current: { id: "pf1", name: "Book A", holdings: { AAA: { shares: 1 } } } as unknown,
   activePortfolioId: "pf1" as string | null,
 };
+/** The common close, asked for only when the user picks it. */
+let atClose: Q;
+/** The limit checked after each close; null when that is not offered. */
+let watched: Q;
 let q: Record<
   "overview" | "history" | "score" | "journey" | "plans" | "insights" | "riskFit" | "changes", Q
 >;
 
 vi.mock("@/lib/portfolio-context", () => ({ usePortfolioContext: () => ctx }));
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
+vi.mock("@/lib/risk-limit-queries", () => ({
+  riskMonitorEnabled: () => true,
+  useRiskLimit: () => watched,
+  useChangeRiskLimit: () => ({ mutate: vi.fn(), isPending: false, isError: false }),
+}));
 vi.mock("@/components/market-regime", () => ({ MarketRegime: () => null }));
 vi.mock("@/lib/account-queries", async (original) => ({
   ...(await original<typeof import("@/lib/account-queries")>()),
-  useAccountOverview: () => q.overview,
+  useAccountOverview: (id: string | null, _shock: number, prices = "latest") =>
+    prices === "latest" ? q.overview : id ? atClose : loading(),
   useAccountValueHistory: () => q.history,
 }));
 vi.mock("@/lib/queries", () => ({
@@ -55,6 +65,8 @@ beforeEach(() => {
     hasPortfolios: true, isLoading: false, loadFailed: false, activePortfolioId: "pf1",
     current: { id: "pf1", name: "Book A", holdings: { AAA: { shares: 1 } } },
   });
+  atClose = loading();
+  watched = loaded(null);
   q = {
     overview: loaded(overviewOf("pf1", -0.1)),
     history: loaded({ portfolio_id: "pf1", points: [], omitted_incomplete: 0 }),
@@ -127,6 +139,77 @@ describe("Today: what shows while other answers are missing", () => {
     expect(facts).toHaveTextContent("Health Score: None of the holdings could be priced.");
     fireEvent.click(within(facts).getByRole("button", { name: "Try again" }));
     expect(q.score.refetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Today: the watched limit", () => {
+  const CHECK = {
+    id: "c1", state: "over", change: "went_over", session: "2026-12-17", loss_usd: 2000, limit_usd: 1800,
+    remaining_usd: -200, shock_pct: -0.1, is_notice: true, account_saved: false, message: null,
+    checked_at: "2026-12-18T02:00:00Z",
+  };
+  const status = (over: object = {}) => loaded({
+    portfolio_id: "pf1", watching: true, not_watching: null, message: null, last_check: CHECK,
+    account_saved_since: false, history: [CHECK], unread: [],
+    limit: { status: "active", version: 1, shock_pct: -0.1, max_loss_usd: 1800 }, ...over,
+  });
+
+  it.each([
+    ["over", "Over your watched limit"],
+    ["at_limit", "At your watched limit"],
+    ["unknown", "Your watched limit could not be checked"],
+  ])("an unread notice (%s) is the next thing to look at, and leads to the card", (state, title) => {
+    watched = status({ unread: [{ ...CHECK, state }, CHECK] });
+    q.plans = loaded({ plans: [{ status: "draft", review_at: "2020-01-01T00:00:00Z", title: "Old" }] });
+    const { container } = render(<Today />);
+    const link = within(next()).getByRole("link");
+    expect(link).toHaveTextContent(`Needs attention: ${title}`);
+    expect(container.querySelector(link.getAttribute("href")!)).toHaveTextContent("Your watched limit");
+  });
+
+  it.each([["read", []], ["good news", [{ ...CHECK, state: "ok", change: "back_under" }, CHECK]]])(
+    "a notice that is %s asks for nothing",
+    (_, unread) => {
+      watched = status({ unread });
+      render(<Today />);
+      expect(next()).toHaveTextContent("No material change detected");
+    },
+  );
+
+  it("a limit that could not be loaded is not 'nothing changed'", () => {
+    watched = failed();
+    render(<Today />);
+    expect(next()).toHaveTextContent("We could not check your watched limit.");
+    expect(next()).not.toHaveTextContent(/No material change/);
+  });
+
+  it("stands for the limit of this visit, for the move it was set for", () => {
+    watched = status();
+    const { unmount } = render(<Today />);
+    expect(screen.getByTestId("limit-status")).toHaveTextContent("$200 over your limit of $1,800");
+    expect(screen.queryByLabelText(/most you could accept losing in this move/)).not.toBeInTheDocument();
+    unmount();
+    watched = status({ limit: { status: "active", version: 1, shock_pct: -0.2, max_loss_usd: 1800 } });
+    render(<Today />);
+    expect(screen.queryByTestId("limit-status")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/most you could accept losing in this move/)).toBeInTheDocument();
+  });
+
+  it("is offered next to a limit typed for this visit, and only then", () => {
+    const offer = () => screen.queryByRole("link", { name: "Have it checked after each close" });
+    watched = status({ limit: null, watching: false, not_watching: "no_limit", last_check: null, history: [] });
+    const { unmount } = render(<Today />);
+    expect(offer()).not.toBeInTheDocument();
+    unmount();
+    sessionStorage.setItem("mm:account:scenario:pf1", JSON.stringify({ shockPct: -0.1, limitUsd: 1500 }));
+    const second = render(<Today />);
+    expect(offer()).toHaveAttribute("href", "#watched-limit");
+    expect(screen.getByTestId("limit-status")).toHaveTextContent("$500 over your limit of $1,500");
+    second.unmount();
+    watched = loaded(null);
+    render(<Today />);
+    expect(offer()).not.toBeInTheDocument();
+    expect(screen.queryByText("Monitor this limit")).not.toBeInTheDocument();
   });
 });
 
@@ -205,6 +288,12 @@ describe("Today: what to look at next", () => {
     expect(next()).toHaveTextContent("No material change detected");
   });
 
+  it("one point is one point", () => {
+    q.changes = loaded({ available: true, comparable: true, score_delta: -1, summary: "", top_positive_contributor: null });
+    render(<Today />);
+    expect(screen.getByText(/Down 1 point since your last visit/)).toBeInTheDocument();
+  });
+
   it("points a new user at their score, then at Risk Fit", () => {
     q.journey = loaded({});
     q.riskFit = loaded({ confirmed: true, risk_tolerance: null }); // an empty answer is no answer
@@ -218,6 +307,64 @@ describe("Today: what to look at next", () => {
       "href", "/analyze?view=overview#risk-fit",
     );
   });
+});
+
+describe("Today: prices that are not all from one day", () => {
+  beforeEach(() => {
+    q.overview = loaded(mixedOverview("pf1", -0.1, "latest"));
+  });
+  const choose = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+  it("says so once, under the value, and calls nothing unchanged", () => {
+    q.score = loaded({ ...SCORE, metrics: { confidence: "low" } });
+    render(<Today />);
+    expect(screen.getByRole("heading", { name: "Estimated net equity" })).toBeInTheDocument();
+    expect(screen.queryByText(/Your data needs attention/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "What to look at next" })).not.toBeInTheDocument();
+  });
+
+  it("still shows another real problem", () => {
+    q.insights = loaded({ portfolio_available: true, insights: [{ severity: "high", what_changed: "AAA." }] });
+    render(<Today />);
+    expect(next()).toHaveTextContent("A high risk to look at");
+  });
+
+  it("keeps the latest figures on screen until the common close is there, then shows only that", () => {
+    const { rerender } = render(<Today />);
+    choose(/^Common close/);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
+    expect(screen.getByTestId("today-net-equity")).toHaveTextContent("$25,000");
+    expect(screen.getByRole("button", { name: "Latest estimate" })).toHaveAttribute("aria-pressed", "true");
+
+    atClose = loaded(mixedOverview("pf1", -0.1, "close"));
+    rerender(<Today />);
+    expect(screen.getByTestId("today-net-equity")).toHaveTextContent("$24,870");
+    expect(screen.getByTestId("scenario-pnl")).toHaveTextContent("−$1,987");
+    expect(screen.queryByText("$25,000")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Common close/ })).toHaveAttribute("aria-pressed", "true");
+    choose(/^Latest estimate/);
+    expect(screen.getByTestId("today-net-equity")).toHaveTextContent("$25,000");
+  });
+
+  it("a common close that fails to load says so and can be asked for again", () => {
+    render(<Today />);
+    atClose = failed();
+    choose(/^Common close/);
+    expect(screen.getByText("We could not load those prices. Try again.")).toBeInTheDocument();
+    expect(screen.getByTestId("today-net-equity")).toHaveTextContent("$25,000");
+    choose(/^Common close/);
+    expect(atClose.refetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("Today: a failed refresh keeps the last figures and says they are not new", () => {
+  q.overview = { ...loaded(overviewOf("pf1", -0.1)), isError: true };
+  render(<Today />);
+  expect(screen.getByTestId("today-net-equity")).toHaveTextContent("$25,000");
+  expect(screen.getByTestId("scenario-pnl")).toHaveTextContent("−$2,000");
+  expect(screen.getByText(/We could not check the prices again/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(q.overview.refetch).toHaveBeenCalledTimes(1);
 });
 
 describe("Today: an account that is not complete", () => {
@@ -247,6 +394,14 @@ describe("Today: an account that is not complete", () => {
     expect(screen.queryByTestId("dashboard-active-score")).not.toBeInTheDocument();
     expect(screen.getByText("Not enough data")).toBeInTheDocument();
     expect(next()).toHaveTextContent("Your data needs attention");
+  });
+
+  it("an old price is named beside the Health Score, which is there", () => {
+    q.score = loaded({ ...SCORE, metrics: { confidence: "high" }, data_confidence: { stale: true } });
+    render(<Today />);
+    expect(screen.getByTestId("dashboard-active-score")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Health Score/ })).toHaveTextContent("uses an old price");
+    expect(screen.queryByText("Not enough data")).not.toBeInTheDocument();
   });
 
   it("an account without a portfolio starts at the import page, with a labelled example", () => {

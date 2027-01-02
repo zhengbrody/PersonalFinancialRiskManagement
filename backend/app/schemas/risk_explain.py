@@ -100,6 +100,10 @@ class RiskExplainInput(BaseModel):
     # the result; a request without it is treated as unknown.
     data_confidence: Optional[DataConfidence] = None
 
+    # The report's ``approximations.low_readings_withheld``: part of the account is
+    # not measured, so the result may not be "low".
+    low_readings_withheld: bool = False
+
     # Set only by an explicit user action. Absent or false: no model runs.
     use_ai: bool = False
     # Which portfolio the numbers belong to; part of the cache key.

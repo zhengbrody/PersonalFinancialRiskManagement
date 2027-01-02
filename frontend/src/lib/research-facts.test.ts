@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import fixture from "@/app/research/__fixtures__/bundle.json";
 import coverage from "@/app/research/__fixtures__/coverage.json";
 import { researchBundleSchema, researchCoverageSchema, type ResearchBundle } from "@/lib/queries";
+import { pinClock } from "@/test-utils";
 import {
   earningsFact,
   financialsFact,
@@ -26,6 +27,8 @@ const EMPTY = change({
   thesis: null,
   news: null,
 });
+
+pinClock("2026-12-21T12:00:00Z");
 
 describe("the one fact a closed section shows", () => {
   it("comes from the figures inside that section", () => {

@@ -92,7 +92,6 @@ export function CompareTable({
     },
     {
       label: `If they ${moved(-shockPct)} instead`,
-      hint: "The other side of the same change",
       cell: outcome((s) => s.opposite_pnl_usd),
     },
     { label: "Cash", cell: plain((s) => s.cash) },
@@ -124,10 +123,17 @@ export function CompareTable({
         ))}
       </div>
       {rows.map((row) => (
-        <div role="row" key={row.label} className={cn(grid, "py-3")}>
+        <div role="row" key={row.label} className={cn(grid, "py-2.5")}>
           <div role="rowheader" className={labelCell}>
-            <p className="text-sm text-foreground">{row.label}</p>
-            {row.hint && <p className="text-xs text-muted-foreground">{row.hint}</p>}
+            <p className="text-sm text-foreground">
+              {row.label}
+              {row.hint && (
+                <>
+                  {" "}
+                  <span className={cn("text-xs text-muted-foreground", !stacked && "sm:block")}>{row.hint}</span>
+                </>
+              )}
+            </p>
           </div>
           {columns.map((c, i) => {
             const cell = row.cell(c, i);

@@ -10,6 +10,7 @@ from ...core.responses import APIError, ok
 from ...schemas.copilot_jobs import (
     CandidateRunList,
     CandidateRunOut,
+    CandidateRunRecord,
     RecoverCandidateRuns,
     StartCandidateRun,
 )
@@ -26,9 +27,13 @@ def _dispatcher(request):
     return request.app.state.copilot_dispatcher
 
 
+def _journal(user):
+    return jobs.journal(user).only(CandidateRunRecord)
+
+
 @router.get("", response_model=Envelope[CandidateRunList])
 def recent(expected_portfolio_id: UUID, request: Request, user: AuthedUser = Depends(require_user)):
-    records, untrusted = jobs.journal(user).recent(str(expected_portfolio_id))
+    records, untrusted = _journal(user).recent(str(expected_portfolio_id))
     return ok(
         CandidateRunList(
             runs=[r.public() for r in records], untrusted_records=untrusted
@@ -44,7 +49,7 @@ def recover(body: RecoverCandidateRuns, request: Request, user: AuthedUser = Dep
     expected = str(body.expected_portfolio_id)
     if context.portfolio_id != expected:
         raise APIError(409, "portfolio_changed", "Select the requested portfolio before recovery.")
-    log = jobs.journal(user)
+    log = _journal(user)
     removed = log.store.cleanup(expected)
     dispatched, _ = _dispatcher(request).recover(user, expected)
     records, untrusted = log.recent(expected)
@@ -66,7 +71,7 @@ def start(body: StartCandidateRun, request: Request, user: AuthedUser = Depends(
         raise APIError(
             422, "constraints_unconfirmed", "Confirm your constraints before calculating."
         )
-    log = jobs.journal(user)
+    log = _journal(user)
     task_ref = None
     if body.task_state is not None:
         bound = _bind_confirmed_task(body, user)
@@ -86,15 +91,7 @@ def start(body: StartCandidateRun, request: Request, user: AuthedUser = Depends(
         context = risk._resolve_active_context_or_raise(user)
         if context.portfolio_id != str(body.task.expected_portfolio_id):
             raise APIError(409, "portfolio_changed", "Select the requested portfolio.")
-        # Cheap refusals before anything is written: one active job per owner,
-        # and no reservation the dispatcher could not start right now.
-        # Exclude this id: a concurrent duplicate of the SAME request (another
-        # instance may have reserved it after our lookup) is idempotent, not a
-        # second active job.
-        if log.active_count(exclude=id) >= jobs.MAX_ACTIVE_PER_USER:
-            raise jobs.too_many_active()
-        if not _dispatcher(request).has_capacity(user, id):
-            raise jobs.queue_full(saved=False)
+        jobs.admit(log, _dispatcher(request), user, id)
         profile = risk_profile.resolve_risk_preference(user)
         revision = comparison_save.portfolio_revision(
             user.access_token, user.id, context.portfolio_id
@@ -144,14 +141,14 @@ def _bind_confirmed_task(body, user):
 @router.get("/{id}", response_model=Envelope[CandidateRunOut])
 def read(id: UUID, request: Request, user: AuthedUser = Depends(require_user)):
     # Stored results stay readable on rollback; key + user auth are still required.
-    record = jobs.journal(user).get(str(id))
+    record = _journal(user).get(str(id))
     return ok(record.public().model_dump(mode="json"), request=request)
 
 
 @router.post("/{id}/resume", response_model=Envelope[CandidateRunOut])
 def resume(id: UUID, request: Request, user: AuthedUser = Depends(require_user)):
     jobs.require_enabled()
-    record = jobs.journal(user).resume(str(id))
+    record = _journal(user).resume(str(id))
     if record.state == "queued" and not _dispatcher(request).submit(user, str(id)):
         raise jobs.queue_full(saved=True)
     return ok(record.public().model_dump(mode="json"), request=request)
@@ -159,5 +156,5 @@ def resume(id: UUID, request: Request, user: AuthedUser = Depends(require_user))
 
 @router.post("/{id}/cancel", response_model=Envelope[CandidateRunOut])
 def cancel(id: UUID, request: Request, user: AuthedUser = Depends(require_user)):
-    record = jobs.journal(user).cancel(str(id))
+    record = _journal(user).cancel(str(id))
     return ok(record.public().model_dump(mode="json"), request=request)

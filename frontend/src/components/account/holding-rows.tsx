@@ -37,19 +37,17 @@ function bySize(a: Position, b: Position): number {
 
 export function HoldingRows({
   overview,
-  scenario,
   scenarioFailed,
 }: {
+  /** With the chosen move in it, which is undefined while it loads. */
   overview: AccountOverview;
-  /** The same account under the chosen move, or undefined while it loads. */
-  scenario: AccountOverview | undefined;
   scenarioFailed: boolean;
 }) {
   const [column, setColumn] = useState<Column>("change");
   const { usd } = useAmounts();
   const v = overview.valuation;
-  const move = scenario?.scenario;
-  const inScenario = new Map(scenario?.positions.map((p) => [p.ticker, p.scenario_pnl_usd]));
+  const move = overview.scenario;
+  const inScenario = new Map(move?.contributions.map((c) => [c.ticker, c.pnl_usd]));
   const positions = [...overview.positions].sort(bySize);
   const subject = moveSubject(overview.positions);
   const cashShare =
@@ -92,7 +90,7 @@ export function HoldingRows({
             effect={inScenario.get(p.ticker)}
             move={move}
             subject={subject.short}
-            loading={!scenario && !scenarioFailed}
+            loading={move === undefined && !scenarioFailed}
           />
         ))}
         <li className="flex min-h-14 items-center justify-between gap-4 py-2 pr-7">
@@ -127,7 +125,7 @@ function HoldingRow({
 }: {
   position: Position;
   column: Column;
-  effect: number | null | undefined;
+  effect: number | undefined;
   move: AccountOverview["scenario"];
   /** "stocks", or "stocks and coins" when coins are in the move. */
   subject: string;
@@ -142,14 +140,14 @@ function HoldingRow({
 
   let second: string;
   if (column === "scenario") {
-    second = effect != null ? signedUsd(effect) : loading ? "Loading…" : "Not known";
+    second = effect !== undefined ? signedUsd(effect) : loading ? "Loading…" : "Not known";
   } else if (p.price_change_usd == null) {
     second = "No change shown";
   } else {
     const share = p.price_change_pct == null ? null : signedPct(p.price_change_pct, 2);
     second = hidden ? (share ?? "Hidden") : `${signedUsd(p.price_change_usd)}${share ? ` (${share})` : ""}`;
   }
-  const share = move && effect != null && move.pnl_usd !== 0 ? effect / move.pnl_usd : null;
+  const share = move && effect !== undefined && move.pnl_usd !== 0 ? effect / move.pnl_usd : null;
 
   return (
     <li>
@@ -211,7 +209,7 @@ function HoldingRow({
           <Detail
             label={move ? `If all your ${subject} ${moveText(move.shock_pct)}` : "In a price move"}
             value={
-              effect == null
+              effect === undefined
                 ? p.kind === "option"
                   ? "Options are not in this test"
                   : "Not known"

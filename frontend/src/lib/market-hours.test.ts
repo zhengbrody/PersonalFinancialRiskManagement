@@ -78,6 +78,11 @@ describe("isUsTradingHours", () => {
     // 2026-06-06 is a Saturday.
     expect(isUsTradingHours(new Date("2026-06-06T16:00:00Z"))).toBe(false);
   });
+  it("is false all day on an exchange holiday, and true on the next session", () => {
+    expect(isUsTradingHours(new Date("2027-01-01T17:00:00Z"))).toBe(false); // New Year's Day, a Friday
+    expect(isUsTradingHours(new Date("2026-11-26T17:00:00Z"))).toBe(false); // Thanksgiving
+    expect(isUsTradingHours(new Date("2027-01-04T17:00:00Z"))).toBe(true);
+  });
   it("handles EST (winter, UTC-5): Mon 2026-01-05 10:00 ET", () => {
     expect(isUsTradingHours(new Date("2026-01-05T15:00:00Z"))).toBe(true);
     expect(isUsTradingHours(new Date("2026-01-05T14:00:00Z"))).toBe(false); // 09:00 ET

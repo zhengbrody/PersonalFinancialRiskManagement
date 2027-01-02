@@ -339,6 +339,98 @@ class LossBreakdown(BaseModel):
     margin_buffer: Optional[MarginBuffer] = None
 
 
+class MarketLink(BaseModel):
+    """How strongly the holdings move with the market, before any loan or cash."""
+
+    beta_now: float
+    days_now: int
+    beta_before: float  # over the ``days_before`` trading days before those
+    days_before: int
+    # ``about_the_same``: the gap is within two standard errors.
+    change: Literal["more", "less", "about_the_same"]
+    explained: float  # share of day-to-day variation that goes with the market (R²)
+
+
+class MovesTogether(BaseModel):
+    a: str
+    b: str
+    correlation: float
+    days: int  # both have a return
+    share_of_holdings: float  # the two together
+
+
+class RiskContributor(BaseModel):
+    ticker: str
+    share_of_risk: float  # of the report's 21-day loss estimate
+    share_of_holdings: float
+
+
+class CorrelationByMarketDay(BaseModel):
+    """Average over the same pairs of holdings. Compare falling with rising days:
+    any set of days picked by the market's move lowers a correlation by itself."""
+
+    all_days: float
+    down_days: float
+    up_days: float
+    days: int
+    days_down: int
+    days_up: int
+    pairs: int
+
+
+class CommonExposureOut(BaseModel):
+    """What the holdings have in common, by their price moves alone. Shares are of the
+    holdings' value: options count as the shares they move like, cash and the loan
+    do not count."""
+
+    status: Literal["measured", "unavailable"]
+    reason: Optional[str] = None  # when unavailable: nothing is ranked then
+    benchmark: str
+    as_of: Optional[str] = None
+    holdings: int
+    measured: int  # of them have enough days of prices
+    measured_share: Optional[float] = None  # None: a holding has no value
+    not_measured: list[str] = Field(default_factory=list)
+    # None or empty: too few days for that question.
+    market: Optional[MarketLink] = None
+    pairs: list[MovesTogether] = Field(default_factory=list)  # closest first
+    pairs_among: int = 0  # the largest holdings, by value
+    contributors: list[RiskContributor] = Field(default_factory=list)
+    correlation: Optional[CorrelationByMarketDay] = None
+
+
+class ApproximatedHolding(BaseModel):
+    """A holding whose own prices are not, or not fully, behind the report's figures."""
+
+    ticker: str
+    # ``no_price``: no usable prices; ``short_history``: too few days to count yet;
+    # ``before_listing``: it counts, but it did not exist for part of the window.
+    reason: Literal["no_price", "short_history", "before_listing"]
+    treatment: Literal[
+        "counted_as_cash",
+        "left_out",
+        "last_close_used",
+        "option_unpriced",
+        "others_stand_in",
+        "others_stand_in_before_listing",
+        "history_starts_at_listing",
+    ]
+    explanation: str  # the treatment in words, for display
+    market_value: Optional[float] = None  # None: unknown, never zero
+    share_of_assets: Optional[float] = None  # of everything owned, before any loan
+    trading_days: Optional[int] = None  # daily returns of its own in the window
+
+
+class ApproximationsOut(BaseModel):
+    """How much of the account the report only approximates."""
+
+    holdings: list[ApproximatedHolding]
+    share_of_assets: Optional[float] = None  # None while any of them has no value
+    # True: they are large enough, or of unknown size, to hide a risk, so no figure
+    # they touch may be read as low.
+    low_readings_withheld: bool
+
+
 class RiskReportOut(BaseModel):
     """JSON-safe projection of the engine's ``RiskReport`` dataclass.
 
@@ -419,6 +511,10 @@ class RiskReportOut(BaseModel):
     # Desk analytics (Risk Desk round) — additive, fail-soft to None.
     correlation: Optional[CorrelationOut] = None
     rolling_volatility: Optional[RollingVolatilityOut] = None
+    common_exposure: Optional[CommonExposureOut] = None
+
+    # Holdings counted as cash, left out or stood in for. None: there are none.
+    approximations: Optional[ApproximationsOut] = None
 
     # Human-readable caveats about the inputs behind the numbers (e.g.
     # stress test fell back to market beta for tickers with too little
@@ -827,7 +923,59 @@ class CoverageTestOut(BaseModel):
     passed: Optional[bool] = None
 
 
+class OutOfSampleFigure(BaseModel):
+    """One way to state a 95% one-day loss, and how it did on days it had not seen."""
+
+    # ``historical``: 5% quantile of the year before; ``normal``: 1.645 standard
+    # deviations of it; ``fixed``: the first year's quantile, never updated.
+    method: Literal["historical", "normal", "fixed"]
+    breaches: int
+    breach_rate: float
+    average_quantile_loss: float  # fraction a day; lower is better
+    # The chance of a breach count, or of breaches running together, at least this
+    # unusual if the figure were right.
+    p_count: float
+    p_clustering: float
+    # What ``p_count`` allows one to say at the usual 5% level.
+    count: Literal["in_line", "too_many", "too_few"]
+
+
+class NotCovered(BaseModel):
+    ticker: str
+    reason: Literal["option", "unsupported_asset", "no_shares", "no_price", "short_history"]
+    trading_days: Optional[int] = None  # usable daily returns, for ``short_history``
+    # Of the stocks, funds and coins with a price.
+    share_of_priced: Optional[float] = None
+
+
+class OutOfSampleCheck(BaseModel):
+    """Day-by-day check: each day's figure uses only prices before that day, for the
+    weights too. It replays the share counts held now, so it is neither a record of
+    the account nor of figures shown at the time."""
+
+    status: Literal["checked", "unavailable"]
+    reason: Optional[str] = None  # when unavailable; there is no verdict then
+    training_days: int  # returns behind every figure
+    test_days_needed: int
+    first_test_day: Optional[str] = None
+    last_test_day: Optional[str] = None
+    test_days: int = 0
+    # Days on which a covered holding had no price, or no price the session before.
+    days_left_out: int = 0
+    expected_breaches: Optional[float] = None
+    shown: Optional[OutOfSampleFigure] = None  # the method behind the app's 1-day loss
+    compared_with: list[OutOfSampleFigure] = Field(default_factory=list)
+    not_covered: list[NotCovered] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
 class VarBacktestOut(BaseModel):
+    """``out_of_sample`` is the check. Every other field describes one sample: the loss
+    figure is estimated on the same days its breaches are counted on, so it cannot
+    show that the figure works."""
+
+    out_of_sample: Optional[OutOfSampleCheck] = None
+    basis: Literal["in_sample"] = "in_sample"  # of the fields below
     n_days: int = 0
     # Holdings without a price history, options included: none of the figures cover them.
     left_out: list[str] = Field(default_factory=list)

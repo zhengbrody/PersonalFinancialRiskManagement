@@ -57,3 +57,9 @@ export function toSegments(points: ValuePoint[]): ValuePoint[][] {
   });
   return out;
 }
+
+/** Where the line breaks: the last value before and the first value after. */
+export function toGaps(points: ValuePoint[]): { from: string; to: string }[] {
+  const runs = toSegments(points);
+  return runs.slice(1).map((run, i) => ({ from: runs[i][runs[i].length - 1].at, to: run[0].at }));
+}

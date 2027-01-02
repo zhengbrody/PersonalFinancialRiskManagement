@@ -56,6 +56,21 @@ describe("RiskDimensionsGrid", () => {
     expect(screen.getByText(/No option positions/)).toBeInTheDocument();
   });
 
+  it("keeps the figure but gives no level when part of the account was not measured", () => {
+    const withheld: RiskDimension = {
+      key: "volatility",
+      name: "Volatility",
+      display: "4.7%",
+      status: "n/a",
+      explanation: "It reads 4.7%, but HALT is only approximated, so the real risk may be higher.",
+      measurable: true,
+    };
+    render(<RiskDimensionsGrid dimensions={[withheld]} />);
+    expect(screen.getByText("4.7%")).toBeInTheDocument();
+    expect(screen.getByText("Can't tell")).toBeInTheDocument();
+    expect(screen.queryByText(/Calm|Not measurable/)).not.toBeInTheDocument();
+  });
+
   it("renders nothing when there are no dimensions", () => {
     const { container } = render(<RiskDimensionsGrid dimensions={[]} />);
     expect(container).toBeEmptyDOMElement();

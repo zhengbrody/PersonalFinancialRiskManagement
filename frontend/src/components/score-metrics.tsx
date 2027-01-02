@@ -216,7 +216,7 @@ function MarginImpact({ result }: { result: ScoreResponse }) {
 
 function MetricRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex justify-between border-b border-border/40 py-1">
+    <div className="flex flex-wrap justify-between gap-x-3 border-b border-border/40 py-1">
       <span className="text-muted-foreground">{label}</span>
       <span className="font-mono">{value}</span>
     </div>

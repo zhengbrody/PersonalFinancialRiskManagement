@@ -105,5 +105,6 @@ export function explainInputFromReport(report: RiskReport, overallScore?: number
       .filter((l) => l.days_to_liquidate != null && l.days_to_liquidate >= _ILLIQUID_DAYS)
       .map((l) => ({ ticker: l.ticker, days_to_liquidate: l.days_to_liquidate })),
     data_confidence: confidenceInput(report.data_confidence),
+    low_readings_withheld: report.approximations?.low_readings_withheld ?? false,
   };
 }

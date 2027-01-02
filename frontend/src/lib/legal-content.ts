@@ -181,7 +181,7 @@ const privacy: LegalDoc = {
   metaTitle: "Privacy Policy — MindMarket",
   description:
     "How MindMarket AI handles your data: what we collect, where portfolio data goes, our subprocessors, retention, export, and deletion.",
-  lastUpdated: "2026-07-10",
+  lastUpdated: "2027-01-01",
   intro:
     "This privacy policy explains how MindMarket AI (mindmarket.app) handles data during the beta preview period. Every statement here corresponds to behavior implemented in the product — export and deletion are self-service, and the analytics filters described below are enforced in code.",
   sections: [
@@ -205,6 +205,8 @@ const privacy: LegalDoc = {
             "Cash balance, margin loan, contributed capital, portfolio names",
             "Transaction history from a broker file (each transaction’s date, type, ticker, quantity, price and amount, plus the contract for an option) — only if you tick the option to save it when importing. The file itself is never stored",
             "Daily snapshots of your computed Health Score and risk metrics (drives the “what changed” view and, only if you opt in, the weekly digest)",
+            "Risk plans you save, with the figures they were based on",
+            "A loss limit you ask us to watch (the market move, the amount and when you agreed) and the result of each check — only if you set one",
           ],
         },
         { kind: "lead", label: "Usage and AI telemetry", text: ":" },
@@ -285,8 +287,9 @@ const privacy: LegalDoc = {
           kind: "list",
           items: [
             "Export: Portfolios page → “Export CSV / JSON” on any portfolio. The file is generated in your browser from data already loaded — no export request touches our servers or any third party.",
+            "Watched loss limit: pause or delete it on Today at any time. Deleting it deletes its checks too.",
             "Saved transaction history: download it as CSV, or delete it import by import, in Analyze → History; deleting a portfolio deletes its saved history.",
-            "Deletion: Settings → Danger zone → type the confirmation phrase. This immediately deletes your auth account and cascades your profile, portfolios, saved transaction history, score history, usage records, and email preferences.",
+            "Deletion: Settings → Danger zone → type the confirmation phrase. This immediately deletes your auth account and cascades your profile, portfolios, saved transaction history, saved plans, watched limits and their checks, score history, usage records, and email preferences.",
             "Backups: encrypted database backups are retained for up to 90 days; deleted data disappears from them as they rotate.",
             "Weekly digest: OFF by default. You can opt in from Settings, and every email carries a one-click unsubscribe that works without logging in.",
           ],

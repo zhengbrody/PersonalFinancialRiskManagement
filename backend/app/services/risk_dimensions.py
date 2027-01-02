@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from ..schemas.risk import (
+    ApproximationsOut,
     LossBreakdown,
     LossFigure,
     MarginBuffer,
@@ -327,6 +328,11 @@ def _dim_liquidity(report: RiskReportOut, ctx: DimensionContext) -> RiskDimensio
         )
         if status in ("elevated", "high"):
             expl += " Exiting quickly could move the price against you."
+        unknown = [r.ticker for r in rows if _finite(r.days_to_liquidate) is None]
+        if unknown:
+            # A long exit stands. A short one says nothing about the others.
+            status = status if status in ("elevated", "high") else "n/a"
+            expl += f" Not known for {', '.join(unknown)}: no trading volume was found."
     return RiskDimension(
         key="liquidity",
         name="Liquidity",
@@ -424,7 +430,12 @@ def _dim_options(report: RiskReportOut, ctx: DimensionContext) -> RiskDimension:
     ne = _finite(ctx.net_equity)
     exposure = (abs(notional) / ne) if (notional is not None and ne and ne > 0) else None
     status = _band(exposure, 0.10, 0.25, 0.50)
-    if exposure is None:
+    if notional is not None and ne is None:
+        expl = (
+            "You hold options. Their size next to your net equity is not shown, because your "
+            "net equity is not fully known."
+        )
+    elif exposure is None:
         expl = "You hold options, but their delta-equivalent exposure couldn't be sized."
     else:
         direction = "long" if (notional or 0) >= 0 else "short"
@@ -462,10 +473,42 @@ _BUILDERS = [
 ]
 
 
+_FROM_HISTORY = frozenset({"volatility", "drawdown", "beta", "correlation"})
+_NOT_MEASURED_AT_ALL = {
+    "counted_as_cash": _FROM_HISTORY | {"liquidity"},
+    "left_out": _FROM_HISTORY | {"liquidity", "concentration"},
+}
+
+
+def _withhold_low_readings(dims: list[RiskDimension], approximations: ApproximationsOut) -> None:
+    """A low reading speaks for every holding. Where some are only approximated it
+    becomes "cannot tell", or plain "normal" when all they lack is the time before
+    their listing. A high reading stands: the missing part can only add to it."""
+    for dim in dims:
+        hidden = [
+            h
+            for h in approximations.holdings
+            if dim.key in _NOT_MEASURED_AT_ALL.get(h.treatment, _FROM_HISTORY)
+        ]
+        if not hidden or dim.status not in ("calm", "normal"):
+            continue
+        young = all(h.reason == "before_listing" for h in hidden)
+        names = ", ".join(h.ticker for h in hidden)
+        dim.status = "normal" if young else "n/a"
+        dim.confidence = "low"
+        dim.percentile, dim.percentile_n = None, 0
+        dim.explanation = (
+            f"It reads {dim.display}, but {names} {'is' if len(hidden) == 1 else 'are'} only "
+            "approximated, so the real risk may be higher."
+        )
+
+
 def build_dimensions(report: RiskReportOut, ctx: DimensionContext) -> list[RiskDimension]:
     """Assemble all eight risk dimensions + their severity-normalised attention
     shares. Order is stable (matches ``_BUILDERS``)."""
     dims = [b(report, ctx) for b in _BUILDERS]
+    if report.approximations and report.approximations.low_readings_withheld:
+        _withhold_low_readings(dims, report.approximations)
 
     # Attention share: severity of each MEASURABLE dimension, normalised to sum 1.
     weights = [_SEVERITY.get(d.status, 0.0) if d.measurable else 0.0 for d in dims]

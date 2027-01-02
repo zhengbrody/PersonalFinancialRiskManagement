@@ -7,7 +7,7 @@
  */
 
 import type { Locator, Page } from "@playwright/test";
-import { partialOverview, overviewOf } from "./support/account-book";
+import { mixedOverview, partialOverview, overviewOf } from "./support/account-book";
 import { E2E_USER, seedSession } from "./support/auth";
 import { test, expect } from "./support/fixtures";
 import { envelope } from "./support/mock-api";
@@ -22,6 +22,9 @@ const EXTRAS = /\/api\/v1\/(risk|journey|copilot)\b/;
 
 test.beforeEach(async ({ page }) => {
   await seedSession(page);
+  // The recorded dates read the same on any day this runs. Each test has its
+  // own page, so nothing else keeps this clock.
+  await page.clock.setFixedTime(new Date("2026-12-18T17:00:00Z"));
 });
 
 async function expectNoSidewaysScroll(page: Page) {
@@ -90,6 +93,26 @@ test("the account value does not wait for the score, plans, alerts or setup", as
   await expect(step.getByRole("link", { name: /See your Health Score/ })).toBeVisible();
   // The answer takes the place kept for it: nothing under a finger moves.
   expect(Math.abs((await page.getByTestId("scenario-pnl").boundingBox())!.y - before)).toBeLessThanOrEqual(1);
+});
+
+test("nothing moves when the account value arrives after the rest", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/v1/account/overview?**", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.goto("/");
+  const chart = page.getByRole("slider");
+  await expect(chart).toBeVisible();
+  // The rest is there: the next step above the chart is one of several answers.
+  await expect(page.getByRole("link", { name: "See your Health Score" })).toBeVisible();
+  const before = (await chart.boundingBox())!.y;
+  release();
+  await expect(page.getByTestId("scenario-pnl")).toHaveText("−$2,000");
+  // Only the closed "Why" line is new, and it is under everything you read first.
+  expect(Math.abs((await chart.boundingBox())!.y - before)).toBeLessThanOrEqual(8);
 });
 
 test("a failed extra is named and retried in place", async ({ page }) => {
@@ -289,7 +312,7 @@ test.describe("bars never cover content", () => {
     await page.goto("/");
     const limit = page.getByLabel("The most you could accept losing in this move");
     await expect(limit).toBeVisible();
-    await page.getByRole("link", { name: "Test a change" }).focus();
+    await page.getByLabel("Size of the move").focus();
     await page.keyboard.press("Tab");
     await expect(limit).toBeFocused();
     const box = (await limit.boundingBox())!;
@@ -299,6 +322,9 @@ test.describe("bars never cover content", () => {
 
   test("touch targets on Today and Holdings are at least 44px", async ({ page, isMobile }) => {
     test.skip(!isMobile, "finger-sized targets apply to touch screens");
+    await page.route("**/api/v1/account/overview?**", (route) =>
+      route.fulfill(ok(mixedOverview("pf1", -0.1, "latest"))),
+    );
     for (const path of ["/", "/portfolios"]) {
       await page.goto(path);
       await expect(page.getByTestId("today-net-equity")).toBeVisible();

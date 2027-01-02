@@ -63,16 +63,40 @@ export function signedPct(value: number | null | undefined, digits = 1): string 
   return value != null && value > 0 && Number.parseFloat(text) !== 0 ? `+${text}` : text;
 }
 
+const yearIn = (at: Date, timeZone?: string) =>
+  at.toLocaleDateString("en-US", { year: "numeric", timeZone });
+
+/** The year as the date is written, next to the reader's own: on 31 December in
+ *  Los Angeles it is already next year in UTC. */
+const yearIfAnother = (at: Date, timeZone?: string) =>
+  yearIn(at, timeZone) === yearIn(new Date()) ? undefined : ("numeric" as const);
+
 /** A plain calendar date (YYYY-MM-DD) without shifting it by the time zone. */
 export function day(iso: string | null | undefined): string {
   if (!iso) return UNKNOWN;
-  const dateOnly = iso.length === 10;
-  const at = new Date(dateOnly ? `${iso}T12:00:00Z` : iso);
+  const timeZone = iso.length === 10 ? "UTC" : undefined;
+  const at = new Date(timeZone ? `${iso}T12:00:00Z` : iso);
   if (Number.isNaN(at.getTime())) return UNKNOWN;
   return at.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
-    year: at.getUTCFullYear() === new Date().getUTCFullYear() ? undefined : "numeric",
-    ...(dateOnly ? { timeZone: "UTC" } : {}),
+    year: yearIfAnother(at, timeZone),
+    timeZone,
   });
+}
+
+/** A quote's moment in New York time, where the exchange is. */
+export function newYorkTime(iso: string): string | null {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  const timeZone = "America/New_York";
+  const text = at.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: yearIfAnother(at, timeZone),
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone,
+  });
+  return `${text} ET`;
 }

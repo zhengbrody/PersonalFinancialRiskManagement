@@ -17,6 +17,7 @@ import {
   inRange,
   RANGES,
   type RangeKey,
+  toGaps,
   toPoints,
   toSegments,
   type ValuePoint,
@@ -61,9 +62,10 @@ export function ValueChart({ history }: { history: AccountValueHistory }) {
     );
   }
 
+  const shown = inRange(all, range);
   return (
     <div>
-      <Plot key={range} points={inRange(all, range)} />
+      <Plot key={range} points={shown} />
       {ranges.length > 0 && (
         <div role="group" aria-label="Time range" className="-ml-3 flex gap-1">
           {ranges.map((key) => (
@@ -86,11 +88,22 @@ export function ValueChart({ history }: { history: AccountValueHistory }) {
         </div>
       )}
       <p className="text-[0.8125rem] text-muted-foreground">
-        Includes deposits and withdrawals, so it is not your return.
+        Includes deposits and withdrawals, so it is not your return.{gapNote(shown)}
         {omittedNote && ` ${omittedNote}`}
       </p>
     </div>
   );
+}
+
+/** Why the line breaks. The newest two by date, the rest by number. */
+function gapNote(points: ValuePoint[]): string {
+  const gaps = toGaps(points);
+  if (gaps.length === 0) return "";
+  const named = gaps.slice(-2).map((g) => `between ${day(g.from)} and ${day(g.to)}`).join(" or ");
+  const more = gaps.length - 2;
+  return ` No values were recorded ${named}${
+    more > 0 ? `, or in ${more} earlier ${more === 1 ? "stretch" : "stretches"}` : ""
+  }. We record one when you visit and every holding has a price.`;
 }
 
 function Plot({ points }: { points: ValuePoint[] }) {

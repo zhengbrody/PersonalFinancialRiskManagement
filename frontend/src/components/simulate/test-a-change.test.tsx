@@ -5,7 +5,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -33,6 +33,7 @@ vi.mock("@/lib/analytics", async (importOriginal) => ({
 import { ResearchTestDrawer } from "@/components/research-test-drawer";
 import { track } from "@/lib/analytics";
 import { PortfolioProvider, usePortfolioContext } from "@/lib/portfolio-context";
+import { pinClock } from "@/test-utils";
 import { TestAChange } from "./test-a-change";
 
 type Reply = { status?: number; data?: unknown; error?: { code: string; message: string; details?: object } };
@@ -77,6 +78,8 @@ function answer(method: string, url: URL, body: CompareBody | null): Reply | Pro
 
 const invalidated = () =>
   vi.mocked(QueryClient.prototype.invalidateQueries).mock.calls.map(([filters]) => filters?.queryKey);
+
+pinClock("2026-12-21T12:00:00Z");
 
 beforeEach(() => {
   vi.spyOn(QueryClient.prototype, "invalidateQueries");
@@ -163,10 +166,10 @@ describe("the same account, kept or changed", () => {
     expect(text).toContain("you would lose $1,800 instead of $2,000. That is exactly at your $1,800 limit.");
     expect(text).toContain("you would be $200 worse off than by keeping it as it is");
     // The fixed order the page promises.
-    const order = ["fell 10%", "Room under your limit", "rose 10% instead", "CashKeep", "Loan", "Net equity",
-      "Fees and tax are not included", "borrowing rate is unknown", "same account, the same prices", "Prices from Dec 14"]; // prettier-ignore
-    const table = text.slice(text.indexOf("Dollars, and share") - 40);
-    const at = order.filter((o) => o !== "CashKeep").map((o) => table.indexOf(o));
+    const order = ["Keep current", "fell 10%", "Room under your limit", "rose 10% instead", "Loan", "Net equity",
+      "you would lose $1,800", "a fine answer too", "same account, the same prices", "Save as a plan",
+      "Prices from Dec 14", "Fees and tax are not included", "borrowing rate is unknown"]; // prettier-ignore
+    const at = order.map((o) => text.indexOf(o));
     expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(at.every((i) => i >= 0)).toBe(true);
 
@@ -291,6 +294,59 @@ describe("what is asked of the user", () => {
     server.compare = () => ({ status: 422, error: { code: "brand_new_code", message: "E_INTERNAL 0x42" } });
     await run();
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("We could not run this just now. Nothing was saved or changed. Try again."));
+  });
+});
+
+describe("the prices a change is tested on", () => {
+  it("names the value it starts from, and that Today can show another", async () => {
+    show();
+    expect(await screen.findByTestId("starting-value")).toHaveTextContent(
+      "It starts from $25,000, your net equity at the Dec 14 close. Today uses the latest price of each holding, so its amount can differ.",
+    );
+  });
+
+  it("does not run without one closing day for every holding, and says who is missing", async () => {
+    const o = overview(BOOK, -0.1);
+    server.overview = () => ({
+      data: { ...o, valuation: { ...o.valuation, common_close: { session: null, missing: ["CCC"] } } },
+    });
+    show();
+    expect(await screen.findByText(/the past week has none. Missing: CCC\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run" })).toBeDisabled();
+    expect(screen.queryByTestId("starting-value")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("keep-current")).not.toBeInTheDocument();
+  });
+
+  it("is out of date once there is a newer close, which coming back to the tab finds", async () => {
+    show();
+    await sellAAA("2000");
+    await run();
+    expect(within(await result()).getByRole("button", { name: "Save as a plan" })).toBeEnabled();
+
+    server.overview = () => ({ data: overview(BOOK, -0.1, "2026-12-15") });
+    vi.setSystemTime(new Date("2026-12-21T12:06:00Z"));
+    act(() => void window.dispatchEvent(new Event("visibilitychange")));
+    expect(await within(await result()).findByRole("status")).toHaveTextContent(
+      "There are newer closing prices than the ones used here. Run it again.",
+    );
+    expect(within(await result()).queryByRole("button", { name: "Save as a plan" })).not.toBeInTheDocument();
+  });
+
+  it("is out of date, and cannot be saved, after the 15 minutes the server accepts it for", async () => {
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    show();
+    await sellAAA("2000");
+    await run();
+    await user.click(within(await result()).getByRole("button", { name: "Save as a plan" }));
+    expect(screen.getByRole("button", { name: "Save plan" })).toBeEnabled();
+
+    const expiry = timers.mock.calls.find(([, delay]) => delay === 15 * 60 * 1000)![0];
+    act(() => expiry());
+    expect(within(await result()).getByRole("status")).toHaveTextContent("more than 15 minutes ago");
+    expect(screen.queryByRole("button", { name: "Save plan" })).not.toBeInTheDocument();
+    await run();
+    await waitFor(() => expect(screen.queryByText(/more than 15 minutes ago/)).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Save as a plan" })).toBeEnabled();
   });
 });
 

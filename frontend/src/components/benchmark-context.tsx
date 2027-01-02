@@ -36,7 +36,14 @@ function fmt(v: number | null | undefined, kind: "pct" | "num"): string {
   return kind === "pct" ? `${(v * 100).toFixed(1)}%` : v.toFixed(2);
 }
 
-export function BenchmarkContext({ mine }: { mine: MyStats }) {
+export function BenchmarkContext({
+  mine,
+  incomplete = false,
+}: {
+  mine: MyStats;
+  /** Part of the account was not measured: its figures may look better than it is. */
+  incomplete?: boolean;
+}) {
   const q = useBenchmarks();
   const benchmarks = q.data?.benchmarks ?? [];
   if (benchmarks.length === 0) return null; // fail-soft: no context, no card
@@ -78,9 +85,8 @@ export function BenchmarkContext({ mine }: { mine: MyStats }) {
                       const bench = benchmarks[0][r.key];
                       if (v != null && bench != null) {
                         const better = r.higherBetter ? v >= bench : v <= bench;
-                        tone = better
-                          ? "text-emerald-600 dark:text-emerald-400"
-                          : "text-amber-600 dark:text-amber-400";
+                        if (!better) tone = "text-amber-600 dark:text-amber-400";
+                        else if (!incomplete) tone = "text-emerald-600 dark:text-emerald-400";
                       }
                     }
                     return (

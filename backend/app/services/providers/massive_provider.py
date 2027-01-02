@@ -31,6 +31,7 @@ from typing import Any, Callable, Optional
 from libs.mindmarket_core.market_calendar import close_is_final, last_completed_session
 
 from ...schemas.providers import CompanyProfile, PriceBar, ProviderResult
+from ..coalescing_cache import CoalescingCache
 
 _log = logging.getLogger(__name__)
 
@@ -61,10 +62,14 @@ _RETRY_BEHIND = 30 * 60
 _MAX_HISTORY_DAYS = 365 * 2  # Basic: cap at 2 years of daily bars.
 
 _cache: dict[str, tuple[float, ProviderResult]] = {}
+# One call for simultaneous requests: a page sends several, and the budget is a
+# handful a minute. ``_cache`` keeps the answers, so this one keeps nothing.
+_calls: CoalescingCache[ProviderResult] = CoalescingCache("massive", ttl=0, wait=3 * _TIMEOUT)
 
 
 def reset_cache() -> None:
     _cache.clear()
+    _calls.reset()
 
 
 def history_fetched_at(ticker: str) -> Optional[datetime]:
@@ -153,14 +158,17 @@ def _cached(
     domain: str,
     ticker: str,
     ttl: int,
-    producer,
+    producer: Callable[[], ProviderResult],
     *,
     behind: Optional[Callable[[ProviderResult], bool]] = None,
 ) -> ProviderResult:
     """Run ``producer`` behind the TTL cache + the fail-soft contract.
 
     ``behind`` says a cached answer is out of date before its TTL is up. It is
-    then refreshed, and still served if the refresh fails."""
+    then refreshed, and still served if the refresh fails.
+
+    Simultaneous requests get the same result, a 429 included, so all of them
+    know to stop asking."""
     from .. import metrics
 
     if not _key():
@@ -168,13 +176,41 @@ def _cached(
         return ProviderResult(data=None, source="massive", warnings=["massive_key_missing"])
 
     ck = f"{domain}:{ticker}"
+
+    def fetch() -> ProviderResult:
+        # Somebody may have stored it between the look below and this call.
+        return _current(ck, ttl, behind) or _call(ck, ttl, producer)
+
+    return (
+        _current(ck, ttl, behind)
+        or _calls.get(ck, fetch)
+        or ProviderResult(data=None, source="massive", warnings=["massive_timeout"])
+    )
+
+
+def _current(
+    ck: str, ttl: int, behind: Optional[Callable[[ProviderResult], bool]]
+) -> Optional[ProviderResult]:
+    """The cached answer, unless it is too old or due for a refresh."""
+    from .. import metrics
+
+    hit = _cache.get(ck)
+    if hit is None:
+        return None
+    age = time.time() - hit[0]
+    if age >= ttl or (behind and behind(hit[1]) and age >= _RETRY_BEHIND):
+        return None
+    metrics.record_provider("massive", "cache_hit")
+    return hit[1]
+
+
+def _call(ck: str, ttl: int, producer: Callable[[], ProviderResult]) -> ProviderResult:
+    from .. import metrics
+
+    domain, _, ticker = ck.partition(":")
     now = time.time()
     hit = _cache.get(ck)
     usable = hit is not None and now - hit[0] < ttl
-    if usable and not (behind and behind(hit[1]) and now - hit[0] >= _RETRY_BEHIND):
-        metrics.record_provider("massive", "cache_hit")
-        return hit[1]
-
     try:
         result = producer()
     except _RateLimited:

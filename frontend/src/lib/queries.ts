@@ -883,6 +883,75 @@ export const lossBreakdownSchema = z.looseObject({
 });
 export type LossBreakdown = z.infer<typeof lossBreakdownSchema>;
 
+// Holdings counted as cash, left out or stood in for. Null: there are none.
+export const approximationsSchema = z.looseObject({
+  holdings: z.array(
+    z.looseObject({
+      ticker: z.string(),
+      reason: z.enum(["no_price", "short_history", "before_listing"]),
+      treatment: z.string(),
+      explanation: z.string(),
+      // Null: unknown, never zero.
+      market_value: z.number().nullish(),
+      share_of_assets: z.number().nullish(),
+      trading_days: z.number().nullish(),
+    }),
+  ),
+  share_of_assets: z.number().nullish(),
+  low_readings_withheld: z.boolean(),
+});
+export type Approximations = z.infer<typeof approximationsSchema>;
+
+// Shares are of the holdings' value. A null or empty part had too few days.
+export const commonExposureSchema = z.looseObject({
+  status: z.enum(["measured", "unavailable"]),
+  reason: z.string().nullish(),
+  benchmark: z.string(),
+  as_of: z.string().nullish(),
+  holdings: z.number(),
+  measured: z.number(),
+  measured_share: z.number().nullish(),
+  not_measured: z.array(z.string()),
+  market: z
+    .looseObject({
+      beta_now: z.number(),
+      days_now: z.number(),
+      beta_before: z.number(),
+      days_before: z.number(),
+      change: z.enum(["more", "less", "about_the_same"]),
+      explained: z.number(),
+    })
+    .nullish(),
+  pairs: z.array(
+    z.looseObject({
+      a: z.string(),
+      b: z.string(),
+      correlation: z.number(),
+      days: z.number(),
+      share_of_holdings: z.number(),
+    }),
+  ),
+  contributors: z.array(
+    z.looseObject({
+      ticker: z.string(),
+      share_of_risk: z.number(),
+      share_of_holdings: z.number(),
+    }),
+  ),
+  correlation: z
+    .looseObject({
+      all_days: z.number(),
+      down_days: z.number(),
+      up_days: z.number(),
+      days: z.number(),
+      days_down: z.number(),
+      days_up: z.number(),
+      pairs: z.number(),
+    })
+    .nullish(),
+});
+export type CommonExposure = z.infer<typeof commonExposureSchema>;
+
 export const riskReportSchema = z.looseObject({
   risk_preference: z.number().optional().default(3),
   risk_preference_source: z
@@ -922,6 +991,8 @@ export const riskReportSchema = z.looseObject({
   concentration: concentrationSchema.nullish(),
   correlation: correlationSchema.nullish(),
   rolling_volatility: rollingVolatilitySchema.nullish(),
+  common_exposure: commonExposureSchema.nullish(),
+  approximations: approximationsSchema.nullish(),
   data_confidence: dataConfidenceSchema.nullish(),
   dimensions: z.array(riskDimensionSchema).optional().default([]),
   losses: lossBreakdownSchema.nullish(),
@@ -2358,6 +2429,8 @@ export type RiskExplainInput = {
   stress_loss?: number | null;
   stress_market_shock?: number | null;
   liquidity_outliers?: { ticker: string; days_to_liquidate?: number | null }[];
+  /** Part of the account was not measured, so the result may not be "low". */
+  low_readings_withheld?: boolean;
   snapshot_delta?: {
     as_of?: string | null;
     prev_overall_score?: number | null;
@@ -2772,7 +2845,42 @@ const coverageTestSchema = z.looseObject({
 });
 export type CoverageTest = z.infer<typeof coverageTestSchema>;
 
+const outOfSampleFigureSchema = z.looseObject({
+  method: z.enum(["historical", "normal", "fixed"]),
+  breaches: z.number(),
+  breach_rate: z.number(),
+  average_quantile_loss: z.number(),
+  p_count: z.number(),
+  p_clustering: z.number(),
+  count: z.enum(["in_line", "too_many", "too_few"]),
+});
+export const outOfSampleCheckSchema = z.looseObject({
+  status: z.enum(["checked", "unavailable"]),
+  reason: z.string().nullish(),
+  training_days: z.number(),
+  test_days_needed: z.number(),
+  first_test_day: z.string().nullish(),
+  last_test_day: z.string().nullish(),
+  test_days: z.number(),
+  days_left_out: z.number(),
+  expected_breaches: z.number().nullish(),
+  shown: outOfSampleFigureSchema.nullish(),
+  compared_with: z.array(outOfSampleFigureSchema),
+  not_covered: z.array(
+    z.looseObject({
+      ticker: z.string(),
+      reason: z.enum(["option", "unsupported_asset", "no_shares", "no_price", "short_history"]),
+      trading_days: z.number().nullish(),
+      share_of_priced: z.number().nullish(),
+    }),
+  ),
+  notes: z.array(z.string()),
+});
+export type OutOfSampleCheck = z.infer<typeof outOfSampleCheckSchema>;
+
+/** `out_of_sample` is the check; every other field describes one sample by itself. */
 export const varBacktestSchema = z.looseObject({
+  out_of_sample: outOfSampleCheckSchema.nullish(),
   n_days: z.number(),
   mean_daily: z.number().nullish(),
   vol_daily: z.number().nullish(),
@@ -2791,8 +2899,7 @@ export const varBacktestSchema = z.looseObject({
 });
 export type VarBacktest = z.infer<typeof varBacktestSchema>;
 
-/** Backtest the portfolio's 1-day VaR vs realised breaches + the empirical
- * return distribution. Mutation — fired once with the risk report. */
+/** Check the 1-day loss figure on past days. Mutation: runs when its section is opened. */
 export function useVarBacktest() {
   const { accessToken } = useAuth();
   return useMutation<VarBacktest, Error, void>({

@@ -6,7 +6,8 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from .copilot_candidates import CandidateBatch, CandidateRequest
-from .copilot_runs import RunSnapshot
+from .copilot_runs import CheckErrorCode, JobErrorCode, RunOut, RunSnapshot, RunState, RunStep
+from .risk_check import RiskCheck
 
 
 class SignedTaskToken(BaseModel):
@@ -27,11 +28,13 @@ class StartCandidateRun(BaseModel):
     task_state: SignedTaskToken | None = None
 
 
-class CandidateRunOut(BaseModel):
+class _Job(BaseModel):
+    """What every background job reports, whatever it calculates."""
+
     model_config = ConfigDict(extra="forbid")
     id: UUID
     portfolio_id: UUID
-    state: Literal["queued", "running", "completed", "failed", "cancelled", "interrupted"]
+    state: RunState
     created_at: AwareDatetime
     updated_at: AwareDatetime
     expires_at: AwareDatetime
@@ -39,24 +42,14 @@ class CandidateRunOut(BaseModel):
     execution_deadline: AwareDatetime | None = None
     revision: int = Field(default=0, ge=0)
     attempts: int = Field(default=0, ge=0, le=2)
-    step: Literal["queued", "capturing", "evaluating", "done"] = "queued"
-    result: CandidateBatch | None = None
-    error_code: (
-        Literal[
-            "analysis_failed",
-            "reauthentication_required",
-            "execution_expired",
-            "portfolio_changed",
-            "execution_version_changed",
-        ]
-        | None
-    ) = None
+    step: RunStep = "queued"
+    result: BaseModel | None = None
 
     @model_validator(mode="after")
     def consistent(self) -> Self:
         if (self.state == "completed") != (self.result is not None):
             raise ValueError("Only complete runs carry results")
-        if self.result and self.result.portfolio_id != self.portfolio_id:
+        if self.result and str(getattr(self.result, "portfolio_id", "")) != str(self.portfolio_id):
             raise ValueError("Result portfolio mismatch")
         if self.state == "running" and self.lease_until is None:
             raise ValueError("Running requires a lease")
@@ -69,6 +62,11 @@ class CandidateRunOut(BaseModel):
         if self.state == "completed" and self.step != "done":
             raise ValueError("Complete requires a terminal step")
         return self
+
+
+class CandidateRunOut(_Job):
+    result: CandidateBatch | None = None
+    error_code: JobErrorCode | None = None
 
 
 class CandidateRunRecord(CandidateRunOut):
@@ -97,6 +95,27 @@ class CandidateRunRecord(CandidateRunOut):
         return CandidateRunOut.model_validate(
             self.model_dump(include=set(CandidateRunOut.model_fields))
         )
+
+
+class CheckRunRecord(_Job):
+    """A risk check the worker runs. ``kind`` is what tells it from a candidate
+    run, which has none; both are version-two records to the database."""
+
+    version: Literal[2] = 2
+    kind: Literal["risk_check"] = "risk_check"
+    user_id: UUID
+    snapshot: RunSnapshot
+    result: RiskCheck | None = None
+    error_code: CheckErrorCode | None = None
+
+    @model_validator(mode="after")
+    def scope_matches(self) -> Self:
+        if self.snapshot.portfolio_id != self.portfolio_id:
+            raise ValueError("Snapshot must match the portfolio")
+        return self
+
+    def public(self) -> RunOut:
+        return RunOut.model_validate(self.model_dump(include=set(RunOut.model_fields)))
 
 
 class RecoverCandidateRuns(BaseModel):

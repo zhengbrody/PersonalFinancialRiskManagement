@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import logging
 import re
-import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -57,6 +56,8 @@ from libs.mindmarket_core.market_calendar import (
     session_rows,
 )
 
+from .coalescing_cache import CoalescingCache
+
 _logger = logging.getLogger(__name__)
 
 # Intraday quote cache: the daily-close path is 24h-file-cached (right for the
@@ -64,6 +65,11 @@ _logger = logging.getLogger(__name__)
 # overlay a ~15-min-delayed intraday last price from free yfinance, with a tiny
 # in-process TTL so a volatile-session refresh storm doesn't get us rate-limited.
 _QUOTE_TTL_SECONDS = 90
+# How long a request waits for a download another one started. The close is
+# there to fall back on.
+_QUOTE_WAIT_SECONDS = 8.0
+# Nothing stands in for a missing history, so wait as long as a slow download.
+_HISTORY_WAIT_SECONDS = 30.0
 
 
 SPLIT_ADJUSTED_PRICE = "split_adjusted_price"
@@ -76,12 +82,29 @@ class Quote(NamedTuple):
     time: Optional[datetime]  # None when the feed did not say which zone it is in
 
 
-_quote_cache: dict[str, tuple[float, dict[str, Quote]]] = {}
+# A page with several cards asks for the same tickers at once; portfolios overlap.
+_quotes: CoalescingCache[Quote] = CoalescingCache(
+    "intraday_quotes", ttl=_QUOTE_TTL_SECONDS, wait=_QUOTE_WAIT_SECONDS
+)
+
+
+# ``data_provider`` caches daily files; this only keeps simultaneous requests
+# from downloading, and writing, the same one. Its counters include file reads.
+_histories: CoalescingCache[Optional[pd.DataFrame]] = CoalescingCache(
+    "daily_history", ttl=0, wait=_HISTORY_WAIT_SECONDS
+)
+# A file kept for a day can be from the evening before a close was published.
+# One that lacks it is downloaded again after this long, whatever comes back.
+_LATE_CLOSE_RETRY = timedelta(minutes=30)
+_late_closes: CoalescingCache[bool] = CoalescingCache(
+    "late_close", ttl=_LATE_CLOSE_RETRY.total_seconds(), wait=_HISTORY_WAIT_SECONDS
+)
 
 
 def reset_quote_cache() -> None:
     """Test hook."""
-    _quote_cache.clear()
+    _quotes.reset()
+    _late_closes.reset()
 
 
 def _last_quote(series: pd.Series) -> Optional[Quote]:
@@ -97,19 +120,18 @@ def _last_quote(series: pd.Series) -> Optional[Quote]:
 def _intraday_quotes(tickers: list[str]) -> dict[str, Quote]:
     """Best-effort last regular-hours trade per ticker, with its time.
 
-    One batched 1-minute download; fail-soft to ``{}`` (off-hours, rate limit,
-    delisted) so callers fall back to the daily close. Cached ~90s."""
-    if not tickers:
-        return {}
-    key = ",".join(sorted(tickers))
-    hit = _quote_cache.get(key)
-    if hit is not None and hit[0] > time.monotonic():
-        return hit[1]
+    A ticker without one (off-hours, rate limit, delisted, or not in time) is not
+    in the answer, and callers use its daily close. Kept ~90s per ticker."""
+    return _quotes.get_many(tickers, _download_quotes)
 
-    out: dict[str, Quote] = {}
+
+def _download_quotes(tickers: list[str]) -> dict[str, Quote]:
+    """One batched 1-minute download."""
+    import yfinance as yf
+
+    from . import metrics
+
     try:
-        import yfinance as yf
-
         raw = yf.download(
             tickers,
             period="1d",
@@ -118,19 +140,19 @@ def _intraday_quotes(tickers: list[str]) -> dict[str, Quote]:
             threads=True,
             auto_adjust=False,
         )
-        if raw is not None and not raw.empty and "Close" in raw.columns:
-            close = raw["Close"]
-            if isinstance(close, pd.Series):  # single ticker
-                close = close.to_frame(tickers[0])
-            for col in close.columns:
-                quote = _last_quote(close[col])
-                if quote is not None:
-                    out[str(col)] = quote
-    except Exception as exc:  # pragma: no cover - network/shape variability
-        _logger.warning("market_data.intraday_failed err=%s", type(exc).__name__)
-        out = {}
-
-    _quote_cache[key] = (time.monotonic() + _QUOTE_TTL_SECONDS, out)
+    except Exception:
+        metrics.record_provider("yfinance", "error")
+        raise
+    out: dict[str, Quote] = {}
+    if raw is not None and not raw.empty and "Close" in raw.columns:
+        close = raw["Close"]
+        if isinstance(close, pd.Series):  # single ticker
+            close = close.to_frame(tickers[0])
+        for col in close.columns:
+            quote = _last_quote(close[col])
+            if quote is not None:
+                out[str(col)] = quote
+    metrics.record_provider("yfinance", "ok" if out else "empty")
     return out
 
 
@@ -221,16 +243,51 @@ def _fetch_one_history(
 ) -> Optional[pd.DataFrame]:
     """Fetch one ticker's price history through the cache. Returns
     None when yfinance has nothing for the symbol (delisted, typo)."""
+    # The file it is cached in: same window, same price basis, same place.
+    place = getattr(cache_provider, "cache_dir", id(cache_provider))
+    return _histories.get(
+        (place, ticker, start, end, data_type),
+        lambda: _download_history(cache_provider, ticker, start, end, data_type),
+    )
+
+
+def _download_history(
+    cache_provider, ticker: str, start: str, end: str, data_type: str
+) -> Optional[pd.DataFrame]:
     from . import metrics
 
+    window = (ticker, start, end, data_type)
+    fetched_at = getattr(cache_provider, "fetched_at", None)
+
+    def fetch(**how) -> Optional[pd.DataFrame]:
+        return cache_provider.fetch_with_cache(ticker, start, end, data_type=data_type, **how)
+
     try:
-        df = cache_provider.fetch_with_cache(ticker, start, end, data_type=data_type)
+        df = fetch()
+        if fetched_at and _lacks_last_close(df, ticker, end, fetched_at(*window)):
+            place = (getattr(cache_provider, "cache_dir", None), *window)
+            if _late_closes.get(place, lambda: fetch(force_refresh=True) is not None):
+                df = fetch()
         metrics.record_provider("yfinance", "ok" if df is not None and not df.empty else "empty")
         return df
     except Exception as exc:
         _logger.warning("market_data.fetch_failed ticker=%s err=%s", ticker, exc)
         metrics.record_provider("yfinance", "error")
         return None
+
+
+def _lacks_last_close(
+    df: Optional[pd.DataFrame], ticker: str, end: str, fetched: Optional[datetime]
+) -> bool:
+    """The last finished session belongs in this window and is not there, and the
+    download is old enough to ask again. A pair's file has a new name every day."""
+    if df is None or df.empty or fetched is None or trades_every_day(ticker):
+        return False
+    now = datetime.now(timezone.utc)
+    last = last_completed_session(now)
+    return df.index.max().date() < last < date.fromisoformat(end) and (
+        now - fetched >= _LATE_CLOSE_RETRY
+    )
 
 
 def _bars_to_series(bars) -> Optional[pd.Series]:
@@ -529,13 +586,15 @@ def get_latest_prices(
     days: int = 30,
     cache_provider=None,
     provenance: Optional[dict] = None,
+    intraday: bool = True,
 ) -> list[LatestPrice]:
     """Return each ticker's most recent price and the closes behind it.
 
     ``price`` is the last regular-hours trade (free yfinance, ~15 min delayed)
     when it is from a later day than the last finished close, else that close,
-    so this never fails for a missing quote. Risk math still uses daily closes
-    via ``get_price_history``.
+    so this never fails for a missing quote. With ``intraday=False`` it is always
+    that close, and no minute prices are downloaded. Risk math still uses daily
+    closes via ``get_price_history``.
 
     ``days`` is how far back a last close is looked for: a ticker silent for
     longer is absent. ``closes`` are the last few, split-adjusted from either
@@ -557,7 +616,7 @@ def get_latest_prices(
     if frame.empty:
         return []
 
-    intraday = _intraday_quotes([str(t) for t in frame.columns])
+    quotes = _intraday_quotes([str(t) for t in frame.columns]) if intraday else {}
 
     out: list[LatestPrice] = []
     for ticker in frame.columns:
@@ -565,7 +624,7 @@ def get_latest_prices(
         source = src_by_ticker.get(tk, "yfinance")
         series = frame[ticker].dropna().iloc[-_CLOSES_KEPT:]
         closes = tuple((_iso(day), float(value)) for day, value in series.items())
-        fresh = intraday.get(tk)
+        fresh = quotes.get(tk)
         if fresh is not None and (not closes or fresh.as_of > closes[-1][0]):
             price, as_of, quote_time, priced_by = *fresh, "yfinance"
         elif closes:

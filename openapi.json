@@ -297,6 +297,18 @@
               }
             ]
           },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ParallelShock"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "snapshot_id": {
+            "default": "",
+            "title": "Snapshot Id",
+            "type": "string"
+          },
           "valuation": {
             "$ref": "#/components/schemas/AccountValuation"
           }
@@ -538,6 +550,9 @@
             "title": "Cash",
             "type": "number"
           },
+          "common_close": {
+            "$ref": "#/components/schemas/CommonClose"
+          },
           "gaps": {
             "items": {
               "$ref": "#/components/schemas/ValuationGap"
@@ -618,6 +633,18 @@
               "unavailable"
             ],
             "title": "Status",
+            "type": "string"
+          },
+          "timing": {
+            "$ref": "#/components/schemas/PriceTiming"
+          },
+          "valued_at": {
+            "default": "latest",
+            "enum": [
+              "latest",
+              "close"
+            ],
+            "title": "Valued At",
             "type": "string"
           },
           "valued_count": {
@@ -1016,6 +1043,115 @@
           }
         },
         "title": "ApprovedArtifactOut",
+        "type": "object"
+      },
+      "ApproximatedHolding": {
+        "description": "A holding whose own prices are not, or not fully, behind the report's figures.",
+        "properties": {
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "market_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Market Value"
+          },
+          "reason": {
+            "enum": [
+              "no_price",
+              "short_history",
+              "before_listing"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "share_of_assets": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Of Assets"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          },
+          "trading_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trading Days"
+          },
+          "treatment": {
+            "enum": [
+              "counted_as_cash",
+              "left_out",
+              "last_close_used",
+              "option_unpriced",
+              "others_stand_in",
+              "others_stand_in_before_listing",
+              "history_starts_at_listing"
+            ],
+            "title": "Treatment",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "reason",
+          "treatment",
+          "explanation"
+        ],
+        "title": "ApproximatedHolding",
+        "type": "object"
+      },
+      "ApproximationsOut": {
+        "description": "How much of the account the report only approximates.",
+        "properties": {
+          "holdings": {
+            "items": {
+              "$ref": "#/components/schemas/ApproximatedHolding"
+            },
+            "title": "Holdings",
+            "type": "array"
+          },
+          "low_readings_withheld": {
+            "title": "Low Readings Withheld",
+            "type": "boolean"
+          },
+          "share_of_assets": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Of Assets"
+          }
+        },
+        "required": [
+          "holdings",
+          "low_readings_withheld"
+        ],
+        "title": "ApproximationsOut",
         "type": "object"
       },
       "ArtifactProvenanceOut": {
@@ -2880,6 +3016,143 @@
         "title": "ClassDefinitionOut",
         "type": "object"
       },
+      "CommonClose": {
+        "description": "The newest final close every stock, fund and coin has.",
+        "properties": {
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session"
+          }
+        },
+        "title": "CommonClose",
+        "type": "object"
+      },
+      "CommonExposureOut": {
+        "description": "What the holdings have in common, by their price moves alone. Shares are of the\nholdings' value: options count as the shares they move like, cash and the loan\ndo not count.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "benchmark": {
+            "title": "Benchmark",
+            "type": "string"
+          },
+          "contributors": {
+            "items": {
+              "$ref": "#/components/schemas/RiskContributor"
+            },
+            "title": "Contributors",
+            "type": "array"
+          },
+          "correlation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CorrelationByMarketDay"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holdings": {
+            "title": "Holdings",
+            "type": "integer"
+          },
+          "market": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MarketLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "integer"
+          },
+          "measured_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Share"
+          },
+          "not_measured": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Not Measured",
+            "type": "array"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/MovesTogether"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "pairs_among": {
+            "default": 0,
+            "title": "Pairs Among",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "enum": [
+              "measured",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "benchmark",
+          "holdings",
+          "measured"
+        ],
+        "title": "CommonExposureOut",
+        "type": "object"
+      },
       "CompareChange": {
         "additionalProperties": false,
         "properties": {
@@ -4213,6 +4486,50 @@
           "rho"
         ],
         "title": "CorrTopPair",
+        "type": "object"
+      },
+      "CorrelationByMarketDay": {
+        "description": "Average over the same pairs of holdings. Compare falling with rising days:\nany set of days picked by the market's move lowers a correlation by itself.",
+        "properties": {
+          "all_days": {
+            "title": "All Days",
+            "type": "number"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "days_down": {
+            "title": "Days Down",
+            "type": "integer"
+          },
+          "days_up": {
+            "title": "Days Up",
+            "type": "integer"
+          },
+          "down_days": {
+            "title": "Down Days",
+            "type": "number"
+          },
+          "pairs": {
+            "title": "Pairs",
+            "type": "integer"
+          },
+          "up_days": {
+            "title": "Up Days",
+            "type": "number"
+          }
+        },
+        "required": [
+          "all_days",
+          "down_days",
+          "up_days",
+          "days",
+          "days_down",
+          "days_up",
+          "pairs"
+        ],
+        "title": "CorrelationByMarketDay",
         "type": "object"
       },
       "CorrelationOut-Input": {
@@ -7500,6 +7817,39 @@
         "title": "Envelope[RiskExplainOutput]",
         "type": "object"
       },
+      "Envelope_RiskLimitStatus_": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskLimitStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[RiskLimitStatus]",
+        "type": "object"
+      },
       "Envelope_RiskPlanList_": {
         "additionalProperties": true,
         "properties": {
@@ -8457,6 +8807,43 @@
           "meta"
         ],
         "title": "Envelope[dict]",
+        "type": "object"
+      },
+      "Envelope_dict_str__str__": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[dict[str, str]]",
         "type": "object"
       },
       "Envelope_list_SavedPutPlan__": {
@@ -13127,6 +13514,145 @@
         "title": "LedgerYearOut",
         "type": "object"
       },
+      "LimitCheck": {
+        "properties": {
+          "account_saved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Saved"
+          },
+          "blocked_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked By",
+            "type": "array"
+          },
+          "change": {
+            "enum": [
+              "first_check",
+              "no_change",
+              "reached_limit",
+              "went_over",
+              "still_over",
+              "over_again",
+              "back_under",
+              "not_enough_data",
+              "limit_edited",
+              "method_changed"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_notice": {
+            "title": "Is Notice",
+            "type": "boolean"
+          },
+          "limit_usd": {
+            "title": "Limit Usd",
+            "type": "number"
+          },
+          "loss_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loss Usd"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "method_version": {
+            "title": "Method Version",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "remaining_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Usd"
+          },
+          "rule_version": {
+            "title": "Rule Version",
+            "type": "integer"
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          },
+          "shock_pct": {
+            "title": "Shock Pct",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "at_limit",
+              "over",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "change",
+          "session",
+          "limit_usd",
+          "shock_pct",
+          "rule_version",
+          "method_version",
+          "is_notice",
+          "checked_at"
+        ],
+        "title": "LimitCheck",
+        "type": "object"
+      },
       "LiquidityRow": {
         "properties": {
           "adv_30d": {
@@ -13813,6 +14339,50 @@
           "breach_multiple"
         ],
         "title": "MarginOut",
+        "type": "object"
+      },
+      "MarketLink": {
+        "description": "How strongly the holdings move with the market, before any loan or cash.",
+        "properties": {
+          "beta_before": {
+            "title": "Beta Before",
+            "type": "number"
+          },
+          "beta_now": {
+            "title": "Beta Now",
+            "type": "number"
+          },
+          "change": {
+            "enum": [
+              "more",
+              "less",
+              "about_the_same"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "days_before": {
+            "title": "Days Before",
+            "type": "integer"
+          },
+          "days_now": {
+            "title": "Days Now",
+            "type": "integer"
+          },
+          "explained": {
+            "title": "Explained",
+            "type": "number"
+          }
+        },
+        "required": [
+          "beta_now",
+          "days_now",
+          "beta_before",
+          "days_before",
+          "change",
+          "explained"
+        ],
+        "title": "MarketLink",
         "type": "object"
       },
       "MarketSnapshotOut": {
@@ -14549,6 +15119,39 @@
         "title": "MoversResponse",
         "type": "object"
       },
+      "MovesTogether": {
+        "properties": {
+          "a": {
+            "title": "A",
+            "type": "string"
+          },
+          "b": {
+            "title": "B",
+            "type": "string"
+          },
+          "correlation": {
+            "title": "Correlation",
+            "type": "number"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "share_of_holdings": {
+            "title": "Share Of Holdings",
+            "type": "number"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "correlation",
+          "days",
+          "share_of_holdings"
+        ],
+        "title": "MovesTogether",
+        "type": "object"
+      },
       "NewsHeadline": {
         "description": "Metadata ONLY \u2014 title/site/published/url, never the article body.",
         "properties": {
@@ -14710,6 +15313,77 @@
           "message"
         ],
         "title": "NotComputable",
+        "type": "object"
+      },
+      "NotCovered": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "option",
+              "unsupported_asset",
+              "no_shares",
+              "no_price",
+              "short_history"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "share_of_priced": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Share Of Priced"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          },
+          "trading_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trading Days"
+          }
+        },
+        "required": [
+          "ticker",
+          "reason"
+        ],
+        "title": "NotCovered",
+        "type": "object"
+      },
+      "OffSessionHolding": {
+        "description": "A holding priced on another day than the rest of the account.",
+        "properties": {
+          "market_value": {
+            "title": "Market Value",
+            "type": "number"
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "session",
+          "market_value"
+        ],
+        "title": "OffSessionHolding",
         "type": "object"
       },
       "OptionAnalyticsOut": {
@@ -15909,6 +16583,173 @@
         "title": "OptionsReportInput",
         "type": "object"
       },
+      "OutOfSampleCheck": {
+        "description": "Day-by-day check: each day's figure uses only prices before that day, for the\nweights too. It replays the share counts held now, so it is neither a record of\nthe account nor of figures shown at the time.",
+        "properties": {
+          "compared_with": {
+            "items": {
+              "$ref": "#/components/schemas/OutOfSampleFigure"
+            },
+            "title": "Compared With",
+            "type": "array"
+          },
+          "days_left_out": {
+            "default": 0,
+            "title": "Days Left Out",
+            "type": "integer"
+          },
+          "expected_breaches": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Breaches"
+          },
+          "first_test_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Test Day"
+          },
+          "last_test_day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Test Day"
+          },
+          "not_covered": {
+            "items": {
+              "$ref": "#/components/schemas/NotCovered"
+            },
+            "title": "Not Covered",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "shown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutOfSampleFigure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "checked",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "test_days": {
+            "default": 0,
+            "title": "Test Days",
+            "type": "integer"
+          },
+          "test_days_needed": {
+            "title": "Test Days Needed",
+            "type": "integer"
+          },
+          "training_days": {
+            "title": "Training Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "training_days",
+          "test_days_needed"
+        ],
+        "title": "OutOfSampleCheck",
+        "type": "object"
+      },
+      "OutOfSampleFigure": {
+        "description": "One way to state a 95% one-day loss, and how it did on days it had not seen.",
+        "properties": {
+          "average_quantile_loss": {
+            "title": "Average Quantile Loss",
+            "type": "number"
+          },
+          "breach_rate": {
+            "title": "Breach Rate",
+            "type": "number"
+          },
+          "breaches": {
+            "title": "Breaches",
+            "type": "integer"
+          },
+          "count": {
+            "enum": [
+              "in_line",
+              "too_many",
+              "too_few"
+            ],
+            "title": "Count",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "historical",
+              "normal",
+              "fixed"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "p_clustering": {
+            "title": "P Clustering",
+            "type": "number"
+          },
+          "p_count": {
+            "title": "P Count",
+            "type": "number"
+          }
+        },
+        "required": [
+          "method",
+          "breaches",
+          "breach_rate",
+          "average_quantile_loss",
+          "p_count",
+          "p_clustering",
+          "count"
+        ],
+        "title": "OutOfSampleFigure",
+        "type": "object"
+      },
       "OverviewPosition": {
         "properties": {
           "asset_class": {
@@ -16161,6 +17002,17 @@
             },
             "title": "Contributions",
             "type": "array"
+          },
+          "coverage": {
+            "default": "partial",
+            "enum": [
+              "whole",
+              "partial",
+              "mixed_prices",
+              "stale_prices"
+            ],
+            "title": "Coverage",
+            "type": "string"
           },
           "covers_whole_account": {
             "title": "Covers Whole Account",
@@ -17443,6 +18295,112 @@
           "as_of"
         ],
         "title": "PriceRow",
+        "type": "object"
+      },
+      "PriceTiming": {
+        "description": "WHEN the prices are from. Separate from ``status``, which only says\nwhether every holding has one: a price can exist and still be from another\nday than the others, and then there is no one moment the total describes.\n\nStocks, funds and coins only. Options carry no trade time (``untimed``).",
+        "properties": {
+          "alignment": {
+            "default": "none",
+            "enum": [
+              "one_session",
+              "mixed",
+              "none"
+            ],
+            "title": "Alignment",
+            "type": "string"
+          },
+          "freshness": {
+            "default": "unknown",
+            "enum": [
+              "current",
+              "behind",
+              "unknown"
+            ],
+            "title": "Freshness",
+            "type": "string"
+          },
+          "newest_session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Session"
+          },
+          "off_session": {
+            "items": {
+              "$ref": "#/components/schemas/OffSessionHolding"
+            },
+            "title": "Off Session",
+            "type": "array"
+          },
+          "oldest_session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Session"
+          },
+          "priced_count": {
+            "default": 0,
+            "title": "Priced Count",
+            "type": "integer"
+          },
+          "same_session_count": {
+            "default": 0,
+            "title": "Same Session Count",
+            "type": "integer"
+          },
+          "same_session_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Same Session Share"
+          },
+          "session": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session"
+          },
+          "sessions_behind": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sessions Behind"
+          },
+          "untimed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Untimed",
+            "type": "array"
+          }
+        },
+        "title": "PriceTiming",
         "type": "object"
       },
       "PricesResponse": {
@@ -20214,6 +21172,29 @@
         "title": "RiskCheck",
         "type": "object"
       },
+      "RiskContributor": {
+        "properties": {
+          "share_of_holdings": {
+            "title": "Share Of Holdings",
+            "type": "number"
+          },
+          "share_of_risk": {
+            "title": "Share Of Risk",
+            "type": "number"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "share_of_risk",
+          "share_of_holdings"
+        ],
+        "title": "RiskContributor",
+        "type": "object"
+      },
       "RiskDimension": {
         "additionalProperties": true,
         "description": "One risk dimension in the explainable cockpit. Every field is ASSEMBLED\nfrom numbers the report/score already computed \u2014 no new risk math. A\ndimension the book can't measure (no options, no liquidity data) ships\n``measurable=False`` + ``status='n/a'`` rather than a fake zero.",
@@ -20397,6 +21378,11 @@
             },
             "title": "Liquidity Outliers",
             "type": "array"
+          },
+          "low_readings_withheld": {
+            "default": false,
+            "title": "Low Readings Withheld",
+            "type": "boolean"
           },
           "metrics": {
             "$ref": "#/components/schemas/ExplainMetrics"
@@ -20620,6 +21606,219 @@
           "target_label"
         ],
         "title": "RiskFitOut",
+        "type": "object"
+      },
+      "RiskLimit": {
+        "properties": {
+          "consented_at": {
+            "format": "date-time",
+            "title": "Consented At",
+            "type": "string"
+          },
+          "currency": {
+            "const": "USD",
+            "default": "USD",
+            "title": "Currency",
+            "type": "string"
+          },
+          "frequency": {
+            "const": "each_close",
+            "default": "each_close",
+            "title": "Frequency",
+            "type": "string"
+          },
+          "max_loss_usd": {
+            "title": "Max Loss Usd",
+            "type": "number"
+          },
+          "scope": {
+            "const": "whole_account",
+            "default": "whole_account",
+            "title": "Scope",
+            "type": "string"
+          },
+          "shock_pct": {
+            "title": "Shock Pct",
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "shock_pct",
+          "max_loss_usd",
+          "consented_at",
+          "updated_at"
+        ],
+        "title": "RiskLimit",
+        "type": "object"
+      },
+      "RiskLimitIn": {
+        "additionalProperties": false,
+        "description": "Everything the user agrees to, stated in full. Nothing is filled in.",
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "currency": {
+            "const": "USD",
+            "title": "Currency",
+            "type": "string"
+          },
+          "frequency": {
+            "const": "each_close",
+            "title": "Frequency",
+            "type": "string"
+          },
+          "max_loss_usd": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Max Loss Usd",
+            "type": "number"
+          },
+          "scope": {
+            "const": "whole_account",
+            "title": "Scope",
+            "type": "string"
+          },
+          "shock_pct": {
+            "maximum": -0.01,
+            "minimum": -0.95,
+            "title": "Shock Pct",
+            "type": "number"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirmed",
+          "version",
+          "shock_pct",
+          "max_loss_usd",
+          "currency",
+          "scope",
+          "frequency"
+        ],
+        "title": "RiskLimitIn",
+        "type": "object"
+      },
+      "RiskLimitStatus": {
+        "properties": {
+          "account_saved_since": {
+            "default": false,
+            "title": "Account Saved Since",
+            "type": "boolean"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/LimitCheck"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "job_reported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Reported At"
+          },
+          "last_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LimitCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskLimit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "not_watching": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "no_limit",
+                  "paused",
+                  "job_not_reporting",
+                  "not_checked_recently"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Watching"
+          },
+          "portfolio_id": {
+            "title": "Portfolio Id",
+            "type": "string"
+          },
+          "unread": {
+            "items": {
+              "$ref": "#/components/schemas/LimitCheck"
+            },
+            "title": "Unread",
+            "type": "array"
+          },
+          "watching": {
+            "default": false,
+            "title": "Watching",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "portfolio_id"
+        ],
+        "title": "RiskLimitStatus",
         "type": "object"
       },
       "RiskMetricsOut": {
@@ -21262,6 +22461,16 @@
             ],
             "title": "Annual Volatility"
           },
+          "approximations": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApproximationsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "betas": {
             "additionalProperties": {
               "type": "number"
@@ -21279,6 +22488,16 @@
               }
             ],
             "title": "Cash Balance"
+          },
+          "common_exposure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommonExposureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "component_return": {
             "items": {
@@ -21686,6 +22905,16 @@
             ],
             "title": "Annual Volatility"
           },
+          "approximations": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApproximationsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "betas": {
             "additionalProperties": {
               "type": "number"
@@ -21703,6 +22932,16 @@
               }
             ],
             "title": "Cash Balance"
+          },
+          "common_exposure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommonExposureOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "component_return": {
             "items": {
@@ -22189,7 +23428,13 @@
               {
                 "enum": [
                   "analysis_failed",
-                  "run_expired"
+                  "reauthentication_required",
+                  "execution_expired",
+                  "portfolio_changed",
+                  "execution_version_changed",
+                  "run_expired",
+                  "no_market_data",
+                  "no_priced_holdings"
                 ],
                 "type": "string"
               },
@@ -22224,8 +23469,21 @@
               }
             ]
           },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
           "state": {
             "enum": [
+              "queued",
               "running",
               "completed",
               "failed",
@@ -22234,6 +23492,23 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "enum": [
+                  "queued",
+                  "capturing",
+                  "evaluating",
+                  "done"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
           },
           "updated_at": {
             "format": "date-time",
@@ -24322,6 +25597,11 @@
       "StartRun": {
         "additionalProperties": false,
         "properties": {
+          "background": {
+            "default": false,
+            "title": "Background",
+            "type": "boolean"
+          },
           "expected_portfolio_id": {
             "format": "uuid",
             "title": "Expected Portfolio Id",
@@ -25880,7 +27160,14 @@
         "type": "object"
       },
       "VarBacktestOut": {
+        "description": "``out_of_sample`` is the check. Every other field describes one sample: the loss\nfigure is estimated on the same days its breaches are counted on, so it cannot\nshow that the figure works.",
         "properties": {
+          "basis": {
+            "const": "in_sample",
+            "default": "in_sample",
+            "title": "Basis",
+            "type": "string"
+          },
           "breaches_95": {
             "default": 0,
             "title": "Breaches 95",
@@ -25984,6 +27271,16 @@
             "default": 0,
             "title": "N Days",
             "type": "integer"
+          },
+          "out_of_sample": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OutOfSampleCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "var_95": {
             "anyOf": [
@@ -26784,7 +28081,7 @@
     },
     "/api/v1/account/overview": {
       "get": {
-        "description": "``prices=close`` values the account at the last completed close, as the\ncomparison does, so an amount typed from this answer is one it accepts.",
+        "description": "``prices=close`` values every stock, fund and coin on the newest close they\nall have, as the comparison does, so an amount typed from this answer is one\nit accepts. ``valuation.common_close`` names who is in the way when there is\nno such day.",
         "operationId": "account_overview_endpoint_api_v1_account_overview_get",
         "parameters": [
           {
@@ -28328,6 +29625,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RunOut_"
+                }
+              }
+            },
+            "description": "Queued or running"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -28426,6 +29733,126 @@
           }
         },
         "summary": "Cancel Run",
+        "tags": [
+          "copilot"
+        ]
+      }
+    },
+    "/api/v1/copilot/runs/{run_id}/events": {
+      "get": {
+        "description": "Read-only status of a background check. Closing it stops watching and\nnothing else. The result is read with the normal GET.",
+        "operationId": "watch_run_api_v1_copilot_runs__run_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Expected Portfolio Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "last-event-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {}
+            },
+            "description": "Status changes"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Watch Run",
+        "tags": [
+          "copilot"
+        ]
+      }
+    },
+    "/api/v1/copilot/runs/{run_id}/resume": {
+      "post": {
+        "description": "Run an interrupted background check again, or start one that is stored\nbut was never picked up. At most two attempts, and never a second check.",
+        "operationId": "resume_run_api_v1_copilot_runs__run_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RunOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RunOut_"
+                }
+              }
+            },
+            "description": "Queued or running"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Run",
         "tags": [
           "copilot"
         ]
@@ -31126,6 +32553,324 @@
         ]
       }
     },
+    "/api/v1/risk/limits/run": {
+      "post": {
+        "description": "Answers at once: a pass can outlast the proxy's patience. Its counts are\nin the log, and a failed one is reported there as an error.",
+        "operationId": "run_endpoint_api_v1_risk_limits_run_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-risk-monitor-token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Risk-Monitor-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_dict_str__str__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start one pass over the due limits",
+        "tags": [
+          "risk-limits"
+        ]
+      }
+    },
+    "/api/v1/risk/limits/{portfolio_id}": {
+      "delete": {
+        "operationId": "delete_endpoint_api_v1_risk_limits__portfolio_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskLimitStatus_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop watching and remove the limit with everything recorded for it",
+        "tags": [
+          "risk-limits"
+        ]
+      },
+      "get": {
+        "operationId": "read_endpoint_api_v1_risk_limits__portfolio_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskLimitStatus_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The watched limit, whether it is really watched, and its checks",
+        "tags": [
+          "risk-limits"
+        ]
+      },
+      "put": {
+        "operationId": "save_endpoint_api_v1_risk_limits__portfolio_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiskLimitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskLimitStatus_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agree to have a limit watched, or change it",
+        "tags": [
+          "risk-limits"
+        ]
+      }
+    },
+    "/api/v1/risk/limits/{portfolio_id}/notices/{check_id}/read": {
+      "post": {
+        "operationId": "read_notice_endpoint_api_v1_risk_limits__portfolio_id__notices__check_id__read_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskLimitStatus_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark one notice as read",
+        "tags": [
+          "risk-limits"
+        ]
+      }
+    },
+    "/api/v1/risk/limits/{portfolio_id}/pause": {
+      "post": {
+        "operationId": "pause_endpoint_api_v1_risk_limits__portfolio_id__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskLimitStatus_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop checking without forgetting the limit",
+        "tags": [
+          "risk-limits"
+        ]
+      }
+    },
+    "/api/v1/risk/limits/{portfolio_id}/resume": {
+      "post": {
+        "operationId": "resume_endpoint_api_v1_risk_limits__portfolio_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskLimitStatus_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check again after the next close",
+        "tags": [
+          "risk-limits"
+        ]
+      }
+    },
     "/api/v1/risk/plans": {
       "get": {
         "operationId": "list_plans_endpoint_api_v1_risk_plans_get",
@@ -31652,7 +33397,7 @@
     },
     "/api/v1/risk/var_backtest": {
       "post": {
-        "description": "Gaussian 1-day VaR vs how often the realised daily loss actually breached\nit over the trailing window, plus the empirical return distribution.\nDeterministic, no credits.",
+        "description": "``out_of_sample`` states a 1-day loss for every day from the year before it, for\ntoday's share counts at the close before that day, and counts how often the day was\nworse. The other fields are in-sample: a bell curve fitted to the trailing days, how\noften those same days passed it, and their distribution. Deterministic, no credits.",
         "operationId": "var_backtest_endpoint_api_v1_risk_var_backtest_post",
         "responses": {
           "200": {
@@ -31666,7 +33411,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Backtest the portfolio's 1-day VaR vs realised breaches",
+        "summary": "Check the 1-day loss figure on days it had not seen",
         "tags": [
           "risk"
         ]

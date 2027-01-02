@@ -374,14 +374,88 @@ def test_analyze_route_includes_scenario_grid(test_client, mint_token, monkeypat
     assert sc["as_of"] == "2026-06-13"
 
 
-@pytest.mark.parametrize("strike,mark", [(150.0, 3.0), (152.5, None)])
-def test_a_neighbouring_strike_is_never_priced_as_the_users_contract(monkeypatch, strike, mark):
+# ── looking a contract up ─────────────────────────────────────────────
+
+_LISTED = "2030-06-21"
+
+
+@pytest.fixture
+def yahoo(monkeypatch):
+    """Yahoo's option list, one answer per new ``Ticker``. An answer is the
+    expiries it lists, or an error."""
     import pandas as pd
 
-    from backend.app.services.options_analytics import _default_chain_row
-
     calls = pd.DataFrame({"strike": [145.0, 150.0, 155.0], "lastPrice": [5.0, 3.0, 1.0]})
-    ticker = SimpleNamespace(option_chain=lambda expiry: SimpleNamespace(calls=calls, puts=None))
-    monkeypatch.setattr("yfinance.Ticker", lambda symbol: ticker)
-    row = _default_chain_row("AAPL", "2030-06-21", "call", strike)
-    assert (row and row["last_price"]) == mark
+    state = SimpleNamespace(answers=[], asked=0)
+
+    class Ticker:
+        def __init__(self, symbol):
+            self.answer = state.answers[min(state.asked, len(state.answers) - 1)]
+            state.asked += 1
+
+        @property
+        def options(self):
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return self.answer
+
+        def option_chain(self, expiry):
+            assert expiry in self.answer
+            return SimpleNamespace(calls=calls, puts=calls.iloc[:0])
+
+    monkeypatch.setattr("yfinance.Ticker", Ticker)
+    return state
+
+
+def _look_up(strike=150.0, expiry=_LISTED):
+    return oa._default_chain_row("AAA", expiry, "call", strike)
+
+
+@pytest.mark.parametrize("strike,mark", [(150.0, 3.0), (152.5, None)])
+def test_a_neighbouring_strike_is_never_priced_as_the_users_contract(yahoo, strike, mark):
+    yahoo.answers = [(_LISTED,)]
+    assert _look_up(strike).get("last_price") == mark
+
+
+@pytest.mark.parametrize("first", [(), RuntimeError("connection reset")])
+def test_an_empty_or_broken_first_answer_is_asked_for_once_more(yahoo, first):
+    yahoo.answers = [first, (_LISTED,)]
+    assert _look_up()["last_price"] == 3.0
+    assert yahoo.asked == 2
+
+
+@pytest.mark.parametrize("always", [(), RuntimeError("connection reset")])
+def test_two_useless_answers_say_nothing_about_the_contract(yahoo, always):
+    yahoo.answers = [always]
+    assert _look_up() is None
+    assert yahoo.asked == 2
+
+
+def test_a_contract_the_exchange_does_not_list_is_not_asked_for_twice(yahoo):
+    yahoo.answers = [(_LISTED,)]
+    assert _look_up(strike=152.5) == {}
+    assert _look_up(expiry="2030-07-19") == {}
+    assert yahoo.asked == 2
+
+
+def test_a_first_answer_that_timed_out_is_not_waited_for_again(yahoo, monkeypatch):
+    clock = iter([0.0, 30.0])
+    monkeypatch.setattr(oa, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    yahoo.answers = [RuntimeError("timed out"), (_LISTED,)]
+    assert _look_up() is None
+    assert yahoo.asked == 1
+
+
+@pytest.mark.parametrize(
+    "row, lookup",
+    [
+        (None, "failed"),
+        ({}, "not_listed"),
+        ({"strike": 100.0, "bid": None, "ask": None, "last_price": None}, "no_quote"),
+        ({"strike": 100.0, "bid": 9.8, "ask": 10.2, "last_price": None}, "priced"),
+    ],
+)
+def test_a_result_says_how_its_price_lookup_ended(row, lookup):
+    result = oa.analyze_contract(_spec(), spot_fn=_spot, chain_fn=lambda *_: row)
+    assert result["lookup"] == lookup
+    assert (result["source"] == "stale_eod") == (lookup == "priced")

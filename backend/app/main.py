@@ -10,11 +10,14 @@ module (``core/`` for cross-cutting concerns, ``api/v1/`` for routes).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import signal
 import sys
+import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -45,6 +48,7 @@ from .api.v1 import (
     reports,
     research,
     risk,
+    risk_limits,
     risk_plans,
     share_cards,
 )
@@ -83,7 +87,9 @@ class MetricsMiddleware:
     as raw ASGI (not Starlette's ``BaseHTTPMiddleware``) on purpose: that base
     class buffers the response body.
     This wrapper only intercepts ``http.response.start`` to read the status and
-    times the call — the body bytes stream straight through untouched."""
+    times the call — the body bytes stream straight through untouched. For an
+    event stream that is the time until it opened: it stays open for minutes by
+    design, which is not latency."""
 
     def __init__(self, app) -> None:
         self.app = app
@@ -95,11 +101,14 @@ class MetricsMiddleware:
         from .services import metrics
 
         start = time.perf_counter()
-        status = {"code": 500}
+        status = {"code": 500, "opened": None}
 
         async def _send(message):
             if message.get("type") == "http.response.start":
                 status["code"] = message.get("status", 500)
+                kind = dict(message.get("headers") or ()).get(b"content-type", b"")
+                if kind.startswith(b"text/event-stream"):
+                    status["opened"] = time.perf_counter()
             await send(message)
 
         try:
@@ -114,7 +123,7 @@ class MetricsMiddleware:
                 scope.get("method", "?"),
                 path,
                 status["code"],
-                (time.perf_counter() - start) * 1000.0,
+                ((status["opened"] or time.perf_counter()) - start) * 1000.0,
             )
 
 
@@ -159,14 +168,45 @@ def _maybe_init_sentry(settings) -> None:
         pass
 
 
-@asynccontextmanager
-async def _lifespan(app):
-    from .services.copilot_jobs import Dispatcher
+@contextmanager
+def _streams_end_on_stop(watchers):
+    """uvicorn lets open responses finish before it runs the shutdown half of
+    the lifespan, and a stream that never ends would hold it there until the
+    container is killed. So the streams are ended by the stop signal itself."""
+    if threading.current_thread() is not threading.main_thread():
+        yield  # signals belong to the main thread; a test server has none
+        return
+    loop = asyncio.get_running_loop()
 
-    app.state.copilot_dispatcher = Dispatcher()
+    def stop(number, frame):
+        loop.call_soon_threadsafe(watchers.close)
+        previous[number](number, frame)
+
+    previous = {}
+    for number in (signal.SIGTERM, signal.SIGINT):
+        handler = signal.getsignal(number)
+        if callable(handler):
+            previous[number] = handler
+            signal.signal(number, stop)
     try:
         yield
     finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+
+
+@asynccontextmanager
+async def _lifespan(app):
+    from .services.copilot_jobs import Dispatcher
+    from .services.run_events import RunWatchers
+
+    watchers = app.state.run_watchers = RunWatchers()
+    app.state.copilot_dispatcher = Dispatcher(notify=watchers.publish)
+    try:
+        with _streams_end_on_stop(watchers):
+            yield
+    finally:
+        watchers.close()
         app.state.copilot_dispatcher.shutdown()
 
 
@@ -207,6 +247,7 @@ def create_app() -> FastAPI:
     app.include_router(public_risk.router)
     app.include_router(risk.router)
     app.include_router(risk_plans.router)
+    app.include_router(risk_limits.router)
     app.include_router(share_cards.router)
     app.include_router(portfolios.router)
     app.include_router(ledger.router)

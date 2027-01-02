@@ -1,12 +1,13 @@
 "use client";
 
-/** What a run found: plain sentences first, then the same table every time. */
+/** What a run found: the account as it is next to the change, then in words. */
 
 import { day } from "@/lib/account-format";
 import type { AccountComparison, PlanResult } from "@/lib/account-schemas";
 import { type CompareColumn, CompareTable, MoreNumbers } from "@/components/simulate/compare-table";
 import { moved, sameAmount, useMoney } from "@/components/simulate/parts";
 import { SavePlan } from "@/components/simulate/save-plan";
+import { DetailSection } from "@/components/ui/detail-section";
 import { describePlan, everyHoldingIn, isComparable, isExampleData } from "@/lib/whatif";
 import { tickerLabel } from "@/lib/crypto-assets";
 
@@ -39,7 +40,7 @@ export function CompareResult({
   }
   const { snapshot } = comparison;
   const toleranceOnly = comparison.plans.every((p) => p.kind === "preference_only");
-  const name = (i: number) => (comparison.plans.length > 1 ? `Option ${i + 1}` : "With the change");
+  const name = (i: number) => (comparison.plans.length > 1 ? `Option ${i + 1}` : "Your change");
   const columns: CompareColumn[] = [
     { key: "keep", title: "Keep current", side: comparison.baseline, showDifferences: false },
     ...comparison.plans.map((plan, i) => ({
@@ -56,13 +57,10 @@ export function CompareResult({
         <ToleranceResult comparison={comparison} />
       ) : (
         <>
-          <ul className="space-y-4">
+          <ul className="text-sm">
             {comparison.plans.map((plan, i) => (
-              <li key={plan.result_id} className="space-y-1">
-                <p className="text-sm font-medium">
-                  {name(i)}: <span className="font-normal">{describePlan(plan.plan, money.usd)}</span>
-                </p>
-                <Summary comparison={comparison} plan={plan} />
+              <li key={plan.result_id}>
+                <span className="font-medium">{name(i)}:</span> {describePlan(plan.plan, money.usd)}
               </li>
             ))}
           </ul>
@@ -72,34 +70,21 @@ export function CompareResult({
             limitUsd={comparison.loss_limit_usd}
             stacked={stacked}
           />
+          <div className="space-y-2">
+            {comparison.plans.map((plan, i) => (
+              <Summary
+                key={plan.result_id}
+                comparison={comparison}
+                plan={plan}
+                option={comparison.plans.length > 1 ? name(i) : undefined}
+              />
+            ))}
+            <p className="text-sm text-muted-foreground">
+              Keeping things as they are is a fine answer too. {likeForLike(columns.slice(1))}
+            </p>
+          </div>
         </>
       )}
-
-      <div className="space-y-1 text-sm text-muted-foreground">
-        <p>Fees and tax are not included.</p>
-        {!snapshot.borrowing_rate_known && (
-          <p>Your borrowing rate is unknown, so any difference in loan interest is not shown.</p>
-        )}
-        <p>{likeForLike(columns.slice(1))}</p>
-        <p>
-          Prices from {day(snapshot.price_as_of)}.
-          {snapshot.observations > 0 &&
-            ` Past risk is measured from ${day(snapshot.history_start)}, ${snapshot.observations} trading days.`}
-          {snapshot.observations > 0 && newListings(snapshot)}
-        </p>
-      </div>
-
-      <details className="rounded-xl border border-border px-4">
-        <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium">More numbers and limits</summary>
-        <div className="space-y-4 pb-4">
-          <MoreNumbers columns={columns} stacked={stacked} />
-          <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
-            {comparison.limitations.map((text) => (
-              <li key={text}>{money.text(text)}</li>
-            ))}
-          </ul>
-        </div>
-      </details>
 
       {comparison.plans.map((plan, i) =>
         plan.kind === "same_account" && isComparable(comparison, plan) ? (
@@ -113,6 +98,26 @@ export function CompareResult({
           />
         ) : null,
       )}
+
+      <p className="text-sm text-muted-foreground">
+        Prices from {day(snapshot.price_as_of)}. Fees and tax are not included.
+        {!snapshot.borrowing_rate_known &&
+          " Your borrowing rate is unknown, so any difference in loan interest is not shown."}
+        {snapshot.observations > 0 && newListings(snapshot)}
+      </p>
+      <DetailSection title="More numbers and limits">
+        <MoreNumbers columns={columns} stacked={stacked} />
+        {snapshot.observations > 0 && (
+          <p className="text-sm text-muted-foreground">
+            Past risk is measured from {day(snapshot.history_start)}, {snapshot.observations} trading days.
+          </p>
+        )}
+        <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
+          {comparison.limitations.map((text) => (
+            <li key={text}>{money.text(text)}</li>
+          ))}
+        </ul>
+      </DetailSection>
     </div>
   );
 }
@@ -127,11 +132,22 @@ function likeForLike(changed: CompareColumn[]): string {
     : `Only ${same.map((c) => c.title).join(" and ")} can be compared with your account like for like.`;
 }
 
-function Summary({ comparison, plan }: { comparison: AccountComparison; plan: PlanResult }) {
+function Summary({
+  comparison,
+  plan,
+  option,
+}: {
+  comparison: AccountComparison;
+  plan: PlanResult;
+  /** Which of two options this is about. */
+  option: string | undefined;
+}) {
   const money = useMoney();
+  const about = option && <span className="font-medium">{option}: </span>;
   if (!isComparable(comparison, plan)) {
     return (
       <p className="text-sm">
+        {about}
         This cannot be compared with your account, so no difference is shown.
         {plan.not_comparable_reason ? ` ${money.text(plan.not_comparable_reason)}` : ""}
       </p>
@@ -151,6 +167,7 @@ function Summary({ comparison, plan }: { comparison: AccountComparison; plan: Pl
   const lead = `If ${every} ${moved(comparison.shock_pct)},`;
   return (
     <p className="text-sm leading-relaxed">
+      {about}
       {sameAmount(now, then)
         ? `This does not change the result. ${lead} the ${word} is still ${amount(now)}.`
         : word === "loss" && then > now

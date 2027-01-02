@@ -64,8 +64,10 @@ export interface paths {
         };
         /**
          * Account value, price change of the current holdings, and one plain price move
-         * @description ``prices=close`` values the account at the last completed close, as the
-         *     comparison does, so an amount typed from this answer is one it accepts.
+         * @description ``prices=close`` values every stock, fund and coin on the newest close they
+         *     all have, as the comparison does, so an amount typed from this answer is one
+         *     it accepts. ``valuation.common_close`` names who is in the way when there is
+         *     no such day.
          */
         get: operations["account_overview_endpoint_api_v1_account_overview_get"];
         put?: never;
@@ -738,6 +740,48 @@ export interface paths {
         put?: never;
         /** Cancel Run */
         post: operations["cancel_run_api_v1_copilot_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/copilot/runs/{run_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watch Run
+         * @description Read-only status of a background check. Closing it stops watching and
+         *     nothing else. The result is read with the normal GET.
+         */
+        get: operations["watch_run_api_v1_copilot_runs__run_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/copilot/runs/{run_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Run
+         * @description Run an interrupted background check again, or start one that is stored
+         *     but was never picked up. At most two attempts, and never a second check.
+         */
+        post: operations["resume_run_api_v1_copilot_runs__run_id__resume_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2081,6 +2125,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/risk/limits/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start one pass over the due limits
+         * @description Answers at once: a pass can outlast the proxy's patience. Its counts are
+         *     in the log, and a failed one is reported there as an error.
+         */
+        post: operations["run_endpoint_api_v1_risk_limits_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/risk/limits/{portfolio_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The watched limit, whether it is really watched, and its checks */
+        get: operations["read_endpoint_api_v1_risk_limits__portfolio_id__get"];
+        /** Agree to have a limit watched, or change it */
+        put: operations["save_endpoint_api_v1_risk_limits__portfolio_id__put"];
+        post?: never;
+        /** Stop watching and remove the limit with everything recorded for it */
+        delete: operations["delete_endpoint_api_v1_risk_limits__portfolio_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/risk/limits/{portfolio_id}/notices/{check_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark one notice as read */
+        post: operations["read_notice_endpoint_api_v1_risk_limits__portfolio_id__notices__check_id__read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/risk/limits/{portfolio_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop checking without forgetting the limit */
+        post: operations["pause_endpoint_api_v1_risk_limits__portfolio_id__pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/risk/limits/{portfolio_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check again after the next close */
+        post: operations["resume_endpoint_api_v1_risk_limits__portfolio_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/risk/plans": {
         parameters: {
             query?: never;
@@ -2303,10 +2438,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Backtest the portfolio's 1-day VaR vs realised breaches
-         * @description Gaussian 1-day VaR vs how often the realised daily loss actually breached
-         *     it over the trailing window, plus the empirical return distribution.
-         *     Deterministic, no credits.
+         * Check the 1-day loss figure on days it had not seen
+         * @description ``out_of_sample`` states a 1-day loss for every day from the year before it, for
+         *     today's share counts at the close before that day, and counts how often the day was
+         *     worse. The other fields are in-sample: a bell curve fitted to the trailing days, how
+         *     often those same days passed it, and their distribution. Deterministic, no credits.
          */
         post: operations["var_backtest_endpoint_api_v1_risk_var_backtest_post"];
         delete?: never;
@@ -2483,6 +2619,13 @@ export interface components {
             positions?: components["schemas"]["OverviewPosition"][];
             price_change: components["schemas"]["HoldingsPriceChange"];
             scenario?: components["schemas"]["ParallelShock"] | null;
+            /** Scenarios */
+            scenarios?: components["schemas"]["ParallelShock"][];
+            /**
+             * Snapshot Id
+             * @default
+             */
+            snapshot_id?: string;
             valuation: components["schemas"]["AccountValuation"];
         };
         /** AccountPlanReview */
@@ -2556,6 +2699,7 @@ export interface components {
             as_of?: string | null;
             /** Cash */
             cash: number;
+            common_close?: components["schemas"]["CommonClose"];
             /** Gaps */
             gaps?: components["schemas"]["ValuationGap"][];
             /** Gross Assets */
@@ -2583,6 +2727,13 @@ export interface components {
              * @enum {string}
              */
             status: "complete" | "partial" | "unavailable";
+            timing?: components["schemas"]["PriceTiming"];
+            /**
+             * Valued At
+             * @default latest
+             * @enum {string}
+             */
+            valued_at?: "latest" | "close";
             /** Valued Count */
             valued_count: number;
         };
@@ -2705,6 +2856,44 @@ export interface components {
             /** Match */
             match?: boolean | null;
             provenance?: components["schemas"]["ArtifactProvenanceOut"] | null;
+        };
+        /**
+         * ApproximatedHolding
+         * @description A holding whose own prices are not, or not fully, behind the report's figures.
+         */
+        ApproximatedHolding: {
+            /** Explanation */
+            explanation: string;
+            /** Market Value */
+            market_value?: number | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "no_price" | "short_history" | "before_listing";
+            /** Share Of Assets */
+            share_of_assets?: number | null;
+            /** Ticker */
+            ticker: string;
+            /** Trading Days */
+            trading_days?: number | null;
+            /**
+             * Treatment
+             * @enum {string}
+             */
+            treatment: "counted_as_cash" | "left_out" | "last_close_used" | "option_unpriced" | "others_stand_in" | "others_stand_in_before_listing" | "history_starts_at_listing";
+        };
+        /**
+         * ApproximationsOut
+         * @description How much of the account the report only approximates.
+         */
+        ApproximationsOut: {
+            /** Holdings */
+            holdings: components["schemas"]["ApproximatedHolding"][];
+            /** Low Readings Withheld */
+            low_readings_withheld: boolean;
+            /** Share Of Assets */
+            share_of_assets?: number | null;
         };
         /**
          * ArtifactProvenanceOut
@@ -3429,6 +3618,54 @@ export interface components {
             /** Label */
             label: string;
         };
+        /**
+         * CommonClose
+         * @description The newest final close every stock, fund and coin has.
+         */
+        CommonClose: {
+            /** Missing */
+            missing?: string[];
+            /** Session */
+            session?: string | null;
+        };
+        /**
+         * CommonExposureOut
+         * @description What the holdings have in common, by their price moves alone. Shares are of the
+         *     holdings' value: options count as the shares they move like, cash and the loan
+         *     do not count.
+         */
+        CommonExposureOut: {
+            /** As Of */
+            as_of?: string | null;
+            /** Benchmark */
+            benchmark: string;
+            /** Contributors */
+            contributors?: components["schemas"]["RiskContributor"][];
+            correlation?: components["schemas"]["CorrelationByMarketDay"] | null;
+            /** Holdings */
+            holdings: number;
+            market?: components["schemas"]["MarketLink"] | null;
+            /** Measured */
+            measured: number;
+            /** Measured Share */
+            measured_share?: number | null;
+            /** Not Measured */
+            not_measured?: string[];
+            /** Pairs */
+            pairs?: components["schemas"]["MovesTogether"][];
+            /**
+             * Pairs Among
+             * @default 0
+             */
+            pairs_among?: number;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "measured" | "unavailable";
+        };
         /** CompareChange */
         CompareChange: {
             /** Amount */
@@ -3950,6 +4187,27 @@ export interface components {
             b: string;
             /** Rho */
             rho: number;
+        };
+        /**
+         * CorrelationByMarketDay
+         * @description Average over the same pairs of holdings. Compare falling with rising days:
+         *     any set of days picked by the market's move lowers a correlation by itself.
+         */
+        CorrelationByMarketDay: {
+            /** All Days */
+            all_days: number;
+            /** Days */
+            days: number;
+            /** Days Down */
+            days_down: number;
+            /** Days Up */
+            days_up: number;
+            /** Down Days */
+            down_days: number;
+            /** Pairs */
+            pairs: number;
+            /** Up Days */
+            up_days: number;
         };
         /**
          * CorrelationOut
@@ -4917,6 +5175,14 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** Envelope[RiskLimitStatus] */
+        Envelope_RiskLimitStatus_: {
+            data?: components["schemas"]["RiskLimitStatus"] | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
         /** Envelope[RiskPlanList] */
         Envelope_RiskPlanList_: {
             data?: components["schemas"]["RiskPlanList"] | null;
@@ -5146,6 +5412,17 @@ export interface components {
             /** Data */
             data?: {
                 [key: string]: unknown;
+            } | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** Envelope[dict[str, str]] */
+        Envelope_dict_str__str__: {
+            /** Data */
+            data?: {
+                [key: string]: string;
             } | null;
             error?: components["schemas"]["ErrorOut"] | null;
             meta: components["schemas"]["MetaOut"];
@@ -6759,6 +7036,50 @@ export interface components {
             /** Year */
             year: number;
         };
+        /** LimitCheck */
+        LimitCheck: {
+            /** Account Saved */
+            account_saved?: boolean | null;
+            /** Blocked By */
+            blocked_by?: string[];
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "first_check" | "no_change" | "reached_limit" | "went_over" | "still_over" | "over_again" | "back_under" | "not_enough_data" | "limit_edited" | "method_changed";
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Id */
+            id: string;
+            /** Is Notice */
+            is_notice: boolean;
+            /** Limit Usd */
+            limit_usd: number;
+            /** Loss Usd */
+            loss_usd?: number | null;
+            /** Message */
+            message?: string | null;
+            /** Method Version */
+            method_version: string;
+            /** Reason */
+            reason?: string | null;
+            /** Remaining Usd */
+            remaining_usd?: number | null;
+            /** Rule Version */
+            rule_version: number;
+            /** Session */
+            session: string;
+            /** Shock Pct */
+            shock_pct: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "at_limit" | "over" | "unknown";
+        };
         /** LiquidityRow */
         LiquidityRow: {
             /** Adv 30D */
@@ -6955,6 +7276,27 @@ export interface components {
             utilisation_after: number | null;
             /** Utilisation Before */
             utilisation_before: number | null;
+        };
+        /**
+         * MarketLink
+         * @description How strongly the holdings move with the market, before any loan or cash.
+         */
+        MarketLink: {
+            /** Beta Before */
+            beta_before: number;
+            /** Beta Now */
+            beta_now: number;
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "more" | "less" | "about_the_same";
+            /** Days Before */
+            days_before: number;
+            /** Days Now */
+            days_now: number;
+            /** Explained */
+            explained: number;
         };
         /** MarketSnapshotOut */
         MarketSnapshotOut: {
@@ -7202,6 +7544,19 @@ export interface components {
             /** Unusual Volume */
             unusual_volume?: components["schemas"]["MoverRowOut"][];
         };
+        /** MovesTogether */
+        MovesTogether: {
+            /** A */
+            a: string;
+            /** B */
+            b: string;
+            /** Correlation */
+            correlation: number;
+            /** Days */
+            days: number;
+            /** Share Of Holdings */
+            share_of_holdings: number;
+        };
         /**
          * NewsHeadline
          * @description Metadata ONLY — title/site/published/url, never the article body.
@@ -7247,6 +7602,32 @@ export interface components {
             contract?: string | null;
             /** Message */
             message: string;
+        };
+        /** NotCovered */
+        NotCovered: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "option" | "unsupported_asset" | "no_shares" | "no_price" | "short_history";
+            /** Share Of Priced */
+            share_of_priced?: number | null;
+            /** Ticker */
+            ticker: string;
+            /** Trading Days */
+            trading_days?: number | null;
+        };
+        /**
+         * OffSessionHolding
+         * @description A holding priced on another day than the rest of the account.
+         */
+        OffSessionHolding: {
+            /** Market Value */
+            market_value: number;
+            /** Session */
+            session: string;
+            /** Ticker */
+            ticker: string;
         };
         /** OptionAnalyticsOut */
         OptionAnalyticsOut: {
@@ -7683,6 +8064,74 @@ export interface components {
         OptionsReportInput: {
             analysis: components["schemas"]["OptionAnalyzeResponse-Input"];
         };
+        /**
+         * OutOfSampleCheck
+         * @description Day-by-day check: each day's figure uses only prices before that day, for the
+         *     weights too. It replays the share counts held now, so it is neither a record of
+         *     the account nor of figures shown at the time.
+         */
+        OutOfSampleCheck: {
+            /** Compared With */
+            compared_with?: components["schemas"]["OutOfSampleFigure"][];
+            /**
+             * Days Left Out
+             * @default 0
+             */
+            days_left_out?: number;
+            /** Expected Breaches */
+            expected_breaches?: number | null;
+            /** First Test Day */
+            first_test_day?: string | null;
+            /** Last Test Day */
+            last_test_day?: string | null;
+            /** Not Covered */
+            not_covered?: components["schemas"]["NotCovered"][];
+            /** Notes */
+            notes?: string[];
+            /** Reason */
+            reason?: string | null;
+            shown?: components["schemas"]["OutOfSampleFigure"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "checked" | "unavailable";
+            /**
+             * Test Days
+             * @default 0
+             */
+            test_days?: number;
+            /** Test Days Needed */
+            test_days_needed: number;
+            /** Training Days */
+            training_days: number;
+        };
+        /**
+         * OutOfSampleFigure
+         * @description One way to state a 95% one-day loss, and how it did on days it had not seen.
+         */
+        OutOfSampleFigure: {
+            /** Average Quantile Loss */
+            average_quantile_loss: number;
+            /** Breach Rate */
+            breach_rate: number;
+            /** Breaches */
+            breaches: number;
+            /**
+             * Count
+             * @enum {string}
+             */
+            count: "in_line" | "too_many" | "too_few";
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "historical" | "normal" | "fixed";
+            /** P Clustering */
+            p_clustering: number;
+            /** P Count */
+            p_count: number;
+        };
         /** OverviewPosition */
         OverviewPosition: {
             /**
@@ -7765,6 +8214,12 @@ export interface components {
             cash_usd?: number;
             /** Contributions */
             contributions?: components["schemas"]["ScenarioContribution"][];
+            /**
+             * Coverage
+             * @default partial
+             * @enum {string}
+             */
+            coverage?: "whole" | "partial" | "mixed_prices" | "stale_prices";
             /** Covers Whole Account */
             covers_whole_account: boolean;
             /**
@@ -8239,6 +8694,52 @@ export interface components {
             source?: string;
             /** Ticker */
             ticker: string;
+        };
+        /**
+         * PriceTiming
+         * @description WHEN the prices are from. Separate from ``status``, which only says
+         *     whether every holding has one: a price can exist and still be from another
+         *     day than the others, and then there is no one moment the total describes.
+         *
+         *     Stocks, funds and coins only. Options carry no trade time (``untimed``).
+         */
+        PriceTiming: {
+            /**
+             * Alignment
+             * @default none
+             * @enum {string}
+             */
+            alignment?: "one_session" | "mixed" | "none";
+            /**
+             * Freshness
+             * @default unknown
+             * @enum {string}
+             */
+            freshness?: "current" | "behind" | "unknown";
+            /** Newest Session */
+            newest_session?: string | null;
+            /** Off Session */
+            off_session?: components["schemas"]["OffSessionHolding"][];
+            /** Oldest Session */
+            oldest_session?: string | null;
+            /**
+             * Priced Count
+             * @default 0
+             */
+            priced_count?: number;
+            /**
+             * Same Session Count
+             * @default 0
+             */
+            same_session_count?: number;
+            /** Same Session Share */
+            same_session_share?: number | null;
+            /** Session */
+            session?: string | null;
+            /** Sessions Behind */
+            sessions_behind?: number | null;
+            /** Untimed */
+            untimed?: string[];
         };
         /**
          * PricesResponse
@@ -9214,6 +9715,15 @@ export interface components {
             /** Summary */
             summary: string;
         };
+        /** RiskContributor */
+        RiskContributor: {
+            /** Share Of Holdings */
+            share_of_holdings: number;
+            /** Share Of Risk */
+            share_of_risk: number;
+            /** Ticker */
+            ticker: string;
+        };
         /**
          * RiskDimension
          * @description One risk dimension in the explainable cockpit. Every field is ASSEMBLED
@@ -9283,6 +9793,11 @@ export interface components {
             };
             /** Liquidity Outliers */
             liquidity_outliers?: components["schemas"]["ExplainLiquidity"][];
+            /**
+             * Low Readings Withheld
+             * @default false
+             */
+            low_readings_withheld?: boolean;
             metrics?: components["schemas"]["ExplainMetrics"];
             /** Overall Score */
             overall_score?: number | null;
@@ -9363,6 +9878,104 @@ export interface components {
             status: "above" | "aligned" | "below" | "unavailable";
             /** Target Label */
             target_label: string;
+        };
+        /** RiskLimit */
+        RiskLimit: {
+            /**
+             * Consented At
+             * Format: date-time
+             */
+            consented_at: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency?: "USD";
+            /**
+             * Frequency
+             * @default each_close
+             * @constant
+             */
+            frequency?: "each_close";
+            /** Max Loss Usd */
+            max_loss_usd: number;
+            /**
+             * Scope
+             * @default whole_account
+             * @constant
+             */
+            scope?: "whole_account";
+            /** Shock Pct */
+            shock_pct: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "paused";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * RiskLimitIn
+         * @description Everything the user agrees to, stated in full. Nothing is filled in.
+         */
+        RiskLimitIn: {
+            /** Confirmed */
+            confirmed: boolean;
+            /**
+             * Currency
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Frequency
+             * @constant
+             */
+            frequency: "each_close";
+            /** Max Loss Usd */
+            max_loss_usd: number;
+            /**
+             * Scope
+             * @constant
+             */
+            scope: "whole_account";
+            /** Shock Pct */
+            shock_pct: number;
+            /** Version */
+            version: number;
+        };
+        /** RiskLimitStatus */
+        RiskLimitStatus: {
+            /**
+             * Account Saved Since
+             * @default false
+             */
+            account_saved_since?: boolean;
+            /** History */
+            history?: components["schemas"]["LimitCheck"][];
+            /** Job Reported At */
+            job_reported_at?: string | null;
+            last_check?: components["schemas"]["LimitCheck"] | null;
+            limit?: components["schemas"]["RiskLimit"] | null;
+            /** Message */
+            message?: string | null;
+            /** Not Watching */
+            not_watching?: ("off" | "no_limit" | "paused" | "job_not_reporting" | "not_checked_recently") | null;
+            /** Portfolio Id */
+            portfolio_id: string;
+            /** Unread */
+            unread?: components["schemas"]["LimitCheck"][];
+            /**
+             * Watching
+             * @default false
+             */
+            watching?: boolean;
         };
         /** RiskMetricsOut */
         RiskMetricsOut: {
@@ -9607,12 +10220,14 @@ export interface components {
             annual_return?: number | null;
             /** Annual Volatility */
             annual_volatility?: number | null;
+            approximations?: components["schemas"]["ApproximationsOut"] | null;
             /** Betas */
             betas?: {
                 [key: string]: number;
             };
             /** Cash Balance */
             cash_balance?: number | null;
+            common_exposure?: components["schemas"]["CommonExposureOut"] | null;
             /** Component Return */
             component_return?: components["schemas"]["ComponentReturnRow"][];
             /** Component Var Pct */
@@ -9709,12 +10324,14 @@ export interface components {
             annual_return?: number | null;
             /** Annual Volatility */
             annual_volatility?: number | null;
+            approximations?: components["schemas"]["ApproximationsOut"] | null;
             /** Betas */
             betas?: {
                 [key: string]: number;
             };
             /** Cash Balance */
             cash_balance?: number | null;
+            common_exposure?: components["schemas"]["CommonExposureOut"] | null;
             /** Component Return */
             component_return?: components["schemas"]["ComponentReturnRow"][];
             /** Component Var Pct */
@@ -9844,7 +10461,7 @@ export interface components {
              */
             created_at: string;
             /** Error Code */
-            error_code?: ("analysis_failed" | "run_expired") | null;
+            error_code?: ("analysis_failed" | "reauthentication_required" | "execution_expired" | "portfolio_changed" | "execution_version_changed" | "run_expired" | "no_market_data" | "no_priced_holdings") | null;
             /**
              * Expires At
              * Format: date-time
@@ -9861,11 +10478,15 @@ export interface components {
              */
             portfolio_id: string;
             result?: components["schemas"]["RiskCheck-Output"] | null;
+            /** Revision */
+            revision?: number | null;
             /**
              * State
              * @enum {string}
              */
-            state: "running" | "completed" | "failed" | "cancelled" | "interrupted";
+            state: "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
+            /** Step */
+            step?: ("queued" | "capturing" | "evaluating" | "done") | null;
             /**
              * Updated At
              * Format: date-time
@@ -10673,6 +11294,11 @@ export interface components {
         /** StartRun */
         StartRun: {
             /**
+             * Background
+             * @default false
+             */
+            background?: boolean;
+            /**
              * Expected Portfolio Id
              * Format: uuid
              */
@@ -11210,8 +11836,19 @@ export interface components {
             /** Net Flow Usd */
             net_flow_usd?: number | null;
         };
-        /** VarBacktestOut */
+        /**
+         * VarBacktestOut
+         * @description ``out_of_sample`` is the check. Every other field describes one sample: the loss
+         *     figure is estimated on the same days its breaches are counted on, so it cannot
+         *     show that the figure works.
+         */
         VarBacktestOut: {
+            /**
+             * Basis
+             * @default in_sample
+             * @constant
+             */
+            basis?: "in_sample";
             /**
              * Breaches 95
              * @default 0
@@ -11243,6 +11880,7 @@ export interface components {
              * @default 0
              */
             n_days?: number;
+            out_of_sample?: components["schemas"]["OutOfSampleCheck"] | null;
             /** Var 95 */
             var_95?: number | null;
             /** Var 99 */
@@ -12692,6 +13330,15 @@ export interface operations {
                     "application/json": components["schemas"]["Envelope_RunOut_"];
                 };
             };
+            /** @description Queued or running */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RunOut_"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -12747,6 +13394,81 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RunOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    watch_run_api_v1_copilot_runs__run_id__events_get: {
+        parameters: {
+            query: {
+                expected_portfolio_id: string;
+            };
+            header?: {
+                "last-event-id"?: string | null;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Status changes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_run_api_v1_copilot_runs__run_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RunOut_"];
+                };
+            };
+            /** @description Queued or running */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14778,6 +15500,228 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_dict_"];
+                };
+            };
+        };
+    };
+    run_endpoint_api_v1_risk_limits_run_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-risk-monitor-token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_dict_str__str__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_endpoint_api_v1_risk_limits__portfolio_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLimitStatus_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_endpoint_api_v1_risk_limits__portfolio_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskLimitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLimitStatus_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_endpoint_api_v1_risk_limits__portfolio_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLimitStatus_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_notice_endpoint_api_v1_risk_limits__portfolio_id__notices__check_id__read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLimitStatus_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_endpoint_api_v1_risk_limits__portfolio_id__pause_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLimitStatus_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_endpoint_api_v1_risk_limits__portfolio_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLimitStatus_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

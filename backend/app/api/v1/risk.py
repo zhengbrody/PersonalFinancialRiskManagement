@@ -29,6 +29,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -47,6 +48,7 @@ from ...schemas.risk import (
     BenchmarkRow,
     BenchmarksOut,
     BestDiversifier,
+    CommonExposureOut,
     ComponentReturnRow,
     ComponentVarRow,
     ConcentrationOut,
@@ -85,6 +87,8 @@ from ...schemas.risk_alerts import RiskAlertsInput, RiskAlertsOutput
 from ...schemas.risk_explain import RiskExplainInput, RiskExplainOutput
 from ...schemas.score_changes import ScoreChangeReport, ScoreChangeRequest
 from ...services import _common as _common_holdings
+from ...services.account_overview import price_timing_note
+from ...services.approximated_holdings import approximated_holdings
 from ...services.confidence import price_coverage
 from ...services.leverage import MAX_LEVERAGE as _MAX_LEVERAGE
 from ...services.leverage import leverage_factor as _leverage_factor
@@ -666,16 +670,26 @@ def _cents(value: float | None) -> float | None:
     return None if value is None else round(value, 2)
 
 
-def account_value(context, *, option_results: list[dict] | None, prices: dict | None = None):
-    """Value an ``ActivePortfolioContext`` at current prices.
+def account_value(
+    context,
+    *,
+    option_results: list[dict] | None,
+    prices: dict | None = None,
+    valued_at: Literal["latest", "close"] = "latest",
+):
+    """Value an ``ActivePortfolioContext`` at current prices, or at the newest
+    close all its holdings share.
 
     The one valuation behind the account overview, the score's account figures,
-    the risk report and the ledger. Fetches prices unless they are supplied."""
+    the risk report and the ledger. Fetches prices unless they are supplied.
+
+    A total can come from prices of different days. Before saying anything about
+    the whole account with it, check ``days.problem``."""
     from ...services.account_valuation import value_account
 
     holdings = context.holdings
     if prices is None:
-        prices = current_price_map(_priceable_tickers(holdings))
+        prices = current_price_map(_priceable_tickers(holdings), intraday=valued_at == "latest")
     return value_account(
         holdings,
         prices=prices,
@@ -683,6 +697,7 @@ def account_value(context, *, option_results: list[dict] | None, prices: dict | 
         cash=context.cash_balance,
         margin_loan=context.margin_loan,
         now=datetime.now(timezone.utc),
+        valued_at=valued_at,
     )
 
 
@@ -703,10 +718,11 @@ def account_net_equity(context) -> float | None:
     return _cents(_finite_float(value.net_equity))
 
 
-def current_price_map(tickers: list[str]) -> dict:
+def current_price_map(tickers: list[str], *, intraday: bool = True) -> dict:
     """``market_data.LatestPrice`` by ticker: price, its exact time and the
     closes behind it. A ticker without a price is absent, and an unreachable
-    source is an empty map rather than an error."""
+    source is an empty map rather than an error. ``intraday=False`` asks for
+    closes only, without the minute prices."""
     from ...services import market_data
 
     cap = market_data.MAX_TICKERS_PER_CALL
@@ -716,7 +732,9 @@ def current_price_map(tickers: list[str]) -> dict:
         try:
             # A year back: "its last price is from March" tells the user more than
             # "no price", which reads as a wrong symbol.
-            rows = market_data.get_latest_prices(known[start : start + cap], days=365)
+            rows = market_data.get_latest_prices(
+                known[start : start + cap], days=365, intraday=intraday
+            )
         except Exception as exc:  # noqa: BLE001 - unpriced, not a failure
             _log.warning("risk.current_prices_failed reason=%s", type(exc).__name__)
             continue
@@ -1004,6 +1022,7 @@ def score_from_active_endpoint(
         option_penalty=option_penalty,
         risk_preference=resolved_profile.value,
         risk_preference_source=resolved_profile.source,
+        price_days=value.days,
     )
 
     return ok(response.model_dump(), request=request, started_at=started)
@@ -1193,6 +1212,7 @@ def _risk_outlook_out(
             margin_unavailable=margin.margin_unavailable_reason(
                 holdings, priced=priced, margin_loan=m.margin_loan
             ),
+            timing_note=price_timing_note(value),
         )
     except Exception as exc:  # noqa: BLE001 - never sink the score
         _log.warning("risk_outlook.failed err=%s", type(exc).__name__)
@@ -1467,6 +1487,28 @@ def _rolling_volatility_block(
         return None
 
 
+def _common_exposure_block(
+    dp, report, weights: dict[str, float], out: RiskReportOut, approximations
+) -> CommonExposureOut | None:
+    """What the holdings have in common, from what the engine already fetched."""
+    from ...services.common_exposure import common_exposure
+
+    try:
+        market = None if report.benchmark_missing else dp.get_benchmark_returns(["SPY"])["SPY"]
+        unpriced = approximations.holdings if approximations else []
+        return common_exposure(
+            dp.get_asset_returns()[list(dp.get_daily_returns().columns)],
+            weights,
+            market,
+            {row.ticker: row.pct for row in out.component_var_pct},
+            benchmark="SPY",
+            unvalued=[h.ticker for h in unpriced if h.ticker not in weights],
+        )
+    except Exception as exc:  # noqa: BLE001 - an extras block must never sink the report
+        _log.warning("common_exposure.failed reason=%s", type(exc).__name__)
+        return None
+
+
 def _one_day_downside(
     price_frame, weights: dict[str, float], *, risk_scale: float
 ) -> tuple[float | None, float | None, float | None]:
@@ -1609,6 +1651,14 @@ def _option_results_from_holdings(holdings: dict) -> list[dict] | None:
         return None
 
 
+def _option_rows(holdings: dict, option_results: list[dict] | None) -> dict[str, dict]:
+    """The analytics row of each option holding that has one, keyed like ``holdings``."""
+    parsed = [key for key, h in (holdings or {}).items() if _option_specs_from_holdings({key: h})]
+    if option_results is None or len(option_results) != len(parsed):
+        return {}
+    return dict(zip(parsed, option_results))
+
+
 def _option_values(holdings: dict, option_results: list[dict] | None) -> dict[str, float | None]:
     """Signed market value per option row, keyed like ``holdings``.
 
@@ -1617,11 +1667,9 @@ def _option_values(holdings: dict, option_results: list[dict] | None) -> dict[st
     values: dict[str, float | None] = {
         key: None for key, holding in (holdings or {}).items() if _is_option_holding(holding)
     }
-    parsed = [key for key in values if _option_specs_from_holdings({key: holdings[key]})]
-    if option_results is not None and len(option_results) == len(parsed):
-        for key, row in zip(parsed, option_results):
-            if row.get("source") != "theoretical_fallback":
-                values[key] = _finite_float(row.get("market_value"))
+    for key, row in _option_rows(holdings, option_results).items():
+        if row.get("source") != "theoretical_fallback":
+            values[key] = _finite_float(row.get("market_value"))
     return values
 
 
@@ -2079,6 +2127,7 @@ def compute_active_report(
     *,
     active_context=None,
     resolved_profile=None,
+    progress=None,
 ) -> RiskReportOut:
     """Build the full ``RiskReport`` (VaR/CVaR, factor betas, stress
     test, component VaR, liquidity) using real adjusted-close prices
@@ -2086,7 +2135,10 @@ def compute_active_report(
 
     Heavier than /score_from_active (Monte Carlo + factor regressions
     against SPY/QQQ/GLD/TLT/IWM/VTV — fetches their history too). The
-    file-cached market_data layer absorbs the cold-cache latency."""
+    file-cached market_data layer absorbs the cold-cache latency.
+
+    ``progress`` is told "capturing" when prices are about to be read and
+    "evaluating" when the calculation is about to start."""
     from ...services import risk_profile
 
     if resolved_profile is None:
@@ -2112,6 +2164,8 @@ def compute_active_report(
 
     from ...services import market_data
 
+    if progress:
+        progress("capturing")
     price_prov: dict = {}
     try:
         price_frame = market_data.get_price_history(
@@ -2181,6 +2235,8 @@ def compute_active_report(
     except Exception as exc:  # pragma: no cover - import guard
         raise server_error("Risk engine modules unavailable.", reason=str(exc)) from exc
 
+    if progress:
+        progress("evaluating")
     try:
         dp = DataProvider(weights=weights, holdings=holdings_for_engine)
         engine = RiskEngine(
@@ -2214,12 +2270,34 @@ def compute_active_report(
             + ", ".join(h.ticker for h in value.gaps)
             + ", so the account's value, return and distance to a margin call are not shown."
         )
+    timing_note = price_timing_note(value)
+    if timing_note:
+        notes.append(
+            f"{timing_note} The account's value is an estimate, and the distance to a margin "
+            "call is not shown."
+        )
     if report.observations < 60:
         notes.append(
             f"Only {report.observations} trading days of price history; "
             "annualized risk estimates are low-confidence."
         )
-    coverage = price_coverage(value, price_prov.get("by_ticker") or {}, report.too_new)
+    coverage = price_coverage(
+        value, price_prov.get("by_ticker") or {}, [*report.too_new, *report.unusable]
+    )
+    modelled = {k for k, r in _option_rows(holdings, option_results).items() if r.get("greeks")}
+    approximations = approximated_holdings(
+        value, report, weights, modelled if option_note else frozenset()
+    )
+    rolling_volatility = _rolling_volatility_block(
+        price_frame, weights, risk_scale=risk_scale, history_days=body.history_days
+    )
+    if (
+        approximations
+        and approximations.low_readings_withheld
+        and rolling_volatility
+        and rolling_volatility.state == "calm"
+    ):
+        rolling_volatility = rolling_volatility.model_copy(update={"state": "normal"})
     out = out.model_copy(
         update={
             "risk_preference": resolved_profile.value,
@@ -2235,9 +2313,9 @@ def compute_active_report(
             ),
             "component_return": _component_return_rows(price_frame, weights),
             "correlation": _correlation_block(report, weights, price_frame),
-            "rolling_volatility": _rolling_volatility_block(
-                price_frame, weights, risk_scale=risk_scale, history_days=body.history_days
-            ),
+            "rolling_volatility": rolling_volatility,
+            "approximations": approximations,
+            "common_exposure": _common_exposure_block(dp, report, weights, out, approximations),
             "financing_resilience": financing,
         }
     )
@@ -2320,7 +2398,8 @@ def compute_active_report(
                         priced=set(value.stocks),
                         margin_loan=margin_loan,
                     )
-                    is None,
+                    is None
+                    and value.days.problem is None,
                 ),
             }
         )
@@ -2721,16 +2800,17 @@ def historical_scenarios_endpoint(
 
 @router.post(
     "/var_backtest",
-    summary="Backtest the portfolio's 1-day VaR vs realised breaches",
+    summary="Check the 1-day loss figure on days it had not seen",
     response_model=Envelope[VarBacktestOut],
 )
 def var_backtest_endpoint(
     request: Request,
     user: AuthedUser = Depends(require_user),
 ):
-    """Gaussian 1-day VaR vs how often the realised daily loss actually breached
-    it over the trailing window, plus the empirical return distribution.
-    Deterministic, no credits."""
+    """``out_of_sample`` states a 1-day loss for every day from the year before it, for
+    today's share counts at the close before that day, and counts how often the day was
+    worse. The other fields are in-sample: a bell curve fitted to the trailing days, how
+    often those same days passed it, and their distribution. Deterministic, no credits."""
     started = time.perf_counter()
     from ...services import var_backtest as svc
 

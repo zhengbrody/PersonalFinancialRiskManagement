@@ -44,4 +44,18 @@ describe("DiversificationCard", () => {
     render(<DiversificationCard correlation={corr({ avg_pairwise: avg as number })} />);
     expect(screen.getByText(phrase)).toBeInTheDocument();
   });
+
+  it("draws no comfort from the part it could measure", () => {
+    render(<DiversificationCard correlation={corr({ avg_pairwise: 0.2 })} notMeasured={["HALT"]} />);
+    expect(screen.getByText(/HALT is not among them/)).toHaveTextContent(
+      "does not show that your account is spread out",
+    );
+    expect(screen.queryByText(/meaningful diversification/i)).not.toBeInTheDocument();
+    expect(document.querySelector(".text-success")).toBeNull();
+  });
+
+  it("still warns about holdings that move as one", () => {
+    render(<DiversificationCard correlation={corr({ avg_pairwise: 0.8 })} notMeasured={["HALT"]} />);
+    expect(screen.getByText(/move largely as one block/i)).toBeInTheDocument();
+  });
 });

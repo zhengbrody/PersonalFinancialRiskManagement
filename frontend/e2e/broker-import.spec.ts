@@ -20,6 +20,8 @@ test.describe("broker import", () => {
   test.beforeEach(async ({ page }) => {
     mkdirSync(SHOTS, { recursive: true });
     await seedSession(page);
+    // The made-up option runs to January 2028; after that the import leaves it out.
+    await page.clock.setFixedTime(new Date("2026-12-18T17:00:00Z"));
   });
 
   test("upload → review → confirm → rows in the form", async ({ page }, testInfo) => {

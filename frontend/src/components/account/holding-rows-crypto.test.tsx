@@ -11,7 +11,6 @@ vi.mock("@/lib/account-queries", async (original) => ({
   ...(await original<typeof import("@/lib/account-queries")>()),
   useAccountOverview: (id: string, shock: number) => ({
     data: (reshape ?? withCoins)(overviewOf(id, shock) as unknown as AccountOverview),
-    isPending: false,
     isError: false,
     isFetching: false,
   }),
@@ -73,7 +72,7 @@ function openRow(name: RegExp) {
 describe("a coin holding", () => {
   it("is named by the server's coin name and labelled Crypto", () => {
     const o = withCoins(plain());
-    render(<HoldingRows overview={o} scenario={o} scenarioFailed={false} />);
+    render(<HoldingRows overview={o} scenarioFailed={false} />);
     const btc = screen.getByRole("button", { name: /^Bitcoin \(BTC\) Crypto/ });
     expect(within(btc).getByText("Crypto")).toBeInTheDocument();
     // A stock gets no label.
@@ -82,7 +81,7 @@ describe("a coin holding", () => {
 
   it("shows a fraction of a coin and a fraction-of-a-cent price in full", () => {
     const o = withCoins(plain());
-    render(<HoldingRows overview={o} scenario={o} scenarioFailed={false} />);
+    render(<HoldingRows overview={o} scenarioFailed={false} />);
     expect(openRow(/^Bitcoin/)).toHaveTextContent("0.00012345 at $97,123.45");
     const shib = openRow(/^Shiba Inu/);
     expect(shib).toHaveTextContent("15,000,000 at $0.0000123");
@@ -93,7 +92,7 @@ describe("a coin holding", () => {
 
   it("has no company research link, while a stock keeps it", () => {
     const o = withCoins(plain());
-    render(<HoldingRows overview={o} scenario={o} scenarioFailed={false} />);
+    render(<HoldingRows overview={o} scenarioFailed={false} />);
     const btc = openRow(/^Bitcoin/);
     expect(within(btc).queryByRole("link", { name: "Price history and facts" })).toBeNull();
     expect(within(btc).getByRole("link", { name: "Test a change" })).toBeInTheDocument();
@@ -106,21 +105,21 @@ describe("a coin holding", () => {
 
   it("is still a coin when an older server sends no asset class", () => {
     const o = withCoins(plain(), [coin({ asset_class: "security", display_name: null, display_symbol: null })]);
-    render(<HoldingRows overview={o} scenario={o} scenarioFailed={false} />);
+    render(<HoldingRows overview={o} scenarioFailed={false} />);
     const btc = openRow(/^Bitcoin \(BTC\) Crypto/);
     expect(within(btc).queryByRole("link", { name: "Price history and facts" })).toBeNull();
   });
 
   it("says coins move with stocks in the price move", () => {
     const o = withCoins(plain());
-    render(<HoldingRows overview={o} scenario={o} scenarioFailed={false} />);
+    render(<HoldingRows overview={o} scenarioFailed={false} />);
     expect(screen.getByRole("button", { name: "If stocks and coins fell 10%" })).toBeInTheDocument();
     expect(openRow(/^Bitcoin/)).toHaveTextContent("If all your stocks and coins fell 10%");
   });
 
   it("leaves a coin-free account's wording as it was", () => {
     const o = plain();
-    render(<HoldingRows overview={o} scenario={o} scenarioFailed={false} />);
+    render(<HoldingRows overview={o} scenarioFailed={false} />);
     expect(screen.getByRole("button", { name: "If stocks fell 10%" })).toBeInTheDocument();
   });
 
@@ -131,7 +130,7 @@ describe("a coin holding", () => {
       scenario_pnl_usd: null, gap: "unsupported_asset",
     });
     const o = withCoins(plain(), [unsupported]);
-    render(<HoldingRows overview={o} scenario={o} scenarioFailed={false} />);
+    render(<HoldingRows overview={o} scenarioFailed={false} />);
     expect(screen.getByRole("button", { name: "If stocks fell 10%" })).toBeInTheDocument();
   });
 });
@@ -150,7 +149,9 @@ describe("what is known when a holding has no value", () => {
 
 describe("the price move with coins", () => {
   it("asks about stocks and coins", () => {
-    render(<ScenarioCheck portfolioId="pf1" />);
+    render(
+      <ScenarioCheck portfolioId="pf1" overview={withCoins(plain())} failed={false} busy={false} onRetry={() => {}} />,
+    );
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("If all your stocks and coins fell 10%");
   });
 });

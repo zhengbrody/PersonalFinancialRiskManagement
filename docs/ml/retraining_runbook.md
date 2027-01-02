@@ -85,6 +85,14 @@ approval. It closes itself once a retrain PR merges. Before this check existed
 the only signal was `freshness`, 21 days later — which is how the 2026-11-16,
 -23 and -30 retrains were all lost before anyone was told.
 
+**If a required check fails on the retrain PR, first see whether `main` passes
+the same check today.** A test that depends on the date can turn `main` red with
+nobody touching it, and the retrain PR then fails for the same reason: its
+waiting runs use the code of the day it was opened, so approving or re-running
+them does not help. Fix `main` first, then choose **Update branch** on the PR so
+that it gets new runs. If the next weekly run is due sooner, leave the PR: it is
+replaced by one that starts from the fixed `main`.
+
 ## How to retrain (locally, reproducible)
 
 ```bash

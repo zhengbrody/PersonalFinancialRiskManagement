@@ -1,6 +1,6 @@
 "use client";
 
-/** One input and one timeline for questions and foreground risk checks. */
+/** One input and one timeline for questions and risk checks. */
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,6 +9,7 @@ import { CopilotPut } from "@/components/copilot-put";
 import { CopilotCandidates } from "@/components/copilot-candidates";
 import { CopilotAnswerCard } from "@/components/copilot-answer";
 import { CopilotRiskCheck } from "@/components/copilot-risk-check";
+import { CopilotBackgroundCheck } from "@/components/copilot-background-check";
 import { CopilotChangeForm, CopilotChangeResult } from "@/components/copilot-change";
 import { CopilotFundingPlans } from "./copilot-funding-plans";
 import { emptyChange } from "@/lib/copilot-compare";
@@ -109,7 +110,7 @@ function Conversation({
     if (!thread.turns.length) return;
     if (nearBottom.current && !document.activeElement?.closest("form")) {
       anchor.current?.scrollIntoView?.({ behavior: "smooth", block: "end" });
-    } else if (!thread.pending) setNewResult(true);
+    } else if (!thread.turns.some((t) => t.status === "running")) setNewResult(true);
   }, [thread.turns, thread.pending]);
 
   function send(text: string) {
@@ -160,7 +161,8 @@ function Conversation({
                   key={q}
                   type="button"
                   variant="outline"
-                  size="sm"
+                  size="wrap"
+                  className="min-h-9 px-3 py-1 text-left"
                   disabled={disabled}
                   onClick={() => send(q)}
                 >
@@ -193,7 +195,13 @@ function Conversation({
                 receiptEvicted={turn.receiptEvicted}
                 verification={turn.verification} verificationPending={turn.verificationPending} verificationError={turn.verificationError} />
             )}
-            {turn.status === "running" && (
+            {turn.status === "running" && turn.background && (
+              <CopilotBackgroundCheck background={turn.background} error={turn.error}
+                onWatch={(watching) => thread.background.watch(turn, watching)}
+                onCancel={() => thread.background.cancel(turn)}
+                onStartAgain={() => thread.background.resume(turn)} />
+            )}
+            {turn.status === "running" && !turn.background && (
               <div
                 role="status"
                 className="rounded-xl border border-border p-4 text-sm"
@@ -252,6 +260,12 @@ function Conversation({
                       ? "Stopped waiting. No result was added. Server computation may finish in the background."
                       : "This request was interrupted. It was not automatically restarted.")}
                 </p>
+                {turn.background && turn.status === "interrupted" && (
+                  <Button type="button" size="sm" disabled={disabled} className="mr-2"
+                    onClick={() => thread.background.resume(turn)}>
+                    Resume
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="sm"
@@ -259,9 +273,9 @@ function Conversation({
                   disabled={disabled}
                   onClick={() => send(turn.question)}
                 >
-                  Try again
+                  {turn.background ? "Start a new check" : "Try again"}
                 </Button>
-                {turn.runId && (
+                {turn.runId && !turn.background && (
                   <div className="flex flex-wrap gap-2">
                     <Button type="button" size="sm" variant="outline" disabled={disabled}
                       onClick={() => thread.retrieve(turn)}>

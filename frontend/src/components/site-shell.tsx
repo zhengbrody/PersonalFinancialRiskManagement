@@ -174,7 +174,7 @@ export function SiteShell({ children }: { children: React.ReactNode }) {
             aria-current={
               isWorkspaceRoute(pathname, item.href) ? "page" : undefined
             }
-            className="flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-xs font-medium text-muted-foreground aria-[current=page]:text-primary"
+            className="flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-[min(0.75rem,4vw)] font-medium leading-4 text-muted-foreground aria-[current=page]:text-primary"
           >
             <WorkspaceIcon name={item.icon} />
             {item.label}

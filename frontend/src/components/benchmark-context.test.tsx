@@ -45,6 +45,23 @@ describe("BenchmarkContext", () => {
     expect(screen.getByText("Sharpe")).toBeInTheDocument();
   });
 
+  it.each([
+    [false, true],
+    [true, false],
+  ])("with part of the account not measured (%s), better than the market is green: %s", async (incomplete, green) => {
+    const spy = { name: "SPY", annual_return: 0.12, annual_volatility: 0.16, sharpe_ratio: 0.7, max_drawdown: -0.2 };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      mockJson({ data: { as_of: "2026-06-03", benchmarks: [spy] }, error: null }),
+    );
+    renderWithQuery(
+      <BenchmarkContext mine={{ ...MINE, annual_volatility: 0.05 }} incomplete={incomplete} />,
+    );
+    const volatility = await screen.findByText("5.0%");
+    expect(volatility.className.includes("emerald")).toBe(green);
+    // A worse figure stays marked either way.
+    expect(screen.getByText("-25.0%").className).toContain("amber");
+  });
+
   it("renders nothing when benchmarks are empty (fail-soft)", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       mockJson({ data: { as_of: null, benchmarks: [] }, error: null }),

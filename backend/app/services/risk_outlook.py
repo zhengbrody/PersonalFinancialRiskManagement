@@ -52,12 +52,16 @@ def build_risk_outlook(
     margin_loan: float,
     has_options: bool,
     margin_unavailable: Optional[UnavailableReason],
+    timing_note: Optional[str] = None,
 ) -> RiskOutlookOut:
     """Assemble the outlook.
 
     ``data_supported`` is the shared confidence gate (``directional_allowed``).
     ``history_complete`` means every holding is priced and inside the volatility.
     ``securities`` is the market value of priced holdings, without cash or options.
+    ``timing_note`` says the prices are from different days or too old. The
+    swings stay, as rough figures; how close the loan is to a margin call is a
+    statement about one moment, so it is not made.
     """
     equity = securities + cash - margin_loan
     reason: Optional[SwingUnavailableReason] = None
@@ -85,8 +89,11 @@ def build_risk_outlook(
         margin_loan=margin_loan,
         bad_month_usd=swings[-1].bad_usd if swings else None,
         unavailable=margin_unavailable,
+        one_moment=timing_note is None,
     )
     notes = [_NORMAL_NOTE] if swings else []
+    if timing_note:
+        notes.insert(0, f"{timing_note} {_rough(margin.status, margin_unavailable)}")
     if margin.decline_to_call_pct is not None:
         notes.append(_MARGIN_NOTE)
     return RiskOutlookOut(
@@ -97,6 +104,12 @@ def build_risk_outlook(
         margin=margin,
         notes=notes,
     )
+
+
+def _rough(margin_status: str, margin_unavailable: Optional[UnavailableReason]) -> str:
+    if margin_status == "unavailable" and margin_unavailable is None:
+        return "These dollar figures are rough, and the distance to a margin call is not estimated."
+    return "These dollar figures are rough."
 
 
 def _swing(days: int, annual_usd: float, equity: float, *, max_loss: float) -> SwingOut:
@@ -119,6 +132,7 @@ def _margin_distance(
     margin_loan: float,
     bad_month_usd: Optional[float],
     unavailable: Optional[UnavailableReason],
+    one_moment: bool,
 ) -> MarginDistanceOut:
     if unavailable:
         return MarginDistanceOut(status="unavailable", unavailable_reason=unavailable)
@@ -127,7 +141,9 @@ def _margin_distance(
     if decline is None:
         return MarginDistanceOut(status="none" if cushion.status == "none" else "unavailable")
     if decline >= 1:
-        return MarginDistanceOut(status="covered_by_cash")
+        return MarginDistanceOut(status="covered_by_cash")  # whatever the prices are
+    if not one_moment:
+        return MarginDistanceOut(status="unavailable")
     if decline <= 0:
         return MarginDistanceOut(status="below_line", decline_to_call_pct=0.0)
     if bad_month_usd is None:

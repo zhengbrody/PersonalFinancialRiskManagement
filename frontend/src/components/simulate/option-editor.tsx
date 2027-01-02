@@ -62,7 +62,8 @@ export function OptionEditor({
       <Button
         type="button"
         variant="ghost"
-        className="h-11 px-0 text-primary"
+        size="wrap"
+        className="px-0 text-left text-primary"
         onClick={() => onChange({ ...draft, rows: [...draft.rows, emptyRow()] })}
       >
         + Change another holding too

@@ -134,9 +134,26 @@ export function incompleteError(book: Book) {
   };
 }
 
-export function overview(book: Book, shock: number) {
+/** At the last close every holding has, which is what the comparison uses. */
+export function overview(book: Book, shock: number, close = "2026-12-14") {
   const gaps = book.gaps ?? [];
   const partial = gaps.length > 0;
+  const move = (size: number) => {
+    const { scenario_pnl_usd: pnl, scenario_pct_of_net_equity: pct, net_equity_after_scenario: after } = side(book, size, null);
+    return {
+      shock_pct: size,
+      covers_whole_account: !partial,
+      coverage: partial ? "partial" : "whole",
+      pnl_usd: pnl,
+      pct_of_net_equity: partial ? null : pct,
+      net_equity_after: partial ? null : after,
+      contributions: Object.entries(book.stocks).map(([ticker, v]) => ({ ticker, pnl_usd: cents(v * size) })),
+      other_usd: 0,
+      cash_usd: 0,
+      debt_usd: 0,
+      excluded: gaps.map((g) => g.ticker),
+    };
+  };
   const now = side(book, shock, null);
   const names = Object.entries(book.stocks);
   return {
@@ -151,8 +168,15 @@ export function overview(book: Book, shock: number) {
       cash: book.cash,
       margin_loan: book.loan,
       option_value: null,
-      as_of: "2026-12-14",
+      as_of: close,
       price_basis: "close",
+      valued_at: "close",
+      timing: {
+        alignment: "one_session", session: close, oldest_session: close, newest_session: close,
+        sessions_behind: 0, freshness: "current", priced_count: names.length, same_session_count: names.length,
+        same_session_share: partial ? null : 1, off_session: [], untimed: [],
+      }, // prettier-ignore
+      common_close: partial ? { session: null, missing: ["ZZZ"] } : { session: close, missing: [] as string[] },
       quote_time: null,
       holdings_count: names.length + gaps.length,
       valued_count: names.length,
@@ -163,22 +187,12 @@ export function overview(book: Book, shock: number) {
       total_count: names.length + gaps.length, excluded: [], unavailable_reason: "no_prior_close",
     }, // prettier-ignore
     positions: names.map(([ticker, v]) => ({
-      ticker, kind: "equity", quantity: v / 100, price: 100, price_as_of: "2026-12-14", source: "fixture",
+      ticker, kind: "equity", quantity: v / 100, price: 100, price_as_of: close, source: "fixture",
       market_value: v, weight: partial ? null : v / now.gross_assets, price_change_usd: null, price_change_pct: null,
       scenario_pnl_usd: cents(v * shock), gap: null,
     })), // prettier-ignore
-    scenario: {
-      shock_pct: shock,
-      covers_whole_account: !partial,
-      pnl_usd: now.scenario_pnl_usd,
-      pct_of_net_equity: partial ? null : now.scenario_pct_of_net_equity,
-      net_equity_after: partial ? null : now.net_equity_after_scenario,
-      contributions: names.map(([ticker, v]) => ({ ticker, pnl_usd: cents(v * shock) })),
-      other_usd: 0,
-      cash_usd: 0,
-      debt_usd: 0,
-      excluded: gaps.map((g) => g.ticker),
-    },
+    scenario: move(shock),
+    scenarios: [-0.05, -0.1, -0.15, -0.2, -0.3, -0.4, -0.5].map(move),
     notes: [],
   };
 }

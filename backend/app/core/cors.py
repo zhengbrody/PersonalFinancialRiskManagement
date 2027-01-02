@@ -31,10 +31,11 @@ def cors_kwargs(settings: Settings) -> dict[str, Any]:
     return {
         "allow_origins": origins,
         "allow_credentials": True,
-        "allow_methods": ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        "allow_methods": ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         "allow_headers": [
             "Authorization",
             "Content-Type",
+            "Last-Event-ID",  # where a reconnecting event stream picks up
             "X-Request-Id",
         ],
         # Surface request-id back so the frontend can correlate logs.

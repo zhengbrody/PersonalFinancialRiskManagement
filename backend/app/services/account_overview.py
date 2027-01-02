@@ -2,13 +2,19 @@
 
 Pure assembly over ``account_valuation`` and ``account_math``; the route does
 the fetching. No risk engine, no forecast, no LLM.
+
+The price move is for stocks, funds and coins. Options are NOT revalued for it:
+an account that holds one is never fully covered, so it gets no percentage and
+no verdict on a loss limit.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Optional
+from typing import Mapping, Optional
 
 from libs.mindmarket_core.crypto_assets import (
     SUPPORTED_COINS,
@@ -21,21 +27,37 @@ from libs.mindmarket_core.market_calendar import exchange_time
 from ..schemas.account_overview import (
     AccountOverview,
     AccountValuation,
+    CommonClose,
     HoldingsPriceChange,
+    OffSessionHolding,
     OverviewPosition,
     ParallelShock,
+    PriceTiming,
     ScenarioContribution,
     ValuationGap,
 )
 from ._common import normalize_asset_type
 from .account_math import parallel_shock, usd
-from .account_valuation import AccountValue, ValuedHolding
+from .account_valuation import VALUATION_VERSION, AccountValue, ValuedHolding
+from .options_analytics import LOOKUP_FAILED, LOOKUP_NO_QUOTE, LOOKUP_NOT_LISTED
+
+CURRENCY = "USD"
+# The sizes the page offers, all worked out from one valuation.
+SHOCK_SIZES = (-0.05, -0.10, -0.15, -0.20, -0.30, -0.40, -0.50)
 
 
 def build_overview(
-    context, value: AccountValue, *, shock_pct: float, generated_at: datetime
+    context,
+    value: AccountValue,
+    *,
+    shock_pct: float,
+    generated_at: datetime,
+    option_lookups: Optional[Mapping[str, str]] = None,
 ) -> AccountOverview:
-    """Assemble the response for one ``ActivePortfolioContext``."""
+    """Assemble the response for one ``ActivePortfolioContext``.
+
+    ``option_lookups`` is how the price lookup of each option row ended
+    (``options_analytics.LOOKUP_*``); it only words the fix for a missing one."""
     scenario = _scenario(value, shock_pct)
     moves = {c.ticker: c.pnl_usd for c in scenario.contributions} if scenario else {}
     today = exchange_time(generated_at).date()
@@ -56,15 +78,73 @@ def build_overview(
             option_value=_usd(option_value),
             as_of=value.as_of,
             price_basis=value.basis,
+            valued_at=value.valued_at,
+            timing=_timing(value),
+            common_close=CommonClose(
+                session=value.common_close.session, missing=list(value.common_close.missing)
+            ),
             quote_time=value.quote_time,
             holdings_count=len(value.holdings),
             valued_count=len(value.holdings) - len(value.gaps),
-            gaps=[_gap(h, context.holdings, today) for h in value.gaps],
+            gaps=[_gap(h, context.holdings, today, option_lookups or {}) for h in value.gaps],
         ),
         price_change=_price_change(value),
         positions=[_position(h, value.gross_assets, moves) for h in _by_size(value)],
+        snapshot_id=_snapshot_id(context, value),
         scenario=scenario,
+        scenarios=[s for s in (_scenario(value, size) for size in SHOCK_SIZES) if s is not None],
         notes=_notes(value),
+    )
+
+
+def _snapshot_id(context, value: AccountValue) -> str:
+    """The same id means the same account, prices, method and currency, so the
+    figures may be put side by side. A digest: it carries no amount.
+
+    The size of the price move is not in it, and neither is what was asked for:
+    when every exchange is closed, "latest" and "close" are the same prices."""
+    payload = {
+        "version": VALUATION_VERSION,
+        "currency": CURRENCY,
+        "portfolio": str(context.portfolio_id),
+        "holdings": context.holdings,
+        "cash": value.cash,
+        "loan": value.loan,
+        "prices": [
+            [
+                *(h.ticker, h.price, h.price_as_of, h.quote_time, h.source),
+                *(h.value, h.previous_value, h.gap, h.last_price_date),
+            ]
+            for h in value.holdings
+        ],
+        # Unchanged prices stop supporting a whole-account claim as they age.
+        "freshness": value.days.freshness,
+    }
+    text = json.dumps(payload, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _timing(value: AccountValue) -> PriceTiming:
+    days, off = value.days, value.off_session
+    priced = len(value.stocks)
+    share = None
+    if value.complete and value.stock_value > 0:
+        share = float(1 - sum((h.value for h in off), Decimal(0)) / value.stock_value)
+    return PriceTiming(
+        alignment=days.alignment,
+        session=days.session,
+        oldest_session=days.oldest,
+        newest_session=days.newest,
+        sessions_behind=days.behind,
+        freshness=days.freshness,
+        priced_count=priced,
+        same_session_count=priced - len(off),
+        same_session_share=share,
+        off_session=[
+            OffSessionHolding(ticker=h.ticker, session=h.price_as_of, market_value=usd(h.value))
+            for h in off
+        ],
+        untimed=[h.ticker for h in value.holdings if h.kind == "option" and h.value is not None],
     )
 
 
@@ -116,6 +196,7 @@ def _price_change(value: AccountValue) -> HoldingsPriceChange:
 
 
 def _scenario(value: AccountValue, shock_pct: float) -> Optional[ParallelShock]:
+    """``None`` when nothing it moves has a price."""
     stocks = value.stocks
     excluded = [h.ticker for h in value.holdings if h.ticker not in stocks]
     if not stocks and excluded:
@@ -127,31 +208,49 @@ def _scenario(value: AccountValue, shock_pct: float) -> Optional[ParallelShock]:
     )
     # Cents lost by rounding each holding, so the parts still add up exactly.
     rounding = round(result.pnl, 2) - sum(Decimal(str(c.pnl_usd)) for c in contributions)
+    coverage = "partial" if excluded else value.days.problem or "whole"
     net = value.net_equity
-    whole = not excluded and net is not None and net > 0
+    known = coverage == "whole" and net is not None and net > 0
     return ParallelShock(
         shock_pct=shock_pct,
-        covers_whole_account=not excluded,
+        covers_whole_account=coverage == "whole",
+        coverage=coverage,
         pnl_usd=usd(result.pnl),
-        pct_of_net_equity=float(result.pnl / net) if whole else None,
-        net_equity_after=usd(net + result.pnl) if whole else None,
+        pct_of_net_equity=float(result.pnl / net) if known else None,
+        net_equity_after=usd(net + result.pnl) if known else None,
         contributions=contributions,
         other_usd=usd(rounding),
         excluded=excluded,
     )
 
 
-def _gap(h: ValuedHolding, holdings: dict, today: date) -> ValuationGap:
+def _gap(
+    h: ValuedHolding, holdings: dict, today: date, option_lookups: Mapping[str, str]
+) -> ValuationGap:
     raw = next((v for k, v in holdings.items() if str(k).upper() == h.ticker), None)
     return ValuationGap(
         ticker=h.ticker,
         reason=h.gap,
         last_price_date=h.last_price_date,
-        fix=_fix(h, raw if isinstance(raw, dict) else {}, today),
+        fix=_fix(h, raw if isinstance(raw, dict) else {}, today, option_lookups.get(h.ticker)),
     )
 
 
-def _fix(h: ValuedHolding, holding: dict, today: date) -> str:
+# Whose side the missing price is on. Only an answer that names other contracts
+# is about what the user entered.
+_OPTION_FIXES = {
+    LOOKUP_FAILED: (
+        "Option prices could not be loaded just now. Try again in a few minutes. If it keeps "
+        "happening, check the contract's stock and expiry."
+    ),
+    LOOKUP_NOT_LISTED: (
+        "No listed contract has this strike and expiry. Check both against your broker."
+    ),
+    LOOKUP_NO_QUOTE: "This contract has no market price right now. Try again later.",
+}
+
+
+def _fix(h: ValuedHolding, holding: dict, today: date, option_lookup: Optional[str]) -> str:
     if h.gap == "stale_price":
         return (
             f"The last price is from {h.last_price_date}. Check whether it was renamed, "
@@ -175,15 +274,36 @@ def _fix(h: ValuedHolding, holding: dict, today: date) -> str:
     if h.gap == "option_unpriced":
         if str(holding.get("expiry") or "9999") < today.isoformat():
             return "This contract has expired. Remove it or record what happened to it."
-        return (
-            "No market price was found for this contract. Check its strike and expiry, "
-            "or try again later."
+        return _OPTION_FIXES.get(
+            option_lookup, "Check this contract's stock, type, strike and expiry."
         )
     return "No price was found. Check the ticker, or try again later."
 
 
+_NAMED_IN_NOTE = 3
+
+
+def price_timing_note(value: AccountValue) -> Optional[str]:
+    """Why the prices support no whole-account claim, in one sentence, or ``None``."""
+    days = value.days
+    if days.problem == "mixed_prices":
+        off = [f"{display_label(h.ticker)} ({h.price_as_of})" for h in value.off_session]
+        named = ", ".join(off[:_NAMED_IN_NOTE])
+        more = f" and {len(off) - _NAMED_IN_NOTE} more" if len(off) > _NAMED_IN_NOTE else ""
+        return f"Prices are not all from {days.session}: {named}{more}."
+    if days.problem == "stale_prices":
+        return f"The latest prices are from {days.session}, {days.behind} market days ago."
+    return None
+
+
 def _notes(value: AccountValue) -> list[str]:
     notes = []
+    timing = price_timing_note(value)
+    if timing:
+        notes.append(
+            f"{timing} Read these figures as an estimate: they are not checked against a loss "
+            "limit."
+        )
     if value.change.amount is not None:
         notes.append(
             "The price change is for the holdings you have now. Trades, deposits, "
