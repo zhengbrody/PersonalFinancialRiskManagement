@@ -555,3 +555,21 @@ def test_switched_off_or_without_a_secret_nothing_is_opened(monkeypatch, capsys)
         assert job.main(["--once"]) == 2
         assert json.loads(capsys.readouterr().out) == {"status": status}
     reset_settings_cache()
+
+
+def test_the_local_mode_repeats_until_it_is_stopped(monkeypatch, capsys, switched_on):
+    waited = []
+
+    def sleep(seconds):
+        waited.append(seconds)
+        if len(waited) == 3:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(job, "MonitorDatabase", Memory)
+    monkeypatch.setattr(job.time, "sleep", sleep)
+    assert job.main(["--every", "30"]) == 0
+    printed = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert printed == [{"status": "done", "reported": 1}] * 3 and waited == [30] * 3
+    for wrong in (["--every", "1"], [], ["--once", "--every", "30"]):
+        with pytest.raises(SystemExit):
+            job.main(wrong)
