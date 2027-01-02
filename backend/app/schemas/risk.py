@@ -827,7 +827,59 @@ class CoverageTestOut(BaseModel):
     passed: Optional[bool] = None
 
 
+class OutOfSampleFigure(BaseModel):
+    """One way to state a 95% one-day loss, and how it did on days it had not seen."""
+
+    # ``historical``: 5% quantile of the year before; ``normal``: 1.645 standard
+    # deviations of it; ``fixed``: the first year's quantile, never updated.
+    method: Literal["historical", "normal", "fixed"]
+    breaches: int
+    breach_rate: float
+    average_quantile_loss: float  # fraction a day; lower is better
+    # The chance of a breach count, or of breaches running together, at least this
+    # unusual if the figure were right.
+    p_count: float
+    p_clustering: float
+    # What ``p_count`` allows one to say at the usual 5% level.
+    count: Literal["in_line", "too_many", "too_few"]
+
+
+class NotCovered(BaseModel):
+    ticker: str
+    reason: Literal["option", "unsupported_asset", "no_shares", "no_price", "short_history"]
+    trading_days: Optional[int] = None  # usable daily returns, for ``short_history``
+    # Of the stocks, funds and coins with a price.
+    share_of_priced: Optional[float] = None
+
+
+class OutOfSampleCheck(BaseModel):
+    """Day-by-day check: each day's figure uses only prices before that day, for the
+    weights too. It replays the share counts held now, so it is neither a record of
+    the account nor of figures shown at the time."""
+
+    status: Literal["checked", "unavailable"]
+    reason: Optional[str] = None  # when unavailable; there is no verdict then
+    training_days: int  # returns behind every figure
+    test_days_needed: int
+    first_test_day: Optional[str] = None
+    last_test_day: Optional[str] = None
+    test_days: int = 0
+    # Days on which a covered holding had no price, or no price the session before.
+    days_left_out: int = 0
+    expected_breaches: Optional[float] = None
+    shown: Optional[OutOfSampleFigure] = None  # the method behind the app's 1-day loss
+    compared_with: list[OutOfSampleFigure] = Field(default_factory=list)
+    not_covered: list[NotCovered] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
 class VarBacktestOut(BaseModel):
+    """``out_of_sample`` is the check. Every other field describes one sample: the loss
+    figure is estimated on the same days its breaches are counted on, so it cannot
+    show that the figure works."""
+
+    out_of_sample: Optional[OutOfSampleCheck] = None
+    basis: Literal["in_sample"] = "in_sample"  # of the fields below
     n_days: int = 0
     # Holdings without a price history, options included: none of the figures cover them.
     left_out: list[str] = Field(default_factory=list)

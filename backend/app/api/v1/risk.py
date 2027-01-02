@@ -2746,16 +2746,17 @@ def historical_scenarios_endpoint(
 
 @router.post(
     "/var_backtest",
-    summary="Backtest the portfolio's 1-day VaR vs realised breaches",
+    summary="Check the 1-day loss figure on days it had not seen",
     response_model=Envelope[VarBacktestOut],
 )
 def var_backtest_endpoint(
     request: Request,
     user: AuthedUser = Depends(require_user),
 ):
-    """Gaussian 1-day VaR vs how often the realised daily loss actually breached
-    it over the trailing window, plus the empirical return distribution.
-    Deterministic, no credits."""
+    """``out_of_sample`` states a 1-day loss for every day from the year before it, for
+    today's share counts at the close before that day, and counts how often the day was
+    worse. The other fields are in-sample: a bell curve fitted to the trailing days, how
+    often those same days passed it, and their distribution. Deterministic, no credits."""
     started = time.perf_counter()
     from ...services import var_backtest as svc
 
