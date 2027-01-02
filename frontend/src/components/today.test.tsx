@@ -396,6 +396,14 @@ describe("Today: an account that is not complete", () => {
     expect(next()).toHaveTextContent("Your data needs attention");
   });
 
+  it("an old price is named beside the Health Score, which is there", () => {
+    q.score = loaded({ ...SCORE, metrics: { confidence: "high" }, data_confidence: { stale: true } });
+    render(<Today />);
+    expect(screen.getByTestId("dashboard-active-score")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Health Score/ })).toHaveTextContent("uses an old price");
+    expect(screen.queryByText("Not enough data")).not.toBeInTheDocument();
+  });
+
   it("an account without a portfolio starts at the import page, with a labelled example", () => {
     Object.assign(ctx, { hasPortfolios: false, current: null, activePortfolioId: null });
     render(<Today />);

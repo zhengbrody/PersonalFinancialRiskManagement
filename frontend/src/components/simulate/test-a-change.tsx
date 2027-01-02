@@ -281,7 +281,7 @@ function Simulation({
             </div>
           ))}
           {options.length < 2 && (
-            <Button type="button" variant="outline" className="h-11" onClick={() => setOptions((all) => [...all, emptyOption()])}>
+            <Button type="button" variant="outline" size="wrap" onClick={() => setOptions((all) => [...all, emptyOption()])}>
               Compare a second option
             </Button>
           )}

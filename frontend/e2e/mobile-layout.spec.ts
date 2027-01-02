@@ -32,6 +32,28 @@ test.describe("no horizontal scroll at 390px", () => {
 
 });
 
+// Text at twice its size, as a phone or browser setting makes it.
+test.describe("large text", () => {
+  for (const path of ["/", "/portfolios", "/analyze?view=overview", "/analyze?view=drivers", "/analyze?view=stress", "/copilot"]) {
+    test(`${path} keeps every control on the screen`, async ({ page }) => {
+      await seedSession(page);
+      await page.goto(path);
+      await page.waitForLoadState("networkidle");
+      await page.addStyleTag({ content: "html { font-size: 200% !important }" });
+      expect(await pageOverflowPx(page)).toBeLessThanOrEqual(1);
+      const [labels, value] = await page.evaluate(() => {
+        const nav = [...document.querySelectorAll('nav[aria-label="Mobile primary navigation"] a')];
+        const amount = document.querySelector('[data-testid="today-net-equity"]');
+        const lines = document.createRange();
+        if (amount) lines.selectNodeContents(amount);
+        return [nav.filter((a) => a.scrollWidth > a.clientWidth).length, amount ? lines.getClientRects().length : 1];
+      });
+      expect(labels, "labels wider than their place").toBe(0);
+      expect(value, "the account value is on one line").toBe(1);
+    });
+  }
+});
+
 // The report is the longest page and the only one with wide tables next to charts.
 for (const width of [320, 390]) {
   test(`the full risk report fits ${width}px and no chart label is cut off`, async ({ page }) => {

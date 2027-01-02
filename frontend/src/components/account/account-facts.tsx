@@ -23,9 +23,9 @@ export function AccountFacts({
   riskFitSet: boolean | null;
 }) {
   const { usd } = useAmounts();
-  const weak =
-    score.data?.metrics?.confidence === "low" ||
-    (score.data?.data_confidence as { stale?: boolean } | undefined)?.stale === true;
+  const weak = score.data?.metrics?.confidence === "low";
+  const old = (score.data?.data_confidence as { stale?: boolean } | undefined)?.stale === true;
+  const note = partial ? "known part only" : old ? "uses an old price" : null;
   return (
     <section aria-labelledby="account-facts">
       <h2 id="account-facts" className="text-[0.9375rem] font-medium">
@@ -60,16 +60,16 @@ export function AccountFacts({
                       {Math.round(score.data.overall_score)}
                     </span>
                     <span className="text-muted-foreground"> of 1,000</span>
-                    {partial && (
+                    {note && (
                       <span className="block text-[0.8125rem] font-normal text-muted-foreground">
-                        known part only
+                        {note}
                       </span>
                     )}
                   </>
                 )
               }
             />
-            {!weak && !partial && <ScoreMove report={changes} />}
+            {!weak && !note && <ScoreMove report={changes} />}
           </div>
         )}
         <Fact

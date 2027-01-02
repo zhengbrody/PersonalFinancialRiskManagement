@@ -335,7 +335,7 @@ function RiskDrivers({ report }: { report: RiskReport }) {
           {top.map((r, i) => (
             <li
               key={r.ticker}
-              className="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/20 px-3 py-2"
+              className="flex flex-wrap items-center justify-between gap-x-3 rounded-md border border-border bg-muted/20 px-3 py-2"
             >
               <span className="flex items-center gap-2">
                 <span className="text-xs text-muted-foreground">#{i + 1}</span>

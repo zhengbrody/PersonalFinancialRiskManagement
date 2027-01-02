@@ -132,7 +132,7 @@ function InsightCard({
 
           {insight.suggested_next_analysis && (
             <Link href={insight.suggested_next_analysis.href} className="inline-block">
-              <Button size="sm" variant="outline" className="h-7 text-xs">
+              <Button size="wrap" variant="outline" className="min-h-7 px-3 py-1 text-left text-xs">
                 {insight.suggested_next_analysis.label} →
               </Button>
             </Link>

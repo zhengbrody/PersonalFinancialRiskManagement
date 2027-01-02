@@ -161,7 +161,8 @@ function Conversation({
                   key={q}
                   type="button"
                   variant="outline"
-                  size="sm"
+                  size="wrap"
+                  className="min-h-9 px-3 py-1 text-left"
                   disabled={disabled}
                   onClick={() => send(q)}
                 >

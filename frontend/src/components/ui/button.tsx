@@ -20,6 +20,8 @@ const buttonVariants = cva(
         default: "h-10 px-4 py-2",
         sm: "h-9 px-3",
         lg: "h-11 px-8 text-base",
+        // For a longer label, which large text would push off a phone's screen.
+        wrap: "min-h-11 whitespace-normal px-4 py-2",
       },
     },
     defaultVariants: { variant: "default", size: "default" },
