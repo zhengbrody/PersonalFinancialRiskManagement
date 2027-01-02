@@ -379,3 +379,151 @@ def test_a_coin_saved_under_its_bare_symbol_is_pointed_at_its_pair(test_client, 
     data = get(test_client, mint_token).json()["data"]
     gap = {g["ticker"]: g for g in data["valuation"]["gaps"]}["BTC"]
     assert gap["fix"] == "Choose Bitcoin (BTC) under Crypto to value this coin."
+
+
+# ── sizes, coverage and the snapshot id ──────────────────────────────
+
+
+def test_every_size_comes_from_the_one_valuation(test_client, mint_token, book):
+    worked_example(book)
+    data = get(test_client, mint_token, shock_pct=-0.2).json()["data"]
+    assert [s["shock_pct"] for s in data["scenarios"]] == [
+        -0.05,
+        -0.10,
+        -0.15,
+        -0.20,
+        -0.30,
+        -0.40,
+        -0.50,
+    ]
+    assert [s["pnl_usd"] for s in data["scenarios"]] == [
+        -1000,
+        -2000,
+        -3000,
+        -4000,
+        -6000,
+        -8000,
+        -10000,
+    ]
+    assert data["scenarios"][3] == data["scenario"]
+    assert {s["coverage"] for s in data["scenarios"]} == {"whole"}
+    assert len(book["price_calls"]) == 1
+
+
+def test_a_gap_comes_before_mixed_prices_and_mixed_before_old(test_client, mint_token, book):
+    old, older = [("2026-12-10", 100.0)], [("2026-12-09", 100.0)]
+
+    def coverage(closes_by_ticker, holdings=("AAA", "BBB")):
+        book.update(holdings={t: {"shares": 1} for t in holdings}, closes=closes_by_ticker)
+        s = get(test_client, mint_token).json()["data"]["scenario"]
+        assert s["pnl_usd"] < 0  # the estimate is shown whatever it covers
+        if s["coverage"] != "whole":
+            assert (s["pct_of_net_equity"], s["net_equity_after"]) == (None, None)
+        assert s["covers_whole_account"] is (s["coverage"] == "whole")
+        return s["coverage"]
+
+    assert coverage({"AAA": old, "BBB": older}, ("AAA", "BBB", "ZZZ")) == "partial"
+    assert coverage({"AAA": old, "BBB": older}) == "mixed_prices"
+    assert coverage({"AAA": old, "BBB": old}) == "stale_prices"
+    assert coverage({"AAA": closes(99, 100), "BBB": closes(99, 100)}) == "whole"
+
+
+def test_the_share_priced_on_the_same_day_is_unknown_while_a_value_is(
+    test_client, mint_token, book
+):
+    worked_example(book)
+    book["closes"]["CCC"] = [("2026-12-11", 50.0)]
+    timing = get(test_client, mint_token).json()["data"]["valuation"]["timing"]
+    # 16,000 of 18,000; the 5,000 in cash has no price date and is not in it.
+    assert timing["same_session_share"] == pytest.approx(16_000 / 18_000)
+    assert (timing["priced_count"], timing["same_session_count"]) == (3, 2)
+    assert timing["off_session"] == [
+        {"ticker": "CCC", "session": "2026-12-11", "market_value": 2000}
+    ]
+
+    book["holdings"]["ZZZ"] = {"shares": 5}
+    timing = get(test_client, mint_token).json()["data"]["valuation"]["timing"]
+    assert timing["same_session_share"] is None
+    assert timing["alignment"] == "mixed"
+
+
+def test_the_note_names_the_largest_few_and_counts_the_rest(test_client, mint_token, book):
+    late = {f"L{i}": [("2026-12-11", float(i))] for i in range(1, 6)}
+    book.update(
+        holdings={t: {"shares": 1} for t in ["AAA", *late]},
+        closes={"AAA": closes(99, 100), **late},
+    )
+    # Two days apart on purpose: no close is shared by all.
+    book["closes"]["L1"] = [("2026-12-10", 1.0)]
+    (note,) = [n for n in get(test_client, mint_token).json()["data"]["notes"] if "L5" in n]
+    assert "L5 (2026-12-11), L4 (2026-12-11), L3 (2026-12-11) and 2 more." in note
+
+
+def test_old_prices_from_one_day_get_a_note(test_client, mint_token, book):
+    book.update(holdings={"AAA": {"shares": 1}}, closes={"AAA": [("2026-12-10", 100.0)]})
+    notes = get(test_client, mint_token).json()["data"]["notes"]
+    assert any("2026-12-10" in n and "3 market days ago" in n for n in notes)
+
+
+def snapshot_id(test_client, mint_token, **params):
+    return get(test_client, mint_token, **params).json()["data"]["snapshot_id"]
+
+
+def test_the_snapshot_id_is_the_same_for_the_same_inputs_only(
+    test_client, mint_token, book, monkeypatch
+):
+    def start():
+        worked_example(book, loan=3000.0)
+
+    start()
+    first = snapshot_id(test_client, mint_token)
+    assert len(first) == 16
+    assert snapshot_id(test_client, mint_token) == first
+    # Another size of the same move, on the same account and prices.
+    assert snapshot_id(test_client, mint_token, shock_pct=-0.3) == first
+
+    changes = {
+        "a price": lambda: book["closes"].update(CCC=closes(101, 100.01)),
+        "the close before": lambda: book["closes"].update(CCC=closes(101.5, 100)),
+        "a date": lambda: book["closes"].update(CCC=[("2026-12-11", 101.0), (MON, 100.0)]),
+        "a quantity": lambda: book["holdings"]["CCC"].update(shares=40.5),
+        "a cost": lambda: book["holdings"]["CCC"].update(avg_cost=10.0),
+        "cash": lambda: book.update(cash=5000.01),
+        "the loan": lambda: book.update(loan=2999.0),
+        "a new holding": lambda: book["holdings"].update(ZZZ={"shares": 1}),
+    }
+    seen = {first}
+    for what, change in changes.items():
+        start()
+        change()
+        changed = snapshot_id(test_client, mint_token)
+        assert changed not in seen, what
+        seen.add(changed)
+
+
+def test_the_snapshot_id_follows_an_options_price(test_client, mint_token, book, monkeypatch):
+    worked_example(book)
+    book["holdings"]["AAA270618C00150000"] = OPTION
+    row = {"market_value": 300.0, "source": "stale_eod"}
+    monkeypatch.setattr(
+        options_analytics, "analyze_contracts", lambda specs, **_: {"results": [row]}
+    )
+    first = snapshot_id(test_client, mint_token)
+    row["market_value"] = 301.0
+    assert snapshot_id(test_client, mint_token) != first
+
+
+def test_an_account_of_priced_options_has_a_value_and_nothing_to_move(
+    test_client, mint_token, book, monkeypatch
+):
+    book.update(holdings={"AAA270618C00150000": OPTION}, closes={"AAA": closes(99, 100)})
+    row = {"market_value": 300.0, "source": "stale_eod", "lookup": "priced"}
+    monkeypatch.setattr(
+        options_analytics, "analyze_contracts", lambda specs, **_: {"results": [row]}
+    )
+    data = get(test_client, mint_token).json()["data"]
+    timing = data["valuation"]["timing"]
+    assert data["valuation"]["net_equity"] == 300
+    assert (timing["alignment"], timing["freshness"]) == ("none", "unknown")
+    assert (timing["untimed"], timing["same_session_share"]) == (["AAA270618C00150000"], None)
+    assert (data["scenario"], data["scenarios"]) == (None, [])

@@ -36,8 +36,8 @@ Money is USD and signed. A missing input gives no figure, never zero.
 | --- | --- |
 | Net equity | valued holdings + option value (short legs are negative) + cash − loan. Absent if any holding is unvalued |
 | Price move of current holdings | today's quantities × (last completed close − the close before it). Trades, deposits and fees are not in it |
-| "If every stock and fund falls 10%" | −10% of each stock and fund, options repriced, cash and loan fixed. Not a market-index move: no beta is involved |
-| Share of net equity | loss ÷ net equity before the move. Absent if net equity is zero or negative, or the account is not fully valued |
+| "If every stock and fund falls 10%" | −10% of each stock, fund and coin; cash and loan fixed. Options are left out, not revalued, so an account that holds one gets no percentage and no check against a limit. Not a market-index move: no beta is involved |
+| Share of net equity | loss ÷ net equity before the move. Absent if net equity is zero or negative, the account is not fully valued, or its prices are not all from one recent session |
 | What you give up | the same move upwards, for each side |
 | Your limit | a dollar amount the user types. Kept for the browser session, per portfolio, move and currency. The app never suggests one, and shows no pass or fail without one |
 | One-day bad day (VaR 95) | the 5% quantile of past daily returns of the current mix. About one day in twenty is worse. It is not a maximum loss |

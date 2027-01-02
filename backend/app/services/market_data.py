@@ -529,13 +529,15 @@ def get_latest_prices(
     days: int = 30,
     cache_provider=None,
     provenance: Optional[dict] = None,
+    intraday: bool = True,
 ) -> list[LatestPrice]:
     """Return each ticker's most recent price and the closes behind it.
 
     ``price`` is the last regular-hours trade (free yfinance, ~15 min delayed)
     when it is from a later day than the last finished close, else that close,
-    so this never fails for a missing quote. Risk math still uses daily closes
-    via ``get_price_history``.
+    so this never fails for a missing quote. With ``intraday=False`` it is always
+    that close, and no minute prices are downloaded. Risk math still uses daily
+    closes via ``get_price_history``.
 
     ``days`` is how far back a last close is looked for: a ticker silent for
     longer is absent. ``closes`` are the last few, split-adjusted from either
@@ -557,7 +559,7 @@ def get_latest_prices(
     if frame.empty:
         return []
 
-    intraday = _intraday_quotes([str(t) for t in frame.columns])
+    quotes = _intraday_quotes([str(t) for t in frame.columns]) if intraday else {}
 
     out: list[LatestPrice] = []
     for ticker in frame.columns:
@@ -565,7 +567,7 @@ def get_latest_prices(
         source = src_by_ticker.get(tk, "yfinance")
         series = frame[ticker].dropna().iloc[-_CLOSES_KEPT:]
         closes = tuple((_iso(day), float(value)) for day, value in series.items())
-        fresh = intraday.get(tk)
+        fresh = quotes.get(tk)
         if fresh is not None and (not closes or fresh.as_of > closes[-1][0]):
             price, as_of, quote_time, priced_by = *fresh, "yfinance"
         elif closes:

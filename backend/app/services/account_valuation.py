@@ -12,6 +12,15 @@ a live price for one holding is never added to yesterday's close for another:
   the holdings. A holding without a price on that day keeps its own last close
   for a week, and is left out of the price change.
 
+``valued_at="close"`` uses no trades: the day is the newest one every holding
+has a final close for, which is the day a comparison is calculated on.
+
+**Priced is not the same as priced together.** ``AccountValue.complete`` says
+every holding has a value; ``AccountValue.days`` says which days those prices
+are from. A total of prices from different days is still shown, but no claim
+about the whole account (a loss limit, the distance to a margin call) may rest
+on it: that is ``days.problem``.
+
 **Coins** are valued on that same day. A coin's daily bar is a UTC day and
 final at the next UTC midnight; a weekend or holiday bar is never used, so a
 coin's weekend move is in the next session's price change.
@@ -24,24 +33,32 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, Literal, Mapping, Optional
+from typing import Any, Iterable, Literal, Mapping, Optional
 
 from libs.mindmarket_core.crypto_assets import bar_is_final, is_crypto_pair
 from libs.mindmarket_core.market_calendar import (
     close_is_final,
     exchange_time,
     is_session,
+    last_completed_session,
     previous_session,
+    sessions_after,
 )
 from libs.mindmarket_core.options_positions import signed_option_quantity
 
 from ..schemas.account_overview import GapReason
 from ._common import is_crypto_holding, is_option_holding, normalize_asset_type
 
+# Bump when a figure below changes meaning: it is part of the snapshot id.
+VALUATION_VERSION = "account-value-v2"
+
 _STALE_AFTER = timedelta(days=7)
+# A provider can publish a close the next morning, so one session back is recent.
+_RECENT_SESSIONS = 1
 
 # US symbols, share classes (BRK.B) and dollar pairs (BTC-USD).
 _US_SYMBOL = re.compile(r"[A-Z0-9]{1,12}([.\-][A-Z0-9]{1,3})?")
@@ -53,6 +70,7 @@ _FOREIGN_SUFFIX = {
 }
 
 ChangeUnavailable = Literal["no_prior_close", "dates_differ", "incomplete"]
+ValuedAt = Literal["latest", "close"]
 
 
 @dataclass(frozen=True)
@@ -68,6 +86,7 @@ class ValuedHolding:
     gap: Optional[GapReason] = None
     last_price_date: Optional[str] = None
     asset_class: Literal["security", "crypto"] = "security"
+    quote_time: Optional[datetime] = None  # None: ``price`` is a daily close
 
     @property
     def change(self) -> Optional[Decimal]:
@@ -90,6 +109,44 @@ class PriceChange:
 
 
 @dataclass(frozen=True)
+class PriceDays:
+    """Which exchange days the prices are from. Stocks, funds and coins that
+    have a value only: an option's price carries no trade time."""
+
+    session: Optional[str] = None  # the day the account is valued on
+    oldest: Optional[str] = None
+    newest: Optional[str] = None
+    behind: Optional[int] = None  # completed sessions after ``oldest``
+
+    @property
+    def alignment(self) -> Literal["one_session", "mixed", "none"]:
+        if self.oldest is None:
+            return "none"
+        return "one_session" if self.oldest == self.newest else "mixed"
+
+    @property
+    def freshness(self) -> Literal["current", "behind", "unknown"]:
+        if self.behind is None:
+            return "unknown"
+        return "current" if self.behind <= _RECENT_SESSIONS else "behind"
+
+    @property
+    def problem(self) -> Optional[Literal["mixed_prices", "stale_prices"]]:
+        """Why nothing may be claimed about the whole account from these prices."""
+        if self.alignment == "mixed":
+            return "mixed_prices"
+        return "stale_prices" if self.freshness == "behind" else None
+
+
+@dataclass(frozen=True)
+class CommonClose:
+    """The newest final close every stock, fund and coin has, within a week."""
+
+    session: Optional[str] = None
+    missing: tuple[str, ...] = ()  # who stands in the way when there is none
+
+
+@dataclass(frozen=True)
 class AccountValue:
     holdings: tuple[ValuedHolding, ...]
     cash: Decimal
@@ -97,6 +154,9 @@ class AccountValue:
     change: PriceChange
     basis: Literal["close", "intraday"]
     quote_time: Optional[datetime]  # the oldest trade used, when intraday
+    days: PriceDays = PriceDays()
+    common_close: CommonClose = CommonClose()
+    valued_at: ValuedAt = "latest"
 
     @property
     def gaps(self) -> tuple[ValuedHolding, ...]:
@@ -111,6 +171,16 @@ class AccountValue:
         return {
             h.ticker: h.value for h in self.holdings if h.kind == "equity" and h.value is not None
         }
+
+    @property
+    def off_session(self) -> tuple[ValuedHolding, ...]:
+        """Holdings priced on another day than the account, largest first."""
+        others = [
+            h
+            for h in self.holdings
+            if h.kind == "equity" and h.value is not None and h.price_as_of != self.days.session
+        ]
+        return tuple(sorted(others, key=lambda h: (-h.value, h.ticker)))
 
     @property
     def stock_value(self) -> Decimal:
@@ -148,6 +218,7 @@ def value_account(
     cash: float,
     margin_loan: float,
     now: datetime,
+    valued_at: ValuedAt = "latest",
 ) -> AccountValue:
     """Value one account at ``now``.
 
@@ -175,20 +246,28 @@ def value_account(
         if row.quantity != 0:
             rows[ticker] = row
 
-    day = _valuation_day([p for _, p in stocks])
+    recent = {row.ticker: known.recent_closes(now) for row, known in stocks}
+    shared = _most_shared(recent.values())
+    if valued_at == "close":
+        stocks = [(row, replace(known, quote=None, quote_day=None)) for row, known in stocks]
+        day = _close_day([p for _, p in stocks], [days for days in recent.values() if days], shared)
+    else:
+        day = _valuation_day([p for _, p in stocks])
     for row, known in stocks:
         rows[row.ticker] = _stock(row, known, day, now)
 
-    quoted = [
-        p.quote_time for r, p in stocks if rows[r.ticker].value is not None and p.quoted_on(day)
-    ]
+    valued = tuple(rows.values())
+    trades = [h.quote_time for h in valued if h.quote_time is not None]
     return AccountValue(
-        holdings=tuple(rows.values()),
+        holdings=valued,
         cash=_money(cash),
         loan=_money(margin_loan),
-        change=_price_change(tuple(rows.values()), day),
-        basis="intraday" if quoted else "close",
-        quote_time=min(quoted, default=None),
+        change=_price_change(valued, day),
+        basis="intraday" if trades else "close",
+        quote_time=min(trades, default=None),
+        days=_price_days(valued, day, now),
+        common_close=_common_close(valued, recent, shared),
+        valued_at=valued_at,
     )
 
 
@@ -233,6 +312,12 @@ class _Prices:
     def newest(self) -> Optional[date]:
         return max((d for d in [*self.closes, self.quote_day] if d is not None), default=None)
 
+    def recent_closes(self, now: datetime) -> set[date]:
+        """Sessions with a final close, a week back at most. The week is counted
+        on the UTC date, as ``account_compare`` counts it."""
+        today = now.astimezone(timezone.utc).date()
+        return {d for d in self.closes if today - d <= _STALE_AFTER and is_session(d)}
+
 
 def _valuation_day(known: list[_Prices]) -> Optional[date]:
     days = [d for p in known for d in [*p.closes, p.quote_day] if d is not None and is_session(d)]
@@ -240,12 +325,50 @@ def _valuation_day(known: list[_Prices]) -> Optional[date]:
         return None
     newest = max(days)
 
-    def comparable(day: date) -> int:
+    def covers(day: date) -> tuple[int, int]:
+        """Holdings it can value, then how many of their price changes."""
         before = previous_session(day)
-        return sum(p.on(day) is not None and p.on(before) is not None for p in known)
+        priced = [p for p in known if p.on(day) is not None]
+        return len(priced), sum(p.on(before) is not None for p in priced)
 
-    earlier = previous_session(newest)
-    return earlier if comparable(earlier) > comparable(newest) else newest
+    return max((newest, previous_session(newest)), key=covers)
+
+
+def _most_shared(recent: Iterable[set[date]]) -> Optional[date]:
+    """The close most holdings have; of equals, the newest."""
+    count = Counter(day for days in recent for day in days)
+    return max(count, key=lambda day: (count[day], day), default=None)
+
+
+def _close_day(
+    known: list[_Prices], recent: list[set[date]], shared: Optional[date]
+) -> Optional[date]:
+    """The close every holding with a recent one has. Without it, the newest of
+    all, which leaves each holding on its own last close."""
+    if recent and all(shared in days for days in recent):
+        return shared
+    return max((d for p in known for d in p.closes if is_session(d)), default=None)
+
+
+def _common_close(
+    rows: tuple[ValuedHolding, ...], recent: Mapping[str, set[date]], shared: Optional[date]
+) -> CommonClose:
+    missing = tuple(
+        h.ticker for h in rows if h.kind == "equity" and shared not in recent.get(h.ticker, ())
+    )
+    session = None if missing or shared is None else shared.isoformat()
+    return CommonClose(session, missing)
+
+
+def _price_days(rows: tuple[ValuedHolding, ...], day: Optional[date], now: datetime) -> PriceDays:
+    dates = [h.price_as_of for h in rows if h.kind == "equity" and h.value is not None]
+    if day is None or not dates:
+        return PriceDays()
+    oldest = min(dates)
+    behind = sessions_after(date.fromisoformat(oldest), last_completed_session(now))
+    return PriceDays(
+        session=day.isoformat(), oldest=oldest, newest=max(dates), behind=max(0, behind)
+    )
 
 
 def _stock(row: ValuedHolding, known: _Prices, day: Optional[date], now: datetime) -> ValuedHolding:
@@ -262,6 +385,7 @@ def _stock(row: ValuedHolding, known: _Prices, day: Optional[date], now: datetim
         price=price,
         price_as_of=used.isoformat(),
         source=known.source if known.quoted_on(used) else known.close_source,
+        quote_time=known.quote_time if known.quoted_on(used) else None,
         value=shares * Decimal(str(price)),
         previous_value=None if before is None else shares * Decimal(str(before)),
         last_price_date=used.isoformat(),

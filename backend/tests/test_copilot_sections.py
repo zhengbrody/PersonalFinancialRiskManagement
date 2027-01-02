@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import re
 import warnings
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
@@ -240,6 +241,37 @@ def test_the_simulation_names_what_it_leaves_out_and_gives_no_share(portfolio):
     assert sims["Your account would lose"] == "-$2,000"
     assert sims["Left out of the simulation"] == "ZZZ"
     assert "As a share of your net equity" not in sims
+
+
+@pytest.mark.parametrize(
+    "late, label",
+    [
+        (["CCC"], "Simulation prices are from different days"),
+        (["AAA", "BBB", "CCC"], "Simulation prices are not recent"),
+    ],
+)
+def test_a_simulation_on_prices_that_do_not_line_up_says_so_and_gives_no_share(
+    portfolio, monkeypatch, late, label
+):
+    """Mixed: CCC's last price is from the Friday before the others'. Not recent:
+    every price is from that Friday."""
+    whole = market_data.get_latest_prices
+
+    def behind(tickers, **kw):
+        friday = {"as_of": "2026-12-11", "closes": (("2026-12-11", 100.0),)}
+        return [replace(p, **friday) if p.ticker in late else p for p in whole(tickers, **kw)]
+
+    monkeypatch.setattr(market_data, "get_latest_prices", behind)
+    ans = cr.answer("how risky is my portfolio", user=object(), llm_callable=None)
+    sims = _simulated(ans)
+    assert sims["Your account would lose"] == "-$2,000"
+    assert sims[label] == "estimate only"
+    assert "As a share of your net equity" not in sims
+    section = next(s for s in ans.sections if s.key == "simulation")
+    assert label in section.markdown
+    row = next(e for e in ans.evidence if e.label == label)
+    assert cr._fact_sentence(row, "en").endswith("so read it as an estimate.")
+    assert cr._fact_sentence(row, "zh").endswith("因此只能作为估算。")
 
 
 def test_without_prices_there_is_no_simulation(portfolio, monkeypatch):

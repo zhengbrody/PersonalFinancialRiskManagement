@@ -61,6 +61,7 @@ def record_snapshot(
     option_penalty: Optional[int] = None,
     risk_preference: Optional[int] = None,
     risk_preference_source: Optional[str] = None,
+    price_days: Optional[Any] = None,
     source: str = "score",
 ) -> None:
     """Insert a daily snapshot of the active portfolio (deduped). Never raises.
@@ -73,7 +74,8 @@ def record_snapshot(
     ``extra_metrics`` is the account value behind the score (``total_value``,
     ``net_equity``, ``unvalued_holdings``...). When a holding could not be valued
     the row says so, stores no account value, and does not stop a complete one
-    from being stored later the same day."""
+    from being stored later the same day. ``price_days`` (``PriceDays``) records
+    which days the prices behind that value were from."""
     # Legacy rows without portfolio_id cannot be safely compared after a user
     # switches books.  Fail soft instead of creating another ambiguous row.
     if not access_token or not portfolio_id:
@@ -175,6 +177,12 @@ def record_snapshot(
             "dropped_tickers": list(health("dropped_tickers") or []),
             "account_valued": not unvalued,
         }
+        if price_days is not None:
+            data_quality["prices"] = {
+                "alignment": price_days.alignment,
+                "session": price_days.session,
+                "oldest_session": price_days.oldest,
+            }
         # Compact concentration summary (top name / top sector / HHI) for the
         # concentration-change driver. `concentration` is the API ConcentrationOut.
         conc: dict[str, Any] = {}

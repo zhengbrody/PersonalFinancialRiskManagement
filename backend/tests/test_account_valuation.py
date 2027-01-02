@@ -317,3 +317,181 @@ def test_a_coin_that_is_not_listed_is_a_named_gap_and_the_total_is_unknown():
     assert (rows["FOO-USD"].gap, rows["FOO-USD"].asset_class) == ("unsupported_asset", "crypto")
     assert (rows["BTC-USD"].asset_class, rows["BTC-USD"].value) == ("crypto", 61000)
     assert result.net_equity is None
+
+
+# ── which day the prices are from ────────────────────────────────────
+
+
+def days_of(result):
+    d = result.days
+    return d.alignment, d.session, d.oldest, d.behind, d.freshness, d.problem
+
+
+TWO = {"AAA": {"shares": 10}, "BBB": {"shares": 1}}
+PAST_THU, PAST_FRI = "2026-12-10", "2026-12-11"
+
+
+def test_one_small_holding_a_day_behind_does_not_split_the_account():
+    """BBB has not traded today, so both are valued on the last day both have."""
+    result = value(
+        TWO,
+        price("AAA", [(MON, 100), (TUE, 101)], quote=103, at=NOON_WED),
+        price("BBB", [(MON, 50), (TUE, 51)]),
+    )
+    assert days_of(result) == ("one_session", TUE, TUE, 0, "current", None)
+    assert (result.net_equity, result.basis, result.quote_time) == (1061, "close", None)
+
+
+def test_a_day_every_holding_has_beats_a_newer_one_with_more_to_compare():
+    """AAA and CCC can be compared with the day before on Tuesday; BBB has no
+    Tuesday price at all, so Monday is the day all three share."""
+    result = value(
+        {**TWO, "CCC": {"shares": 1}},
+        price("AAA", [(PAST_FRI, 99), (MON, 100), (TUE, 101)]),
+        price("BBB", [(MON, 50)]),
+        price("CCC", [(PAST_FRI, 9), (MON, 10), (TUE, 11)]),
+    )
+    assert days_of(result) == ("one_session", MON, MON, 1, "current", None)
+
+
+def test_prices_too_far_apart_to_share_a_day_are_mixed():
+    result = value(
+        TWO,
+        price("AAA", [(MON, 100), (TUE, 101)], quote=103, at=NOON_WED),
+        price("BBB", [(PAST_FRI, 50)]),
+    )
+    assert days_of(result) == ("mixed", WED, PAST_FRI, 2, "behind", "mixed_prices")
+    assert [(h.ticker, h.price_as_of) for h in result.off_session] == [("BBB", PAST_FRI)]
+    assert result.complete and result.net_equity == 1080
+
+
+@pytest.mark.parametrize(
+    "now, last, expected",
+    [
+        # Wednesday 09:00 in New York: Tuesday is the last completed session.
+        (utc(2026, 12, 16, 14, 0), TUE, (0, "current", None)),
+        # The provider has not published Tuesday yet.
+        (utc(2026, 12, 16, 11, 0), MON, (1, "current", None)),
+        (utc(2026, 12, 16, 11, 0), PAST_FRI, (2, "behind", "stale_prices")),
+        # Sunday: Friday is the last session, and so it is on Monday morning.
+        (utc(2026, 12, 13, 17, 0), PAST_FRI, (0, "current", None)),
+        (utc(2026, 12, 14, 13, 0), PAST_FRI, (0, "current", None)),
+        # Monday 18 January 2027 is a holiday: Friday's close is still the last.
+        (utc(2027, 1, 18, 17, 0), "2027-01-15", (0, "current", None)),
+        (utc(2027, 1, 19, 13, 0), "2027-01-14", (1, "current", None)),
+        # 24 December closes at 13:00. The calendar counts it from the usual
+        # hour, so early that afternoon the 23rd is still the last one.
+        (utc(2026, 12, 24, 18, 30), "2026-12-23", (0, "current", None)),
+        (utc(2026, 12, 24, 22, 0), "2026-12-23", (1, "current", None)),
+    ],
+)
+def test_how_far_behind_is_counted_in_completed_sessions(now, last, expected):
+    d = value(TEN, price("AAA", [(last, 100)]), now=now).days
+    assert (d.session, d.behind, d.freshness, d.problem) == (last, *expected)
+
+
+def test_a_trade_after_the_close_belongs_to_that_day():
+    """18:30 in New York. One has a trade from 18:20, the other its final close."""
+    now = utc(2026, 12, 16, 23, 30)
+    result = value(
+        TWO,
+        price("AAA", [(TUE, 101), (WED, 103)], quote=104, at=utc(2026, 12, 16, 23, 20)),
+        price("BBB", [(TUE, 51), (WED, 52)]),
+        now=now,
+    )
+    assert days_of(result) == ("one_session", WED, WED, 0, "current", None)
+
+
+def test_an_account_of_one_coin_on_a_weekend_is_valued_on_fridays_session():
+    now = utc(2026, 12, 13, 17, 0)
+    btc = {"BTC-USD": {"shares": 0.5, "asset_type": "crypto"}}
+    result = value(btc, price("BTC-USD", [(PAST_THU, 99_000), (PAST_FRI, 100_000)]), now=now)
+    assert result.complete
+    assert result.days.problem is None and result.days.alignment == "one_session"
+
+
+def test_an_options_only_account_has_no_price_day():
+    option = {"asset_type": "option", "shares": 1, "underlying": "AAA"}
+    result = value({"OPT": option}, options={"OPT": Decimal(500)}, cash=100)
+    assert days_of(result) == ("none", None, None, None, "unknown", None)
+    assert result.net_equity == 600
+    assert result.common_close.session is None and result.common_close.missing == ()
+
+
+# ── one common close ─────────────────────────────────────────────────
+
+
+def value_at_close(holdings, *rows, now=NOON_WED, **kw):
+    return value_account(
+        holdings,
+        prices={row.ticker: row for row in rows},
+        option_values=kw.pop("options", {}),
+        cash=kw.pop("cash", 0.0),
+        margin_loan=kw.pop("loan", 0.0),
+        now=now,
+        valued_at="close",
+    )
+
+
+def test_the_common_close_is_the_newest_day_everyone_has():
+    result = value_at_close(
+        TWO,
+        price("AAA", [(PAST_FRI, 99), (MON, 100), (TUE, 101)], quote=103, at=NOON_WED),
+        price("BBB", [(PAST_FRI, 49), (MON, 50)]),
+    )
+    assert (result.common_close.session, result.common_close.missing) == (MON, ())
+    assert days_of(result) == ("one_session", MON, MON, 1, "current", None)
+    assert (result.net_equity, result.basis, result.valued_at) == (1050, "close", "close")
+    # The price change is for that day as well.
+    assert (result.change.amount, result.change.from_date) == (11, PAST_FRI)
+
+
+def test_a_holding_without_any_price_stands_in_the_way_and_is_still_a_gap():
+    """The others keep the close they share: one bad row must not date them all
+    differently."""
+    result = value_at_close(
+        {**TWO, "GONE": {"shares": 3}},
+        price("AAA", [(MON, 100), (TUE, 101)]),
+        price("BBB", [(MON, 50)]),
+    )
+    assert (result.common_close.session, result.common_close.missing) == (None, ("GONE",))
+    assert days_of(result)[:2] == ("one_session", MON)
+    assert not result.complete and result.net_equity is None
+
+
+def test_a_close_older_than_a_week_is_nobodys_common_close():
+    result = value_at_close(TEN, price("AAA", [("2026-12-08", 100)]))
+    assert (result.common_close.session, result.common_close.missing) == (None, ("AAA",))
+    assert [g.gap for g in result.gaps] == ["stale_price"]
+
+
+def test_a_malformed_row_is_named_and_an_option_is_not():
+    option = {"asset_type": "option", "shares": 1, "underlying": "AAA"}
+    result = value_at_close(
+        {**TEN, "BAD": {"shares": "x"}, "OPT": option}, price("AAA", [(MON, 100), (TUE, 101)])
+    )
+    assert result.common_close.missing == ("BAD",)
+
+
+def test_the_latest_valuation_reports_the_same_common_close():
+    rows = (
+        price("AAA", [(MON, 100), (TUE, 101)], quote=103, at=NOON_WED),
+        price("BBB", [(MON, 50), (TUE, 51)], quote=52, at=NOON_WED),
+    )
+    latest, close = value(TWO, *rows), value_at_close(TWO, *rows)
+    assert (latest.days.session, close.days.session) == (WED, TUE)
+    assert latest.common_close == close.common_close
+    assert latest.common_close.session == TUE
+
+
+def test_a_coins_day_counts_once_it_is_over_in_utc():
+    """17:30 in New York: the stock's close is final, the coin's day is not."""
+    book = {"AAA": {"shares": 1}, "BTC-USD": {"shares": 1, "asset_type": "crypto"}}
+    rows = (
+        price("AAA", [(TUE, 101), (WED, 103)]),
+        price("BTC-USD", [(TUE, 100_000), (WED, 101_000)]),
+    )
+    evening = value_at_close(book, *rows, now=utc(2026, 12, 16, 22, 30))
+    night = value_at_close(book, *rows, now=utc(2026, 12, 17, 1, 0))
+    assert evening.common_close.session == TUE and evening.net_equity == 100_101
+    assert night.common_close.session == WED and night.net_equity == 101_103

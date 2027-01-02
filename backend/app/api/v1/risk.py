@@ -29,6 +29,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -85,6 +86,7 @@ from ...schemas.risk_alerts import RiskAlertsInput, RiskAlertsOutput
 from ...schemas.risk_explain import RiskExplainInput, RiskExplainOutput
 from ...schemas.score_changes import ScoreChangeReport, ScoreChangeRequest
 from ...services import _common as _common_holdings
+from ...services.account_overview import price_timing_note
 from ...services.confidence import price_coverage
 from ...services.leverage import MAX_LEVERAGE as _MAX_LEVERAGE
 from ...services.leverage import leverage_factor as _leverage_factor
@@ -666,16 +668,26 @@ def _cents(value: float | None) -> float | None:
     return None if value is None else round(value, 2)
 
 
-def account_value(context, *, option_results: list[dict] | None, prices: dict | None = None):
-    """Value an ``ActivePortfolioContext`` at current prices.
+def account_value(
+    context,
+    *,
+    option_results: list[dict] | None,
+    prices: dict | None = None,
+    valued_at: Literal["latest", "close"] = "latest",
+):
+    """Value an ``ActivePortfolioContext`` at current prices, or at the newest
+    close all its holdings share.
 
     The one valuation behind the account overview, the score's account figures,
-    the risk report and the ledger. Fetches prices unless they are supplied."""
+    the risk report and the ledger. Fetches prices unless they are supplied.
+
+    A total can come from prices of different days. Before saying anything about
+    the whole account with it, check ``days.problem``."""
     from ...services.account_valuation import value_account
 
     holdings = context.holdings
     if prices is None:
-        prices = current_price_map(_priceable_tickers(holdings))
+        prices = current_price_map(_priceable_tickers(holdings), intraday=valued_at == "latest")
     return value_account(
         holdings,
         prices=prices,
@@ -683,6 +695,7 @@ def account_value(context, *, option_results: list[dict] | None, prices: dict | 
         cash=context.cash_balance,
         margin_loan=context.margin_loan,
         now=datetime.now(timezone.utc),
+        valued_at=valued_at,
     )
 
 
@@ -703,10 +716,11 @@ def account_net_equity(context) -> float | None:
     return _cents(_finite_float(value.net_equity))
 
 
-def current_price_map(tickers: list[str]) -> dict:
+def current_price_map(tickers: list[str], *, intraday: bool = True) -> dict:
     """``market_data.LatestPrice`` by ticker: price, its exact time and the
     closes behind it. A ticker without a price is absent, and an unreachable
-    source is an empty map rather than an error."""
+    source is an empty map rather than an error. ``intraday=False`` asks for
+    closes only, without the minute prices."""
     from ...services import market_data
 
     cap = market_data.MAX_TICKERS_PER_CALL
@@ -716,7 +730,9 @@ def current_price_map(tickers: list[str]) -> dict:
         try:
             # A year back: "its last price is from March" tells the user more than
             # "no price", which reads as a wrong symbol.
-            rows = market_data.get_latest_prices(known[start : start + cap], days=365)
+            rows = market_data.get_latest_prices(
+                known[start : start + cap], days=365, intraday=intraday
+            )
         except Exception as exc:  # noqa: BLE001 - unpriced, not a failure
             _log.warning("risk.current_prices_failed reason=%s", type(exc).__name__)
             continue
@@ -1004,6 +1020,7 @@ def score_from_active_endpoint(
         option_penalty=option_penalty,
         risk_preference=resolved_profile.value,
         risk_preference_source=resolved_profile.source,
+        price_days=value.days,
     )
 
     return ok(response.model_dump(), request=request, started_at=started)
@@ -1193,6 +1210,7 @@ def _risk_outlook_out(
             margin_unavailable=margin.margin_unavailable_reason(
                 holdings, priced=priced, margin_loan=m.margin_loan
             ),
+            timing_note=price_timing_note(value),
         )
     except Exception as exc:  # noqa: BLE001 - never sink the score
         _log.warning("risk_outlook.failed err=%s", type(exc).__name__)
@@ -2214,6 +2232,12 @@ def compute_active_report(
             + ", ".join(h.ticker for h in value.gaps)
             + ", so the account's value, return and distance to a margin call are not shown."
         )
+    timing_note = price_timing_note(value)
+    if timing_note:
+        notes.append(
+            f"{timing_note} The account's value is an estimate, and the distance to a margin "
+            "call is not shown."
+        )
     if report.observations < 60:
         notes.append(
             f"Only {report.observations} trading days of price history; "
@@ -2320,7 +2344,8 @@ def compute_active_report(
                         priced=set(value.stocks),
                         margin_loan=margin_loan,
                     )
-                    is None,
+                    is None
+                    and value.days.problem is None,
                 ),
             }
         )

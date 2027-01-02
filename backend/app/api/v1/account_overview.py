@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
@@ -70,20 +69,24 @@ def account_overview_endpoint(
     valued_at: Literal["latest", "close"] = Query(default="latest", alias="prices"),
     user: AuthedUser = Depends(require_user),
 ):
-    """``prices=close`` values the account at the last completed close, as the
-    comparison does, so an amount typed from this answer is one it accepts."""
+    """``prices=close`` values every stock, fund and coin on the newest close they
+    all have, as the comparison does, so an amount typed from this answer is one
+    it accepts. ``valuation.common_close`` names who is in the way when there is
+    no such day."""
     started = time.perf_counter()
     context = _active_book(user, expected_portfolio_id)
     holdings = context.holdings
     underlyings = risk._option_underlyings(holdings)
-    prices = risk.current_price_map([*risk._priceable_tickers(holdings), *underlyings])
-    if valued_at == "close":
-        prices = {ticker: replace(row, quote_time=None) for ticker, row in prices.items()}
-    value = risk.account_value(
-        context, option_results=_option_results(holdings, prices), prices=prices
+    prices = risk.current_price_map(
+        [*risk._priceable_tickers(holdings), *underlyings], intraday=valued_at == "latest"
     )
+    options = _option_results(holdings, prices)
+    value = risk.account_value(context, option_results=options, prices=prices, valued_at=valued_at)
     overview = build_overview(
-        context, value, shock_pct=shock_pct, generated_at=datetime.now(timezone.utc)
+        context,
+        value,
+        shock_pct=shock_pct,
+        generated_at=datetime.now(timezone.utc),
     )
     return ok(overview.model_dump(mode="json"), request=request, started_at=started)
 

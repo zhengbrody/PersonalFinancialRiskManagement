@@ -713,6 +713,13 @@ def _same_move(context, shock_pct: float):
     return build_overview(context, value, shock_pct=shock_pct, generated_at=now).scenario
 
 
+# Why a simulation with a price for everything still gets no percentage.
+_SIMULATION_PRICE_LIMITS = {
+    "mixed_prices": "Simulation prices are from different days",
+    "stale_prices": "Simulation prices are not recent",
+}
+
+
 def _moved(move) -> str:
     """What the what-if moves: a coin is in it when the account holds one."""
     coin = any(is_crypto_pair(c.ticker) for c in move.contributions)
@@ -722,8 +729,9 @@ def _moved(move) -> str:
 def _simulation_evidence(message: str, loaded) -> list[EvidenceItem]:
     """The answer's one what-if, as evidence rows so each figure can be traced. The
     move is the user's own assumption or a stated default. What has no price here
-    (options too) is named as left out, and then there is no percentage. Without
-    an account or prices there are no rows, and the section says so."""
+    (options too) is named as left out, and then there is no percentage; nor is
+    there one when the prices are from different days. Without an account or
+    prices there are no rows, and the section says so."""
     context = getattr(loaded, "active_context", None)
     if context is None:
         return []
@@ -733,6 +741,7 @@ def _simulation_evidence(message: str, loaded) -> list[EvidenceItem]:
         return []
     whose = "your" if from_user else "default"
     share = move.pct_of_net_equity
+    limit = _SIMULATION_PRICE_LIMITS.get(move.coverage)
     return _stamp(
         _compact(
             [
@@ -744,6 +753,7 @@ def _simulation_evidence(message: str, loaded) -> list[EvidenceItem]:
                 _ev("Your account would lose", f"-${-move.pnl_usd:,.0f}", "engine"),
                 _ev("As a share of your net equity", _pct(share), "engine"),
                 _ev("Left out of the simulation", ", ".join(move.excluded) or None, "engine"),
+                _ev(limit, "estimate only", "engine") if limit else None,
             ]
         ),
         "simulation",
@@ -1698,6 +1708,17 @@ _FACT_TXT: dict[str, dict[str, str]] = {
             "Left out of the simulation",
             "The simulation below leaves out {v}.",
             "下方的模拟没有计入 {v}。",
+        ),
+        (
+            "Simulation prices are from different days",
+            "The prices behind the simulation below are from different days, so read it as an "
+            "estimate.",
+            "下方模拟所用的价格来自不同日期，因此只能作为估算。",
+        ),
+        (
+            "Simulation prices are not recent",
+            "The prices behind the simulation below are not recent, so read it as an estimate.",
+            "下方模拟所用的价格不是最新的，因此只能作为估算。",
         ),
         ("Price", "The last price we have is {v}.", "我们掌握的最新价格为 {v}。"),
         (
