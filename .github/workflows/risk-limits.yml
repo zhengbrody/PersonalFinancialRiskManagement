@@ -1,0 +1,56 @@
+# Watched loss limits: starts one check after each US market close. The backend
+# does the work; this is only the clock. Nothing is sent to anyone: results are
+# shown in the app.
+#
+# Skips itself until the repo secret RISK_MONITOR_CRON_TOKEN is set. Set that
+# secret LAST: the migration, the switch and the same token on the server come
+# first (docs/risk-limits-2027-01.md). Anything else turns this run red.
+#
+# Two runs per close. The evening one sees most closing prices. The morning one
+# catches closes published overnight and coins, whose day ends at midnight UTC.
+# A close already checked is not checked again, so holidays cost nothing.
+
+name: risk-limits
+
+on:
+  schedule:
+    - cron: "30 22 * * 1-5" # after the close, summer and winter time
+    - cron: "0 13 * * 2-6" # the morning after
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: risk-limits
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Gate on the secret
+        id: gate
+        env:
+          TOKEN: ${{ secrets.RISK_MONITOR_CRON_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "RISK_MONITOR_CRON_TOKEN is not set: nothing to do."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Start a check
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          TOKEN: ${{ secrets.RISK_MONITOR_CRON_TOKEN }}
+        run: |
+          set -euo pipefail
+          resp=$(curl -fsS -X POST "https://mindmarket.app/api/v1/risk/limits/run" \
+            -H "X-Risk-Monitor-Token: ${TOKEN}" --max-time 60)
+          # Safe to print: one word, no account data. "off" means the server's
+          # switch is not on, so the limits people set are not being checked.
+          echo "${resp}" | grep -oE '"status": ?"[a-z]+"'
+          echo "${resp}" | grep -qE '"status": ?"(started|busy)"'

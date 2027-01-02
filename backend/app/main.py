@@ -45,6 +45,7 @@ from .api.v1 import (
     reports,
     research,
     risk,
+    risk_limits,
     risk_plans,
     share_cards,
 )
@@ -207,6 +208,7 @@ def create_app() -> FastAPI:
     app.include_router(public_risk.router)
     app.include_router(risk.router)
     app.include_router(risk_plans.router)
+    app.include_router(risk_limits.router)
     app.include_router(share_cards.router)
     app.include_router(portfolios.router)
     app.include_router(ledger.router)
