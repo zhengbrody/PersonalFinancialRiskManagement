@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from backend.app.services import market_data
 from backend.tests.acceptance.conftest import data
 from backend.tests.acceptance.edges import Clock, closes
 from backend.tests.acceptance.monitor_edges import Feed, Gate
@@ -27,8 +28,6 @@ def feed(world, monkeypatch):
     """Closes from Tuesday, one trade each from a minute ago, nothing cached but
     the closes."""
     import yfinance
-
-    from backend.app.services import market_data
 
     Clock.set(NOW)
     for i, (ticker, price) in enumerate(LAST.items(), 1):
@@ -167,8 +166,7 @@ def test_a_failure_is_not_kept(world, feed, monkeypatch):
     feed.before = broken
     assert someone.value() == 1000
     feed.before = None
-    real = time.monotonic
-    monkeypatch.setattr(time, "monotonic", lambda: real() + 120)
+    monkeypatch.setattr(market_data._quotes, "_clock", lambda: time.monotonic() + 120)
     assert someone.value() == 1030
     assert len(feed.minute) == 2
 
