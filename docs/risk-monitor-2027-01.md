@@ -80,3 +80,12 @@ Four questions with four separate answers. One never stands in for another.
 | D: watched limit | migration 0024, `services/risk_monitor*.py`, `api/v1/risk_limits.py` |
 | E: pages | `components/today.tsx`, `components/account/*`, `components/simulate/*`, `lib/account-*` |
 | Integration | `openapi.json`, `lib/api-types.ts`, `core/config.py`, compose, CI, this file |
+
+## Baseline on the unmodified code (`a9a98a0`, 1 January 2027)
+
+| Suite | Passed | Failed | Skipped | Why |
+|---|---|---|---|---|
+| Backend | 3,068 | 1 | 116 | January Treasury window (fixed in `0be367a`); skips are opt-in database tests |
+| Engine | 933 | 0 | 0 | |
+| Frontend units | 1,263 | 10 | 0 | dates across the new year, five files |
+| Browser, desktop and phone | 221 | 4 | 1 | the same, two specs |
