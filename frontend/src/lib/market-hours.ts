@@ -16,6 +16,10 @@
  * logic inline (it can't import a module). Keep the two in sync.
  */
 
+import nyseHolidays from "./nyse-holidays.json";
+
+const HOLIDAYS = new Set(nyseHolidays);
+
 // Exported so the pre-hydration boot script in app/layout.tsx can interpolate
 // them (it can't import this module before paint) — one source for the window.
 export const DAY_START_MINUTES = 4 * 60; // 04:00 ET — pre-market opens
@@ -47,14 +51,17 @@ export function marketTheme(now: Date = new Date()): "light" | "dark" {
 /**
  * True during US regular trading hours: 09:30–16:00 ET, Monday–Friday.
  * Unlike `isDaySession` (the 04:00–20:00 THEME window), this is the honest
- * exchange session used by the market-status strip. Holidays are not
- * modeled — the strip says "open" on a NYSE holiday weekday; acceptable for
- * a status hint (quotes themselves carry their own as-of).
+ * exchange session used by the market-status strip. Full-day NYSE holidays are
+ * the backend's own list (a test there keeps the two the same); on the few days
+ * that close at 13:00 it still says "open" until 16:00.
  */
 export function isUsTradingHours(now: Date = new Date()): boolean {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/New_York",
     weekday: "short",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
@@ -63,6 +70,7 @@ export function isUsTradingHours(now: Date = new Date()): boolean {
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   const weekday = get("weekday");
   if (weekday === "Sat" || weekday === "Sun") return false;
+  if (HOLIDAYS.has(`${get("year")}-${get("month")}-${get("day")}`)) return false;
 
   const hour = parseInt(get("hour"), 10) % 24;
   const minute = parseInt(get("minute"), 10);

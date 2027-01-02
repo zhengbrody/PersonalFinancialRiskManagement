@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from libs.mindmarket_core import market_calendar
 from libs.mindmarket_core.market_calendar import (
     close_is_final,
     daily_returns,
@@ -124,3 +127,10 @@ def test_a_pair_that_trades_at_weekends_is_measured_on_sessions():
     )
     assert list(returns.index) == list(pd.to_datetime(["2026-12-11", "2026-12-14"]))
     assert returns["B"].iloc[1] == pytest.approx(0.30)
+
+
+def test_the_page_has_the_same_holidays():
+    """The page decides "US market open" with this list. It ends with 2035."""
+    page = Path(__file__).parents[2] / "frontend/src/lib/nyse-holidays.json"
+    ours = [str(d) for d in market_calendar._holidays() if "2026" <= str(d)[:4] <= "2035"]
+    assert json.loads(page.read_text()) == ours
