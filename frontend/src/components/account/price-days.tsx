@@ -105,7 +105,7 @@ export function PriceChoice({
             type="button"
             variant="ghost"
             aria-pressed={shown}
-            className={cn("min-h-11 rounded-full px-3", shown ? "bg-accent" : "text-muted-foreground")}
+            className={cn("h-auto min-h-11 whitespace-normal rounded-full px-3", shown ? "bg-accent" : "text-muted-foreground")}
             onClick={() => onChoose(prices)}
           >
             {label}

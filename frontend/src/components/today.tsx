@@ -76,7 +76,7 @@ export function CoreSkeleton() {
   return (
     <div className="space-y-4 lg:max-w-[52rem]">
       <HeadlineSkeleton />
-      <ScenarioSkeleton />
+      <ScenarioSkeleton whole />
       <ChartSkeleton />
     </div>
   );
@@ -221,7 +221,7 @@ function AccountToday({ portfolioId }: { portfolioId: string }) {
         {!overview.data && !overview.isError && (
           <>
             <HeadlineSkeleton />
-            <ScenarioSkeleton />
+            <ScenarioSkeleton whole />
           </>
         )}
         {overview.data && (

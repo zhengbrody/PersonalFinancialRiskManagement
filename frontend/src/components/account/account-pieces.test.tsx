@@ -4,13 +4,15 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { historyOf, mixedOverview, overviewOf, staleOverview } from "../../../e2e/support/account-book";
+import { fromOlderServer, historyOf, mixedOverview, overviewOf, staleOverview } from "../../../e2e/support/account-book";
 import { type AccountOverview, type AccountValueHistory, accountOverviewSchema } from "@/lib/account-schemas";
 import { useScenario } from "@/lib/account-session";
 import { pinClock } from "@/test-utils";
 
 import { AccountHeadline } from "./account-headline";
+import { KeepCurrent } from "@/components/simulate/test-a-change";
 import { HoldingRows } from "./holding-rows";
+import { PriceDays } from "./price-days";
 import { ScenarioCheck } from "./scenario-check";
 import { splitScenario } from "./scenario-split";
 import { ValueChart } from "./value-chart";
@@ -117,6 +119,39 @@ describe("prices that are not all from one day", () => {
     expect(value()).not.toHaveTextContent(/Prices are not all from|Read these figures as an estimate/);
     expect(value()).toHaveTextContent("The price change is for the holdings you have now.");
     expect(value()).not.toHaveTextContent("Closing prices from");
+  });
+
+  it("calls old prices old, and the amount an estimate", () => {
+    headline(parse(staleOverview("pf1", -0.1)));
+    expect(value()).toHaveTextContent("Estimated net equity");
+    expect(value()).toHaveTextContent("The newest prices are from Dec 15, 2 market days ago.");
+  });
+
+  it("one common close is a value of that day, not an estimate", () => {
+    headline(parse(mixedOverview("pf1", -0.1, "close")));
+    expect(value()).toHaveTextContent("Net equity at the Dec 16 close");
+    expect(value()).not.toHaveTextContent(/Estimated|different days/);
+  });
+
+  it("an older server that does not say which days gets no claim either way", () => {
+    headline(parse(fromOlderServer(mixedOverview("pf1", -0.1, "latest"))));
+    expect(value()).toHaveTextContent("Net equity$25,000");
+    expect(value()).not.toHaveTextContent(/different days|Estimated/);
+  });
+
+  it("the Analyze summary says the same: an estimate, and no limit verdict", () => {
+    const o = parse(mixedOverview("pf1", -0.1, "latest"));
+    render(
+      <>
+        <PriceDays overview={o} />
+        <KeepCurrent overview={o} limitUsd={1500} />
+      </>,
+    );
+    expect(screen.getByText(/different days, Dec 16 to Dec 17/)).toBeInTheDocument();
+    const keep = screen.getByTestId("keep-current");
+    expect(keep).toHaveTextContent("you would lose $2,000. An estimate, because prices are from different days.");
+    expect(keep).toHaveTextContent("Not checked against your $1,500 limit.");
+    expect(keep).not.toHaveTextContent(/inside|over your|net equity/);
   });
 
   it("gives the count alone while the share is not known", () => {

@@ -90,8 +90,12 @@ for (const width of [320, 390, 1440]) {
     await expect(page.getByTestId("limit-status")).toHaveCount(0);
 
     // One day for everything: 9,880 + 6,000 + 3,990 + 5,000 cash; 10% of 19,870.
-    await value.getByRole("button", { name: "Common close (Dec 16)" }).click();
+    const close = value.getByRole("button", { name: "Common close (Dec 16)" });
+    await close.focus();
+    await page.keyboard.press("Enter");
     await expect(page.getByTestId("today-net-equity")).toHaveText("$24,870");
+    await expect(close).toBeFocused();
+    await expect(close).toHaveAttribute("aria-pressed", "true");
     await expect(value.getByRole("heading")).toHaveText("Net equity at the Dec 16 close");
     await expect(value).not.toContainText("different days");
     await expect(page.getByTestId("scenario-pnl")).toHaveText("−$1,987");

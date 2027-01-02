@@ -22,7 +22,7 @@ import { moveSubject } from "./names";
 import { shortfall, splitScenario } from "./scenario-split";
 
 export const TEST_A_CHANGE = "/analyze?view=stress#test-a-change";
-const FALLS = [-0.05, -0.1, -0.15, -0.2, -0.3, -0.4, -0.5];
+export const FALLS = [-0.05, -0.1, -0.15, -0.2, -0.3, -0.4, -0.5];
 
 /** "fell 10%" */
 export function moveText(shockPct: number): string {
@@ -147,9 +147,16 @@ export function ScenarioCheck({
   );
 }
 
-export function ScenarioSkeleton() {
+/** With `whole`, in place of the full section and as tall as it is before the
+ *  user has set a limit, so nothing below it moves. */
+export function ScenarioSkeleton({ whole = false }: { whole?: boolean }) {
   return (
-    <div aria-busy="true" aria-label="Working out the result" className="mt-2">
+    <div
+      aria-busy="true"
+      aria-label="Working out the result"
+      className={cn("pt-2", whole && "min-h-[25.5rem] min-[360px]:min-h-[21.5625rem]")}
+    >
+      {whole && <Skeleton className="mb-3 h-9 w-64 max-w-full" />}
       <Skeleton className="h-8 w-40" />
       <Skeleton className="mt-2 h-4 w-64 max-w-full" />
       <Skeleton className="mt-4 h-20 w-full max-w-sm" />

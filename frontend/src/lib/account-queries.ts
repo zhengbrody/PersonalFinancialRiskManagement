@@ -26,7 +26,7 @@ import { useAuth } from "@/lib/auth-context";
 /** The plain move Today shows before the user picks their own. */
 export const DEFAULT_SHOCK = -0.1;
 
-function forBook<T extends { portfolio_id: string }>(data: T, portfolioId: string): T {
+export function forBook<T extends { portfolio_id: string }>(data: T, portfolioId: string): T {
   if (data.portfolio_id !== portfolioId) {
     throw new ApiError(
       409,
