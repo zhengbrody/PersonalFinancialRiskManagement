@@ -91,6 +91,10 @@ ALLOWED_FRED_SERIES: dict[str, str] = {
     "VIXCLS": "CBOE Volatility Index — VIX (daily)",
 }
 
+# Yearly Treasury files read for one series: a window of up to two years
+# touches three of them.
+_TREASURY_YEARS = 3
+
 # Series the Treasury's own daily par yield curve already carries, as
 # (minuend column, subtrahend column or None). FRED's DGS10 is the 10-year
 # constant-maturity yield from that curve and T10Y2Y is its 10-year minus
@@ -423,14 +427,15 @@ def _treasury_year_cached(year: int) -> pd.DataFrame:
 
 def _series_from_treasury(sid: str, start: str) -> SeriesResult:
     """Rebuild a ``_TREASURY_DERIVED`` series for the window starting at
-    ``start`` from the current — and, when the window reaches back into
-    it, the previous — calendar year of the Treasury curve. Windows older
-    than that come back shorter; the points' dates say so. Raises when
-    nothing usable comes back."""
+    ``start`` from the Treasury's yearly files, at most the last
+    ``_TREASURY_YEARS`` of them: in January a 380-day window starts two
+    calendar years back. Older windows come back shorter; the points' dates
+    say so. Raises when nothing usable comes back."""
     minuend, subtrahend = _TREASURY_DERIVED[sid]
     start_ts = pd.Timestamp(start)
     this_year = pd.Timestamp.today().year
-    years = [this_year - 1, this_year] if start_ts.year < this_year else [this_year]
+    first_year = max(start_ts.year, this_year - _TREASURY_YEARS + 1)
+    years = range(min(first_year, this_year), this_year + 1)
     frame = pd.concat([_treasury_year_cached(y) for y in years], ignore_index=True)
 
     dates = pd.to_datetime(frame["Date"], format="%m/%d/%Y", errors="coerce")

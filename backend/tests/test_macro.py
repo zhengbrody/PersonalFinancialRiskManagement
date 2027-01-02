@@ -227,10 +227,31 @@ def test_fred_down_serves_ten_year_and_spread_from_treasury(test_client, upstrea
     assert by_id["DGS10"]["latest_date"] == f"{expected[-1][0]:%Y-%m-%d}"
     spread = by_id["T10Y2Y"]["points"]
     assert [p["value"] for p in spread] == [round(t - w, 2) for _, w, t in expected]
-    # Both calendar years were read, and each only once for both series.
-    years = {d.year for d, _, _ in expected}
-    assert len(years) == 2
-    assert sum("treasury.gov" in u for u in upstream.calls) == 2
+    # Every calendar year of the window was read, each once for both series:
+    # two of them most of the year, three in the first half of January.
+    years = range(start.year, pd.Timestamp.today().year + 1)
+    assert sum("treasury.gov" in u for u in upstream.calls) == len(years)
+
+
+def test_treasury_series_reads_every_calendar_year_of_the_window(upstream):
+    """A window opened in January starts two calendar years back. Only this year
+    and last were read, so the first weeks of the series went missing."""
+    import pandas as pd
+
+    from backend.app.services import macro_data as md
+
+    this_year = pd.Timestamp.today().year
+
+    def years_read() -> list[int]:
+        return [int(u.split("rates.csv/")[1][:4]) for u in upstream.calls]
+
+    md._series_from_treasury("DGS10", f"{this_year - 2}-12-18")
+    assert years_read() == [this_year - 2, this_year - 1, this_year]
+    # A ten-year window does not download ten files.
+    upstream.calls.clear()
+    md.reset_cache()
+    md._series_from_treasury("DGS10", f"{this_year - 9}-01-02")
+    assert years_read() == [this_year - 2, this_year - 1, this_year]
 
 
 def test_fred_answering_is_never_replaced_by_treasury(test_client, upstream):
