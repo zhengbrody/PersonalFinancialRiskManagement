@@ -63,9 +63,7 @@ def start(server, world, *, reach=None, **options):
 
 def finished(server, run_id, user=ANA):
     wait_until(
-        lambda: server.http.get(f"{RUNS}/{run_id}", headers=headers(user)).json()[
-            "data"
-        ]["state"]
+        lambda: server.http.get(f"{RUNS}/{run_id}", headers=headers(user)).json()["data"]["state"]
         == "completed"
     )
 
@@ -87,9 +85,7 @@ def test_each_step_arrives_while_the_check_is_still_running(server, world):
 
     revisions = [s["revision"] for s in page.of("status")]
     assert revisions == sorted(set(revisions))
-    assert [id for _, name, id, _ in page.frames if name == "status"] == [
-        str(r) for r in revisions
-    ]
+    assert [id for _, name, id, _ in page.frames if name == "status"] == [str(r) for r in revisions]
     allowed = {"v", "run_id", "portfolio_id", "revision", "state", "step", "updated_at"}
     assert all(set(s) == allowed for s in page.of("status"))
     assert page.headers["content-type"].startswith("text/event-stream")
@@ -159,16 +155,12 @@ def test_who_may_watch(server, world, monkeypatch):
     asked = {"expected_portfolio_id": MAIN}
     assert server.http.get(url, params=asked).status_code == 401
     in_url = {**asked, "token": token(), "access_token": token()}
-    assert (
-        server.http.get(url, params=in_url).status_code == 401
-    ), "never from the address"
+    assert server.http.get(url, params=in_url).status_code == 401, "never from the address"
     assert server.http.get(url, params=asked, headers=headers(BEN)).status_code == 404
     other = {"expected_portfolio_id": SECOND}
     assert server.http.get(url, params=other, headers=headers()).status_code == 409
     assert server.http.get(url, headers=headers()).status_code == 422
-    missing = server.http.get(
-        f"{RUNS}/{uuid4()}/events", params=asked, headers=headers()
-    )
+    missing = server.http.get(f"{RUNS}/{uuid4()}/events", params=asked, headers=headers())
     assert missing.status_code == 404
     # A check that ran inside its request has no steps to watch.
     world.calculation.release()
@@ -245,9 +237,7 @@ def test_the_right_to_watch_is_checked_again(server, world, quick):
     world.table.rows[run_id] = row
 
 
-def test_a_database_that_fails_or_hangs_does_not_end_the_stream(
-    server, world, quick, monkeypatch
-):
+def test_a_database_that_fails_or_hangs_does_not_end_the_stream(server, world, quick, monkeypatch):
     monkeypatch.setattr(run_events, "REREAD_TIMEOUT_S", 0.1)
     run_id = start(server, world, reach="capturing")
     pages = [server.watch(run_id) for _ in range(4)]
@@ -261,9 +251,7 @@ def test_a_database_that_fails_or_hangs_does_not_end_the_stream(
     try:
         for page in pages:
             beats = len(page.of("comment"))
-            wait_until(
-                lambda page=page, beats=beats: len(page.of("comment")) > beats + 4
-            )
+            wait_until(lambda page=page, beats=beats: len(page.of("comment")) > beats + 4)
         # Sixteen reads have been given up on by now. They do not pile up.
         assert threading.active_count() <= threads + run_events.REREAD_THREADS
     finally:
@@ -357,9 +345,7 @@ def test_a_re_read_gives_its_connection_back(monkeypatch):
 
 
 def status(revision, state="running"):
-    return run_events.RunStatus(
-        "r", "p", revision, state, "evaluating", "2026-12-16T17:00:00Z"
-    )
+    return run_events.RunStatus("r", "p", revision, state, "evaluating", "2026-12-16T17:00:00Z")
 
 
 @pytest.mark.anyio

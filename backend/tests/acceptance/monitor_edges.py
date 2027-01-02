@@ -155,6 +155,9 @@ class JobDatabase(edges.Database):
 
 
 class _JobClient(edges._Client):
+    # A real client has a connection of its own, which a stream gives back.
+    options = SimpleNamespace(httpx_client=SimpleNamespace(close=lambda: None))
+
     def table(self, name):
         return _JobQuery(self.db, self.uid, name)
 
