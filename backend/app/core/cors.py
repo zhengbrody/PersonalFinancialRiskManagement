@@ -35,6 +35,7 @@ def cors_kwargs(settings: Settings) -> dict[str, Any]:
         "allow_headers": [
             "Authorization",
             "Content-Type",
+            "Last-Event-ID",  # where a reconnecting event stream picks up
             "X-Request-Id",
         ],
         # Surface request-id back so the frontend can correlate logs.
