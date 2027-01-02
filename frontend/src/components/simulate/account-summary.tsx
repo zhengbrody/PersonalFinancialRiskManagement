@@ -12,7 +12,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { pct } from "@/lib/account-format";
 import { useAccountOverview } from "@/lib/account-queries";
 import { useScenario } from "@/lib/account-session";
-import { holdingName } from "@/components/account/names";
+import { holdingName, priceTime } from "@/components/account/names";
+import { PriceDays, priceProblem, valueLabel } from "@/components/account/price-days";
 
 export function AccountSummary({ portfolioId }: { portfolioId: string | null }) {
   const money = useMoney();
@@ -24,7 +25,7 @@ export function AccountSummary({ portfolioId }: { portfolioId: string | null }) 
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-5">
         <p className="text-sm">We could not load your account summary.</p>
-        <Button type="button" variant="outline" className="h-11" onClick={() => void overview.refetch()}>
+        <Button type="button" variant="outline" className="h-11" onClick={overview.refetch}>
           Load it again
         </Button>
       </div>
@@ -38,10 +39,15 @@ export function AccountSummary({ portfolioId }: { portfolioId: string | null }) 
   return (
     <section aria-label="Account summary" className="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6">
       <div>
-        <p className="text-sm text-muted-foreground">Net equity</p>
+        <p className="text-sm text-muted-foreground">{valueLabel(data.valuation)}</p>
         <p className="break-words text-4xl font-semibold tracking-tight tabular-nums">
           {money.usd(data.valuation.net_equity)}
         </p>
+        {priceProblem(data.valuation) ? (
+          <PriceDays overview={data} className="mt-1" />
+        ) : (
+          <p className="text-sm text-muted-foreground">{priceTime(data.valuation)}</p>
+        )}
       </div>
       <KeepCurrent overview={data} limitUsd={scenario.limitUsd} />
       {worst && worst.pnl_usd !== 0 && (

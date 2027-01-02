@@ -292,7 +292,7 @@ test.describe("bars never cover content", () => {
     await page.goto("/");
     const limit = page.getByLabel("The most you could accept losing in this move");
     await expect(limit).toBeVisible();
-    await page.getByRole("link", { name: "Test a change" }).focus();
+    await page.getByLabel("Size of the move").focus();
     await page.keyboard.press("Tab");
     await expect(limit).toBeFocused();
     const box = (await limit.boundingBox())!;

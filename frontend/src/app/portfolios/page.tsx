@@ -101,8 +101,7 @@ export default function PortfoliosPage() {
 
 function ActiveHoldings({ portfolioId }: { portfolioId: string }) {
   const { shockPct } = useScenario(portfolioId);
-  const overview = useAccountOverview(portfolioId);
-  const scenario = useAccountOverview(portfolioId, shockPct);
+  const overview = useAccountOverview(portfolioId, shockPct);
   useResyncOnChange(overview.error);
 
   if (overview.isError && !overview.data) {
@@ -110,7 +109,7 @@ function ActiveHoldings({ portfolioId }: { portfolioId: string }) {
       <LoadProblem
         text="We could not load the prices of your holdings."
         busy={overview.isFetching}
-        onRetry={() => void overview.refetch()}
+        onRetry={overview.refetch}
       />
     );
   }
@@ -127,13 +126,9 @@ function ActiveHoldings({ portfolioId }: { portfolioId: string }) {
       <AccountHeadline
         overview={overview.data}
         rechecking={overview.isFetching}
-        onRecheck={() => void overview.refetch()}
+        onRecheck={overview.refetch}
       />
-      <HoldingRows
-        overview={overview.data}
-        scenario={scenario.data}
-        scenarioFailed={scenario.isError}
-      />
+      <HoldingRows overview={overview.data} scenarioFailed={overview.scenarioFailed} />
       <Link
         href={`/portfolios/${portfolioId}/edit`}
         className="inline-flex min-h-11 items-center text-[0.9375rem] font-semibold text-primary hover:underline"

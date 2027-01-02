@@ -62,9 +62,10 @@ export function gapText(reason: GapReason, lastPriceDate?: string | null): strin
   return lastPriceDate ? `${GAP_TEXT[reason]} (${day(lastPriceDate)})` : GAP_TEXT[reason];
 }
 
-/** When the prices behind the figures are from. */
+/** When the prices behind the figures are from, for prices of one day. The
+ *  trade time is the oldest one used. */
 export function priceTime(v: AccountOverview["valuation"]): string | null {
   const quoted = v.price_basis === "intraday" && v.quote_time ? newYorkTime(v.quote_time) : null;
-  if (quoted) return `Prices from ${quoted}`;
+  if (quoted) return `Prices from ${quoted} or later`;
   return v.as_of ? `Closing prices from ${day(v.as_of)}` : null;
 }

@@ -5,6 +5,7 @@
  * numbers on screen.
  */
 
+import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "@/lib/api";
 import {
@@ -38,17 +39,16 @@ function forBook<T extends { portfolio_id: string }>(data: T, portfolioId: strin
 
 // Keys start with "risk" so a portfolio switch resets them with the rest
 // (PORTFOLIO_SCOPED_RESET_KEYS); the id keeps two books from sharing an entry.
-/** ``close`` values the account as the comparison does: at the last completed
- *  close, so an amount typed from it is one the comparison accepts. */
-export function useAccountOverview(
+function useOverviewAt(
   portfolioId: string | null,
-  shockPct = DEFAULT_SHOCK,
-  prices: "latest" | "close" = "latest",
+  shockPct: number,
+  prices: "latest" | "close",
+  wanted = true,
 ) {
   const { accessToken, user } = useAuth();
   return useQuery<AccountOverview>({
     queryKey: ["risk", "account_overview", user?.id ?? null, portfolioId, shockPct, prices],
-    enabled: Boolean(accessToken && portfolioId),
+    enabled: Boolean(accessToken && portfolioId && wanted),
     queryFn: async ({ signal }) =>
       forBook(
         await apiFetch<AccountOverview>(
@@ -58,8 +58,51 @@ export function useAccountOverview(
         portfolioId!,
       ),
     staleTime: 5 * 60 * 1000,
+    // Coming back to the tab checks the prices again once they are old. This is
+    // the only request that does.
+    refetchOnWindowFocus: true,
     retry: false,
   });
+}
+
+/** The loaded answer with the move of this size, or null when it has no such size. */
+function atSize(data: AccountOverview, shockPct: number): AccountOverview | null {
+  if (!data.scenario) return { ...data, scenario: null };
+  if (data.scenario.shock_pct === shockPct) return data;
+  const scenario = data.scenarios?.find((s) => s.shock_pct === shockPct);
+  return scenario ? { ...data, scenario } : null;
+}
+
+/**
+ * The account's value and one price move, always from the same answer: the value
+ * and its loss are never from two sets of prices. The usual sizes come with the
+ * first answer, so choosing another one asks nothing.
+ *
+ * ``data.scenario`` is undefined while a size the answer did not carry is on its
+ * way, and null when there is nothing a price move would change.
+ *
+ * ``close`` values the account as the comparison does: at the last completed
+ * close, so an amount typed from it is one the comparison accepts.
+ */
+export function useAccountOverview(
+  portfolioId: string | null,
+  shockPct = DEFAULT_SHOCK,
+  prices: "latest" | "close" = "latest",
+) {
+  const usual = useOverviewAt(portfolioId, DEFAULT_SHOCK, prices);
+  const found = useMemo(() => usual.data && atSize(usual.data, shockPct), [usual.data, shockPct]);
+  const other = useOverviewAt(portfolioId, shockPct, prices, found === null);
+  const data: AccountOverview | undefined =
+    found ?? other.data ?? (usual.data && { ...usual.data, scenario: undefined });
+  return {
+    data,
+    error: usual.error ?? other.error,
+    isError: usual.isError,
+    isLoading: usual.isLoading,
+    isFetching: usual.isFetching || other.isFetching,
+    scenarioFailed: found === null && other.isError,
+    refetch: () => void (found === null ? other : usual).refetch(),
+  };
 }
 
 export function useAccountValueHistory(portfolioId: string | null) {

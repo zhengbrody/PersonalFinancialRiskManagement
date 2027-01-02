@@ -1,12 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type CompareInput, useAccountCompare } from "@/lib/account-queries";
 import type { AccountComparison } from "@/lib/account-schemas";
 import { track } from "@/lib/analytics";
 import { ApiError } from "@/lib/api";
 import { useRecordMilestone } from "@/lib/queries";
 import { isComparable } from "@/lib/whatif";
+
+/** The server saves a result for this long after it was worked out. */
+const RESULT_LASTS_MS = 15 * 60 * 1000;
 
 /**
  * One result at a time, tied to the exact inputs it was run for. `inputKey` is
@@ -22,6 +25,13 @@ export function useSimulation(inputKey: string | null) {
   const latestKey = useRef(inputKey);
   latestKey.current = inputKey;
   const counted = useRef(false);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!result) return;
+    setExpired(false);
+    const timer = setTimeout(() => setExpired(true), RESULT_LASTS_MS);
+    return () => clearTimeout(timer);
+  }, [result]);
 
   function run(input: CompareInput, key: string) {
     setError(null);
@@ -54,7 +64,8 @@ export function useSimulation(inputKey: string | null) {
     /** About these inputs only: it goes away once the user changes something. */
     error: error?.key === inputKey ? error.failure : null,
     result: result?.data ?? null,
-    outdated: result != null && result.key !== inputKey,
+    changed: result != null && result.key !== inputKey,
+    expired,
     running: runningKey != null && runningKey === inputKey,
   };
 }

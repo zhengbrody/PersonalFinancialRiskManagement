@@ -1,6 +1,17 @@
 import type { ParallelShock } from "@/lib/account-schemas";
 import { holdingName } from "./names";
 
+/** Why the result does not stand for the whole account, or null when it does. */
+export function shortfall(scenario: ParallelShock): string | null {
+  const coverage = scenario.coverage ?? (scenario.covers_whole_account ? "whole" : "partial");
+  return {
+    whole: null,
+    partial: `Leaves out ${scenario.excluded.map(holdingName).join(", ") || "holdings without a price"}, so the full result is not known.`,
+    mixed_prices: "An estimate, because prices are from different days.",
+    stale_prices: "An estimate, because the prices are old.",
+  }[coverage];
+}
+
 export type SplitRow = { label: string; usd: number };
 
 /**

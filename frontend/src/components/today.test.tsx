@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ApiError } from "@/lib/api";
-import { overviewOf, partialOverview } from "../../e2e/support/account-book";
+import { mixedOverview, overviewOf, partialOverview } from "../../e2e/support/account-book";
 
 type Q = {
   data?: unknown; error?: unknown; isLoading: boolean; isPending: boolean; isError: boolean;
@@ -26,6 +26,8 @@ const ctx = {
   current: { id: "pf1", name: "Book A", holdings: { AAA: { shares: 1 } } } as unknown,
   activePortfolioId: "pf1" as string | null,
 };
+/** The common close, asked for only when the user picks it. */
+let atClose: Q;
 let q: Record<
   "overview" | "history" | "score" | "journey" | "plans" | "insights" | "riskFit" | "changes", Q
 >;
@@ -35,7 +37,8 @@ vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
 vi.mock("@/components/market-regime", () => ({ MarketRegime: () => null }));
 vi.mock("@/lib/account-queries", async (original) => ({
   ...(await original<typeof import("@/lib/account-queries")>()),
-  useAccountOverview: () => q.overview,
+  useAccountOverview: (id: string | null, _shock: number, prices = "latest") =>
+    prices === "latest" ? q.overview : id ? atClose : loading(),
   useAccountValueHistory: () => q.history,
 }));
 vi.mock("@/lib/queries", () => ({
@@ -55,6 +58,7 @@ beforeEach(() => {
     hasPortfolios: true, isLoading: false, loadFailed: false, activePortfolioId: "pf1",
     current: { id: "pf1", name: "Book A", holdings: { AAA: { shares: 1 } } },
   });
+  atClose = loading();
   q = {
     overview: loaded(overviewOf("pf1", -0.1)),
     history: loaded({ portfolio_id: "pf1", points: [], omitted_incomplete: 0 }),
@@ -218,6 +222,64 @@ describe("Today: what to look at next", () => {
       "href", "/analyze?view=overview#risk-fit",
     );
   });
+});
+
+describe("Today: prices that are not all from one day", () => {
+  beforeEach(() => {
+    q.overview = loaded(mixedOverview("pf1", -0.1, "latest"));
+  });
+  const choose = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+  it("says so once, under the value, and calls nothing unchanged", () => {
+    q.score = loaded({ ...SCORE, metrics: { confidence: "low" } });
+    render(<Today />);
+    expect(screen.getByRole("heading", { name: "Estimated net equity" })).toBeInTheDocument();
+    expect(screen.queryByText(/Your data needs attention/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "What to look at next" })).not.toBeInTheDocument();
+  });
+
+  it("still shows another real problem", () => {
+    q.insights = loaded({ portfolio_available: true, insights: [{ severity: "high", what_changed: "AAA." }] });
+    render(<Today />);
+    expect(next()).toHaveTextContent("A high risk to look at");
+  });
+
+  it("keeps the latest figures on screen until the common close is there, then shows only that", () => {
+    const { rerender } = render(<Today />);
+    choose(/^Common close/);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
+    expect(screen.getByTestId("today-net-equity")).toHaveTextContent("$25,000");
+    expect(screen.getByRole("button", { name: "Latest estimate" })).toHaveAttribute("aria-pressed", "true");
+
+    atClose = loaded(mixedOverview("pf1", -0.1, "close"));
+    rerender(<Today />);
+    expect(screen.getByTestId("today-net-equity")).toHaveTextContent("$24,870");
+    expect(screen.getByTestId("scenario-pnl")).toHaveTextContent("−$1,987");
+    expect(screen.queryByText("$25,000")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Common close/ })).toHaveAttribute("aria-pressed", "true");
+    choose(/^Latest estimate/);
+    expect(screen.getByTestId("today-net-equity")).toHaveTextContent("$25,000");
+  });
+
+  it("a common close that fails to load says so and can be asked for again", () => {
+    render(<Today />);
+    atClose = failed();
+    choose(/^Common close/);
+    expect(screen.getByText("We could not load those prices. Try again.")).toBeInTheDocument();
+    expect(screen.getByTestId("today-net-equity")).toHaveTextContent("$25,000");
+    choose(/^Common close/);
+    expect(atClose.refetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("Today: a failed refresh keeps the last figures and says they are not new", () => {
+  q.overview = { ...loaded(overviewOf("pf1", -0.1)), isError: true };
+  render(<Today />);
+  expect(screen.getByTestId("today-net-equity")).toHaveTextContent("$25,000");
+  expect(screen.getByTestId("scenario-pnl")).toHaveTextContent("−$2,000");
+  expect(screen.getByText(/We could not check the prices again/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(q.overview.refetch).toHaveBeenCalledTimes(1);
 });
 
 describe("Today: an account that is not complete", () => {

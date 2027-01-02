@@ -70,6 +70,7 @@ test("keeps the account next to the change, saves it, and looks at it again late
   expect(server.requests.filter((r) => r === "/account/compare")).toHaveLength(0);
   await run(page);
 
+  await expect(result(page).getByRole("heading").first()).toBeFocused();
   await expect(cells(page, /fell 10%/)).toHaveText(["−$2,000 (8.0%)", "−$1,800 (7.2%)$200 smaller loss"]);
   await expect(cells(page, /Room under your limit/)).toHaveText(["$200 over", "Exactly at it"]);
   await expect(cells(page, /rose 10% instead/)).toHaveText(["+$2,000", "+$1,800$200 smaller gain"]);
@@ -101,6 +102,25 @@ test("keeps the account next to the change, saves it, and looks at it again late
   await expect(page).toHaveURL(/view=stress/);
   await expect(page.getByLabel("Amount in dollars")).toHaveValue("2000");
   await expect(result(page)).toHaveCount(0);
+});
+
+test("the whole side-by-side fits one phone screen after Run", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockAccount(page, [BOOK]);
+  await page.goto(STRESS);
+  await page.getByLabel(/The most you would accept losing/).fill("1800");
+  await sell(page, "2000", "Keep it as cash");
+  await run(page);
+  await expect(result(page).getByRole("columnheader")).toContainText(["Measure", "Keep current", "Your change"]);
+  const header = (await page.locator("header").first().boundingBox())!;
+  const bar = (await page.getByRole("navigation", { name: "Mobile primary navigation" }).boundingBox())!;
+  for (const label of [/fell 10%/, /Room under your limit/, /rose 10% instead/, /^Cash/, /^Loan/]) {
+    for (const cell of await cells(page, label).all()) {
+      const box = (await cell.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
+      expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+    }
+  }
 });
 
 test("with a loan, two options sit side by side and keep the same net equity", async ({ page }) => {
