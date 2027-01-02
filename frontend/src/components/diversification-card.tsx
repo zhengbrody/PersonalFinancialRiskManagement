@@ -14,6 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { holdingName } from "@/components/account/names";
 import { Kpi } from "@/components/ui/kpi";
 import { TickerBadge } from "@/components/ui/ticker-badge";
 import { CorrHeatmap } from "@/components/ui/corr-heatmap";
@@ -24,7 +25,18 @@ import type { Correlation } from "@/lib/queries";
 const AVG_RHO_ONE_BLOCK = 0.7;
 const AVG_RHO_MODERATE = 0.4;
 
-function takeaway(avg: number | null | undefined, dr: number | null | undefined): string {
+function takeaway(
+  avg: number | null | undefined,
+  dr: number | null | undefined,
+  notMeasured: readonly string[],
+): string {
+  // What could not be measured may move with everything else.
+  if (notMeasured.length > 0 && avg != null && avg < AVG_RHO_ONE_BLOCK) {
+    const names = notMeasured.map(holdingName).join(", ");
+    return `Average ρ ${avg.toFixed(2)} among the holdings that could be measured. ${names} ${
+      notMeasured.length === 1 ? "is" : "are"
+    } not among them, so this does not show that your account is spread out.`;
+  }
   const saved = dr != null && dr > 0 ? Math.max(0, 1 - 1 / dr) : null;
   const savedTxt =
     saved != null ? ` Diversification is cutting ~${Math.round(saved * 100)}% of the risk your holdings would carry standalone.` : "";
@@ -36,8 +48,16 @@ function takeaway(avg: number | null | undefined, dr: number | null | undefined)
   return `Meaningful diversification (avg ρ ${avg.toFixed(2)}) — your holdings don't all swing together.${savedTxt}`;
 }
 
-export function DiversificationCard({ correlation }: { correlation: Correlation }) {
+export function DiversificationCard({
+  correlation,
+  notMeasured = [],
+}: {
+  correlation: Correlation;
+  /** Holdings without enough prices of their own for a correlation. */
+  notMeasured?: readonly string[];
+}) {
   const c = correlation;
+  const whole = notMeasured.length === 0;
   return (
     <Card>
       <CardHeader>
@@ -59,13 +79,19 @@ export function DiversificationCard({ correlation }: { correlation: Correlation 
                   ? "bad"
                   : c.avg_pairwise >= AVG_RHO_MODERATE
                     ? "warn"
-                    : "ok"
+                    : whole
+                      ? "ok"
+                      : "neutral"
             }
           />
           <Kpi
             label="Diversification ratio"
             value={c.diversification_ratio != null ? `${c.diversification_ratio.toFixed(2)}×` : "—"}
-            tone={c.diversification_ratio != null && c.diversification_ratio >= 1.3 ? "ok" : "neutral"}
+            tone={
+              whole && c.diversification_ratio != null && c.diversification_ratio >= 1.3
+                ? "ok"
+                : "neutral"
+            }
           />
           <div className="rounded-xl border border-border bg-background/40 p-3">
             <p className="text-[10px] uppercase tracking-widest text-muted-foreground">
@@ -97,7 +123,7 @@ export function DiversificationCard({ correlation }: { correlation: Correlation 
           </div>
         </div>
 
-        <p className="text-sm text-muted-foreground">{takeaway(c.avg_pairwise, c.diversification_ratio)}</p>
+        <p className="text-sm text-muted-foreground">{takeaway(c.avg_pairwise, c.diversification_ratio, notMeasured)}</p>
 
         <CorrHeatmap tickers={c.tickers} matrix={c.matrix} totalTickers={c.total_tickers} />
 

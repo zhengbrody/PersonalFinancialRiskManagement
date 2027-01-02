@@ -49,22 +49,24 @@ function ConfidenceChip({ confidence }: { confidence?: string | null }) {
 
 function DimensionCard({ dim }: { dim: RiskDimension }) {
   const measurable = dim.measurable !== false && dim.status !== "n/a";
-  const tone = STATUS_TONE[dim.status] ?? "neutral";
+  // A figure is there, but holdings it leaves out keep it from being judged.
+  const undecided = dim.measurable !== false && dim.status === "n/a" && dim.display != null;
+  const tone = undecided ? "warning" : (STATUS_TONE[dim.status] ?? "neutral");
   const pct =
     dim.percentile != null ? Math.round(dim.percentile * 100) : null;
   const share =
     dim.contribution != null ? Math.round(dim.contribution * 100) : null;
 
   return (
-    <Card className={cn(!measurable && "opacity-70")}>
+    <Card className={cn(!measurable && !undecided && "opacity-70")}>
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between gap-2">
           <CardTitle className="text-sm">{dim.name}</CardTitle>
           <Badge tone={tone} uppercase>
-            {STATUS_LABEL[dim.status] ?? dim.status}
+            {undecided ? "Can't tell" : (STATUS_LABEL[dim.status] ?? dim.status)}
           </Badge>
         </div>
-        {measurable && dim.display && (
+        {(measurable || undecided) && dim.display && (
           <div className="pt-1 font-mono text-2xl tabular-nums text-foreground">
             {dim.display}
           </div>

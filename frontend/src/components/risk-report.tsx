@@ -26,6 +26,8 @@ import { DetailSection } from "@/components/ui/detail-section";
 import { RegimeContextLine } from "@/components/regime-context";
 import { TickerBadge } from "@/components/ui/ticker-badge";
 import { Kpi } from "@/components/ui/kpi";
+import { ApproximatedHoldings } from "@/components/approximated-holdings";
+import { CommonExposure } from "@/components/common-exposure";
 import { RiskDiagnosis } from "@/components/risk-diagnosis";
 import { RiskDimensionsGrid } from "@/components/risk-dimensions";
 import { LossesBreakdown } from "@/components/losses-breakdown";
@@ -68,7 +70,14 @@ export function ReportSections({ report, overallScore }: { report: RiskReport; o
     track("risk_report_opened"); // safe: no portfolio data
   }, []);
 
-  const measured = report.dimensions.filter((d) => d.measurable);
+  const measured = report.dimensions.filter((d) => d.measurable && d.status !== "n/a");
+  const undecided = report.dimensions.filter((d) => d.measurable && d.status === "n/a").length;
+  const approximated = report.approximations;
+  const unmeasured = approximated?.low_readings_withheld
+    ? approximated.holdings
+        .map((h) => h.ticker)
+        .filter((t) => !report.correlation?.tickers.includes(t))
+    : [];
   const flagged = measured.filter((d) => d.status === "high" || d.status === "elevated").length;
   const rolling = report.rolling_volatility;
   const beta = portfolioBeta(report);
@@ -84,6 +93,7 @@ export function ReportSections({ report, overallScore }: { report: RiskReport; o
           label="Export risk report"
         />
       </div>
+      <ApproximatedHoldings data={approximated} />
       <RiskDiagnosis
         explain={explain.data}
         loading={explain.isLoading}
@@ -93,6 +103,7 @@ export function ReportSections({ report, overallScore }: { report: RiskReport; o
       <RiskAlertsCard input={alertsInput} source="risk" />
       <LossesBreakdown losses={report.losses} financing={report.financing_resilience} />
       <RiskDrivers report={report} />
+      <CommonExposure data={report.common_exposure} />
       {report.concentration && <ConcentrationCard concentration={report.concentration} />}
       <DataConfidence confidence={report.data_confidence} />
       {report.data_quality_notes.length > 0 && (
@@ -117,16 +128,16 @@ export function ReportSections({ report, overallScore }: { report: RiskReport; o
           <DetailSection
             title="Each kind of risk"
             fact={
-              measured.length > 0
+              (measured.length > 0
                 ? `${flagged || "none"} of ${measured.length} above normal`
-                : "not enough data"
+                : "not enough data") + (undecided > 0 ? `, ${undecided} cannot be judged` : "")
             }
           >
             <RiskDimensionsGrid dimensions={report.dimensions} />
           </DetailSection>
         )}
         <DetailSection title="Compared with the market" fact="S&P 500 and a 60/40 mix">
-          <BenchmarkContext mine={report} />
+          <BenchmarkContext mine={report} incomplete={approximated?.low_readings_withheld} />
         </DetailSection>
         {rolling && (
           <DetailSection
@@ -141,7 +152,7 @@ export function ReportSections({ report, overallScore }: { report: RiskReport; o
             title="How holdings move together"
             fact={`average correlation ${fmtNum(report.correlation.avg_pairwise, 2)}`}
           >
-            <DiversificationCard correlation={report.correlation} />
+            <DiversificationCard correlation={report.correlation} notMeasured={unmeasured} />
           </DetailSection>
         )}
         <DetailSection title="If the whole market falls" fact="by 5% to 30%">
@@ -189,6 +200,13 @@ function useOnMount(run: () => void) {
 function VarCheck() {
   const check = useVarBacktest();
   useOnMount(check.mutate);
+  if (check.isError) {
+    return (
+      <p role="alert" className="text-sm text-muted-foreground">
+        The check could not run. {check.error.message}
+      </p>
+    );
+  }
   return <VarBacktest data={check.data} loading={check.isPending} />;
 }
 
