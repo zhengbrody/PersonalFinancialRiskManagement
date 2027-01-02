@@ -106,10 +106,11 @@ test("nothing moves when the account value arrives after the rest", async ({ pag
   await page.goto("/");
   const chart = page.getByRole("slider");
   await expect(chart).toBeVisible();
+  // The rest is there: the next step above the chart is one of several answers.
+  await expect(page.getByRole("link", { name: "See your Health Score" })).toBeVisible();
   const before = (await chart.boundingBox())!.y;
   release();
   await expect(page.getByTestId("scenario-pnl")).toHaveText("−$2,000");
-  await expect(page.getByRole("link", { name: "See your Health Score" })).toBeVisible();
   // Only the closed "Why" line is new, and it is under everything you read first.
   expect(Math.abs((await chart.boundingBox())!.y - before)).toBeLessThanOrEqual(8);
 });

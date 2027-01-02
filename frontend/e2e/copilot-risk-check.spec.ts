@@ -145,23 +145,20 @@ test("check, inspect evidence and option bounds without leaving the conversation
   await expect(page.getByRole("textbox")).toHaveCount(1);
 });
 
-test("with background checks off, the check runs in the page as before", async ({ page }) => {
-  await page.route("**/api/v1/copilot/runs", (route) =>
-    route.fulfill({
-      status: 503,
-      json: { data: null, error: { code: "background_unavailable", message: "Off." }, meta: { request_id: "test" } },
-    }),
-  );
-  let reports = 0;
-  await page.route("**/api/v1/risk/report_from_active", async (route) => {
-    reports += 1;
-    expect(route.request().postDataJSON()).toMatchObject({ expected_portfolio_id: BOOK, include_copilot_check: true });
-    await route.fulfill({ json: { data: { copilot_check: CHECK }, error: null, meta: { request_id: "test" } } });
+test("with background checks off, the check runs while the page waits, as before", async ({ page }) => {
+  const asked: object[] = [];
+  await page.route("**/api/v1/copilot/runs", (route) => {
+    const body = route.request().postDataJSON();
+    asked.push({ ...body, id: "" });
+    if (!body.background) return route.fulfill({ json: finished(body.id, CHECK) });
+    const error = { code: "background_unavailable", message: "Background risk checks are not enabled." };
+    return route.fulfill({ status: 503, json: { data: null, error, meta: { request_id: "test" } } });
   });
   await page.goto("/copilot");
   await page.getByRole("button", { name: "Check my portfolio", exact: true }).click();
   await expect(page.getByText("Review model coverage")).toBeVisible();
-  expect(reports).toBe(1);
+  const check = { id: "", expected_portfolio_id: BOOK };
+  expect(asked).toEqual([{ ...check, background: true }, check]);
 });
 
 test("query prefill is not automatically submitted", async ({ page }) => {
