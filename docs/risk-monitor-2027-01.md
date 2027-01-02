@@ -89,3 +89,27 @@ Four questions with four separate answers. One never stands in for another.
 | Engine | 933 | 0 | 0 | |
 | Frontend units | 1,263 | 10 | 0 | dates across the new year, five files |
 | Browser, desktop and phone | 221 | 4 | 1 | the same, two specs |
+
+## Where the work stands (2027-01-01, evening)
+
+Nothing is pushed or deployed. Branch `codex/risk-monitor-0101`.
+
+| Part | State |
+| --- | --- |
+| Prices, timing, option lookup, shared downloads | merged, reviewed, acceptance tests pass |
+| Out-of-sample check, approximated holdings, common exposure | merged, reviewed, acceptance tests pass |
+| Watched limit: migration 0024, job, API | merged, reviewed, acceptance tests pass on a real PostgreSQL 17 |
+| Model files and alert check | merged. PR 306 should wait until the date fixes reach `main` |
+| Background checks over SSE | on `rm0101/c-runs`, not merged. Most of it reviewed, nothing found |
+| Today, charts, what-if, mobile, watched-limit card | on `rm0101/e-pages`, not merged, not reviewed |
+
+Next, in this order:
+
+1. Merge `rm0101/c-runs`, regenerate the API types, run `test_monitor_runs.py`.
+2. Merge `rm0101/e-pages` (it also fixes the ten frontend tests that broke with the new year).
+3. Run every gate, the PostgreSQL suites and the local Supabase suites on the merged branch.
+4. Local demo: the whole chain, with the browser closed and reopened; the same
+   screenshots and timings as before the change.
+5. An independent review of the whole diff, fixes, and the final report.
+
+Engine tests need `SKIP_NETWORK_TESTS=1`, or three of them ask Yahoo.
