@@ -64,8 +64,10 @@ export interface paths {
         };
         /**
          * Account value, price change of the current holdings, and one plain price move
-         * @description ``prices=close`` values the account at the last completed close, as the
-         *     comparison does, so an amount typed from this answer is one it accepts.
+         * @description ``prices=close`` values every stock, fund and coin on the newest close they
+         *     all have, as the comparison does, so an amount typed from this answer is one
+         *     it accepts. ``valuation.common_close`` names who is in the way when there is
+         *     no such day.
          */
         get: operations["account_overview_endpoint_api_v1_account_overview_get"];
         put?: never;
@@ -2303,10 +2305,11 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Backtest the portfolio's 1-day VaR vs realised breaches
-         * @description Gaussian 1-day VaR vs how often the realised daily loss actually breached
-         *     it over the trailing window, plus the empirical return distribution.
-         *     Deterministic, no credits.
+         * Check the 1-day loss figure on days it had not seen
+         * @description ``out_of_sample`` states a 1-day loss for every day from the year before it, for
+         *     today's share counts at the close before that day, and counts how often the day was
+         *     worse. The other fields are in-sample: a bell curve fitted to the trailing days, how
+         *     often those same days passed it, and their distribution. Deterministic, no credits.
          */
         post: operations["var_backtest_endpoint_api_v1_risk_var_backtest_post"];
         delete?: never;
@@ -2720,6 +2723,44 @@ export interface components {
             /** Match */
             match?: boolean | null;
             provenance?: components["schemas"]["ArtifactProvenanceOut"] | null;
+        };
+        /**
+         * ApproximatedHolding
+         * @description A holding whose own prices are not, or not fully, behind the report's figures.
+         */
+        ApproximatedHolding: {
+            /** Explanation */
+            explanation: string;
+            /** Market Value */
+            market_value?: number | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "no_price" | "short_history" | "before_listing";
+            /** Share Of Assets */
+            share_of_assets?: number | null;
+            /** Ticker */
+            ticker: string;
+            /** Trading Days */
+            trading_days?: number | null;
+            /**
+             * Treatment
+             * @enum {string}
+             */
+            treatment: "counted_as_cash" | "left_out" | "last_close_used" | "option_unpriced" | "others_stand_in" | "others_stand_in_before_listing" | "history_starts_at_listing";
+        };
+        /**
+         * ApproximationsOut
+         * @description How much of the account the report only approximates.
+         */
+        ApproximationsOut: {
+            /** Holdings */
+            holdings: components["schemas"]["ApproximatedHolding"][];
+            /** Low Readings Withheld */
+            low_readings_withheld: boolean;
+            /** Share Of Assets */
+            share_of_assets?: number | null;
         };
         /**
          * ArtifactProvenanceOut
@@ -3454,6 +3495,44 @@ export interface components {
             /** Session */
             session?: string | null;
         };
+        /**
+         * CommonExposureOut
+         * @description What the holdings have in common, by their price moves alone. Shares are of the
+         *     holdings' value: options count as the shares they move like, cash and the loan
+         *     do not count.
+         */
+        CommonExposureOut: {
+            /** As Of */
+            as_of?: string | null;
+            /** Benchmark */
+            benchmark: string;
+            /** Contributors */
+            contributors?: components["schemas"]["RiskContributor"][];
+            correlation?: components["schemas"]["CorrelationByMarketDay"] | null;
+            /** Holdings */
+            holdings: number;
+            market?: components["schemas"]["MarketLink"] | null;
+            /** Measured */
+            measured: number;
+            /** Measured Share */
+            measured_share?: number | null;
+            /** Not Measured */
+            not_measured?: string[];
+            /** Pairs */
+            pairs?: components["schemas"]["MovesTogether"][];
+            /**
+             * Pairs Among
+             * @default 0
+             */
+            pairs_among?: number;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "measured" | "unavailable";
+        };
         /** CompareChange */
         CompareChange: {
             /** Amount */
@@ -3975,6 +4054,27 @@ export interface components {
             b: string;
             /** Rho */
             rho: number;
+        };
+        /**
+         * CorrelationByMarketDay
+         * @description Average over the same pairs of holdings. Compare falling with rising days:
+         *     any set of days picked by the market's move lowers a correlation by itself.
+         */
+        CorrelationByMarketDay: {
+            /** All Days */
+            all_days: number;
+            /** Days */
+            days: number;
+            /** Days Down */
+            days_down: number;
+            /** Days Up */
+            days_up: number;
+            /** Down Days */
+            down_days: number;
+            /** Pairs */
+            pairs: number;
+            /** Up Days */
+            up_days: number;
         };
         /**
          * CorrelationOut
@@ -6981,6 +7081,27 @@ export interface components {
             /** Utilisation Before */
             utilisation_before: number | null;
         };
+        /**
+         * MarketLink
+         * @description How strongly the holdings move with the market, before any loan or cash.
+         */
+        MarketLink: {
+            /** Beta Before */
+            beta_before: number;
+            /** Beta Now */
+            beta_now: number;
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "more" | "less" | "about_the_same";
+            /** Days Before */
+            days_before: number;
+            /** Days Now */
+            days_now: number;
+            /** Explained */
+            explained: number;
+        };
         /** MarketSnapshotOut */
         MarketSnapshotOut: {
             /**
@@ -7227,6 +7348,19 @@ export interface components {
             /** Unusual Volume */
             unusual_volume?: components["schemas"]["MoverRowOut"][];
         };
+        /** MovesTogether */
+        MovesTogether: {
+            /** A */
+            a: string;
+            /** B */
+            b: string;
+            /** Correlation */
+            correlation: number;
+            /** Days */
+            days: number;
+            /** Share Of Holdings */
+            share_of_holdings: number;
+        };
         /**
          * NewsHeadline
          * @description Metadata ONLY — title/site/published/url, never the article body.
@@ -7272,6 +7406,20 @@ export interface components {
             contract?: string | null;
             /** Message */
             message: string;
+        };
+        /** NotCovered */
+        NotCovered: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "option" | "unsupported_asset" | "no_shares" | "no_price" | "short_history";
+            /** Share Of Priced */
+            share_of_priced?: number | null;
+            /** Ticker */
+            ticker: string;
+            /** Trading Days */
+            trading_days?: number | null;
         };
         /**
          * OffSessionHolding
@@ -7719,6 +7867,74 @@ export interface components {
         /** OptionsReportInput */
         OptionsReportInput: {
             analysis: components["schemas"]["OptionAnalyzeResponse-Input"];
+        };
+        /**
+         * OutOfSampleCheck
+         * @description Day-by-day check: each day's figure uses only prices before that day, for the
+         *     weights too. It replays the share counts held now, so it is neither a record of
+         *     the account nor of figures shown at the time.
+         */
+        OutOfSampleCheck: {
+            /** Compared With */
+            compared_with?: components["schemas"]["OutOfSampleFigure"][];
+            /**
+             * Days Left Out
+             * @default 0
+             */
+            days_left_out?: number;
+            /** Expected Breaches */
+            expected_breaches?: number | null;
+            /** First Test Day */
+            first_test_day?: string | null;
+            /** Last Test Day */
+            last_test_day?: string | null;
+            /** Not Covered */
+            not_covered?: components["schemas"]["NotCovered"][];
+            /** Notes */
+            notes?: string[];
+            /** Reason */
+            reason?: string | null;
+            shown?: components["schemas"]["OutOfSampleFigure"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "checked" | "unavailable";
+            /**
+             * Test Days
+             * @default 0
+             */
+            test_days?: number;
+            /** Test Days Needed */
+            test_days_needed: number;
+            /** Training Days */
+            training_days: number;
+        };
+        /**
+         * OutOfSampleFigure
+         * @description One way to state a 95% one-day loss, and how it did on days it had not seen.
+         */
+        OutOfSampleFigure: {
+            /** Average Quantile Loss */
+            average_quantile_loss: number;
+            /** Breach Rate */
+            breach_rate: number;
+            /** Breaches */
+            breaches: number;
+            /**
+             * Count
+             * @enum {string}
+             */
+            count: "in_line" | "too_many" | "too_few";
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "historical" | "normal" | "fixed";
+            /** P Clustering */
+            p_clustering: number;
+            /** P Count */
+            p_count: number;
         };
         /** OverviewPosition */
         OverviewPosition: {
@@ -9303,6 +9519,15 @@ export interface components {
             /** Summary */
             summary: string;
         };
+        /** RiskContributor */
+        RiskContributor: {
+            /** Share Of Holdings */
+            share_of_holdings: number;
+            /** Share Of Risk */
+            share_of_risk: number;
+            /** Ticker */
+            ticker: string;
+        };
         /**
          * RiskDimension
          * @description One risk dimension in the explainable cockpit. Every field is ASSEMBLED
@@ -9372,6 +9597,11 @@ export interface components {
             };
             /** Liquidity Outliers */
             liquidity_outliers?: components["schemas"]["ExplainLiquidity"][];
+            /**
+             * Low Readings Withheld
+             * @default false
+             */
+            low_readings_withheld?: boolean;
             metrics?: components["schemas"]["ExplainMetrics"];
             /** Overall Score */
             overall_score?: number | null;
@@ -9696,12 +9926,14 @@ export interface components {
             annual_return?: number | null;
             /** Annual Volatility */
             annual_volatility?: number | null;
+            approximations?: components["schemas"]["ApproximationsOut"] | null;
             /** Betas */
             betas?: {
                 [key: string]: number;
             };
             /** Cash Balance */
             cash_balance?: number | null;
+            common_exposure?: components["schemas"]["CommonExposureOut"] | null;
             /** Component Return */
             component_return?: components["schemas"]["ComponentReturnRow"][];
             /** Component Var Pct */
@@ -9798,12 +10030,14 @@ export interface components {
             annual_return?: number | null;
             /** Annual Volatility */
             annual_volatility?: number | null;
+            approximations?: components["schemas"]["ApproximationsOut"] | null;
             /** Betas */
             betas?: {
                 [key: string]: number;
             };
             /** Cash Balance */
             cash_balance?: number | null;
+            common_exposure?: components["schemas"]["CommonExposureOut"] | null;
             /** Component Return */
             component_return?: components["schemas"]["ComponentReturnRow"][];
             /** Component Var Pct */
@@ -11299,8 +11533,19 @@ export interface components {
             /** Net Flow Usd */
             net_flow_usd?: number | null;
         };
-        /** VarBacktestOut */
+        /**
+         * VarBacktestOut
+         * @description ``out_of_sample`` is the check. Every other field describes one sample: the loss
+         *     figure is estimated on the same days its breaches are counted on, so it cannot
+         *     show that the figure works.
+         */
         VarBacktestOut: {
+            /**
+             * Basis
+             * @default in_sample
+             * @constant
+             */
+            basis?: "in_sample";
             /**
              * Breaches 95
              * @default 0
@@ -11332,6 +11577,7 @@ export interface components {
              * @default 0
              */
             n_days?: number;
+            out_of_sample?: components["schemas"]["OutOfSampleCheck"] | null;
             /** Var 95 */
             var_95?: number | null;
             /** Var 99 */
