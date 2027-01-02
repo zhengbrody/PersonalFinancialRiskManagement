@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import logging
 import re
-import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -57,6 +56,8 @@ from libs.mindmarket_core.market_calendar import (
     session_rows,
 )
 
+from .coalescing_cache import CoalescingCache
+
 _logger = logging.getLogger(__name__)
 
 # Intraday quote cache: the daily-close path is 24h-file-cached (right for the
@@ -64,6 +65,9 @@ _logger = logging.getLogger(__name__)
 # overlay a ~15-min-delayed intraday last price from free yfinance, with a tiny
 # in-process TTL so a volatile-session refresh storm doesn't get us rate-limited.
 _QUOTE_TTL_SECONDS = 90
+# How long a request waits for a download another one started. The close is
+# there to fall back on.
+_QUOTE_WAIT_SECONDS = 8.0
 
 
 SPLIT_ADJUSTED_PRICE = "split_adjusted_price"
@@ -76,12 +80,15 @@ class Quote(NamedTuple):
     time: Optional[datetime]  # None when the feed did not say which zone it is in
 
 
-_quote_cache: dict[str, tuple[float, dict[str, Quote]]] = {}
+# A page with several cards asks for the same tickers at once; portfolios overlap.
+_quotes: CoalescingCache[Quote] = CoalescingCache(
+    "intraday_quotes", ttl=_QUOTE_TTL_SECONDS, wait=_QUOTE_WAIT_SECONDS
+)
 
 
 def reset_quote_cache() -> None:
     """Test hook."""
-    _quote_cache.clear()
+    _quotes.reset()
 
 
 def _last_quote(series: pd.Series) -> Optional[Quote]:
@@ -97,19 +104,18 @@ def _last_quote(series: pd.Series) -> Optional[Quote]:
 def _intraday_quotes(tickers: list[str]) -> dict[str, Quote]:
     """Best-effort last regular-hours trade per ticker, with its time.
 
-    One batched 1-minute download; fail-soft to ``{}`` (off-hours, rate limit,
-    delisted) so callers fall back to the daily close. Cached ~90s."""
-    if not tickers:
-        return {}
-    key = ",".join(sorted(tickers))
-    hit = _quote_cache.get(key)
-    if hit is not None and hit[0] > time.monotonic():
-        return hit[1]
+    A ticker without one (off-hours, rate limit, delisted, or not in time) is not
+    in the answer, and callers use its daily close. Kept ~90s per ticker."""
+    return _quotes.get_many(tickers, _download_quotes)
 
-    out: dict[str, Quote] = {}
+
+def _download_quotes(tickers: list[str]) -> dict[str, Quote]:
+    """One batched 1-minute download."""
+    import yfinance as yf
+
+    from . import metrics
+
     try:
-        import yfinance as yf
-
         raw = yf.download(
             tickers,
             period="1d",
@@ -118,19 +124,19 @@ def _intraday_quotes(tickers: list[str]) -> dict[str, Quote]:
             threads=True,
             auto_adjust=False,
         )
-        if raw is not None and not raw.empty and "Close" in raw.columns:
-            close = raw["Close"]
-            if isinstance(close, pd.Series):  # single ticker
-                close = close.to_frame(tickers[0])
-            for col in close.columns:
-                quote = _last_quote(close[col])
-                if quote is not None:
-                    out[str(col)] = quote
-    except Exception as exc:  # pragma: no cover - network/shape variability
-        _logger.warning("market_data.intraday_failed err=%s", type(exc).__name__)
-        out = {}
-
-    _quote_cache[key] = (time.monotonic() + _QUOTE_TTL_SECONDS, out)
+    except Exception:
+        metrics.record_provider("yfinance", "error")
+        raise
+    out: dict[str, Quote] = {}
+    if raw is not None and not raw.empty and "Close" in raw.columns:
+        close = raw["Close"]
+        if isinstance(close, pd.Series):  # single ticker
+            close = close.to_frame(tickers[0])
+        for col in close.columns:
+            quote = _last_quote(close[col])
+            if quote is not None:
+                out[str(col)] = quote
+    metrics.record_provider("yfinance", "ok" if out else "empty")
     return out
 
 

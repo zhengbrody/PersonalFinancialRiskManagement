@@ -13,6 +13,8 @@ Scope of what's tracked:
 * **Providers** — each external data API call (yfinance / FMP / Massive / FRED /
   Treasury) classified by outcome (ok / cache_hit / empty / error / rate_limited
   / no_key), recorded at each provider's choke point.
+* **Caches** — what each ``CoalescingCache`` saved: counts and its current size,
+  by cache name and never by key.
 
 These counters reset on restart/deploy **by design** — this is a live-activity
 view, not the billing ledger. Real token cost stays in ``usage_events`` (Supabase),
@@ -34,6 +36,8 @@ _http: dict[str, dict] = {}
 _providers: dict[str, dict] = {}
 # research dataset ("factpack") -> outcome counters (aggregate only — NO ticker)
 _datasets: dict[str, dict] = {}
+# cache name ("intraday_quotes") -> event counters and current size — NO key
+_caches: dict[str, dict] = {}
 
 # Cardinality guard: a scanner hitting random paths must not grow this map
 # unbounded. Past the cap, overflow rolls into a single "<other>" bucket.
@@ -58,6 +62,19 @@ DATASET_OUTCOMES = (
 
 # Closed set — a typo'd dataset name must not grow the map.
 RESEARCH_DATASETS = ("factpack", "financials", "earnings", "dcf", "peers", "news", "thesis")
+
+
+# Counted per key, except ``load`` and ``error``, which count fetches.
+CACHE_EVENTS = (
+    "hit",
+    "coalesced",  # waited for a fetch somebody else had started
+    "miss",  # fetched by this request
+    "load",  # one fetch, however many keys it was for
+    "timeout",  # gave up waiting and went on without the value
+    "error",  # a fetch that brought nothing back
+    "backoff",  # not asked for, because the last fetch had just failed
+    "evicted",
+)
 
 
 def _new_http() -> dict:
@@ -137,6 +154,24 @@ def record_dataset(dataset: str, *outcomes: str) -> None:
         pass
 
 
+def record_cache(name: str, event: str, n: int = 1) -> None:
+    """Count ``n`` of one event for a cache. ``name`` is a constant in the code,
+    never a ticker or a user. Unknown events are ignored."""
+    if n <= 0 or event not in CACHE_EVENTS:
+        return
+    with _LOCK:
+        _cache_row(name)[event] += n
+
+
+def record_cache_size(name: str, size: int) -> None:
+    with _LOCK:
+        _cache_row(name)["size"] = size
+
+
+def _cache_row(name: str) -> dict:
+    return _caches.setdefault(name, {"size": 0, **dict.fromkeys(CACHE_EVENTS, 0)})
+
+
 def snapshot() -> dict:
     """A cheap, JSON-ready point-in-time view. Routes + providers are sorted by
     volume so the busiest sit on top."""
@@ -159,6 +194,7 @@ def snapshot() -> dict:
             )
         providers = [{"name": name, **p} for name, p in _providers.items()]
         datasets = [{"name": name, **d} for name, d in _datasets.items()]
+        caches = [{"name": name, **c} for name, c in sorted(_caches.items())]
         total_requests = sum(r["count"] for r in _http.values())
         total_errors = sum(r["errors"] for r in _http.values())
 
@@ -172,6 +208,7 @@ def snapshot() -> dict:
         "routes": routes,
         "providers": providers,
         "datasets": datasets,
+        "caches": caches,
     }
 
 
@@ -181,3 +218,4 @@ def reset() -> None:
         _http.clear()
         _providers.clear()
         _datasets.clear()
+        _caches.clear()
