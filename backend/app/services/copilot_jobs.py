@@ -1,4 +1,5 @@
-"""Bounded background candidate execution using the original run store and HMAC.
+"""Bounded background work on the original run store and HMAC: candidate runs,
+and risk checks that keep going after the page is left.
 
 One daemon worker per process; at most four dispatches (including active) and
 one active job per owner (also enforced in the database). JWTs
@@ -11,7 +12,7 @@ import hashlib
 import hmac
 import json
 import logging
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import asdict
 from datetime import timedelta
 from functools import lru_cache
@@ -22,7 +23,7 @@ from uuid import UUID
 
 from ..core.config import get_settings
 from ..core.responses import APIError
-from ..schemas.copilot_jobs import CandidateRunRecord
+from ..schemas.copilot_jobs import CandidateRunRecord, CheckRunRecord
 from . import copilot_runs as runs
 
 RETENTION = timedelta(days=1)
@@ -35,6 +36,8 @@ MAX_ACTIVE_PER_USER = 1
 MAX_DISPATCH = 4
 LEASE = timedelta(seconds=120)
 MAX_EXECUTION = timedelta(minutes=5)
+# Failures a user can act on. Everything else is stored as "analysis_failed".
+TOLD = {"portfolio_changed", "execution_version_changed", "no_market_data", "no_priced_holdings"}
 _log = logging.getLogger(__name__)
 
 
@@ -55,6 +58,14 @@ def execution_fingerprint():
     return digest.hexdigest()
 
 
+def outdated(record):
+    """Candidates are signed for replay, so newer code may not finish them. A
+    check is calculated afresh from its stored inputs and has no such tie."""
+    return (
+        isinstance(record, CandidateRunRecord) and record.implementation != execution_fingerprint()
+    )
+
+
 # Domain-separated purpose key. Version-two job records must not share a MAC
 # key with version-one foreground runs (which sign with the raw root) or with
 # any other record type derived from the same root secret.
@@ -72,6 +83,25 @@ def require_enabled():
     if not get_settings().async_analysis_enabled or not get_settings().decision_support_enabled:
         raise APIError(503, "jobs_unavailable", "Background candidate analysis is not enabled.")
     key()
+
+
+def require_checks_enabled():
+    if not get_settings().async_analysis_enabled:
+        raise APIError(503, "background_unavailable", "Background risk checks are not enabled.")
+    runs.signing_key()  # the risk checks themselves are switched on
+
+
+def stored_kind(row):
+    """The kind of job a row says it is, or None for a run that is not one.
+    Parsing grants no trust: the signature is checked over the same text."""
+    try:
+        document = json.loads(row["record"])
+        version, kind = document.get("version"), document.get("kind")
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return CandidateRunRecord  # decoding it fails, and says why
+    if version != 2:
+        return None
+    return CheckRunRecord if kind == "risk_check" else CandidateRunRecord
 
 
 class JobStore(runs.RunStore):
@@ -142,13 +172,32 @@ class JobStore(runs.RunStore):
         )
 
 
-def too_many_active():
+def too_many_active(running=None):
+    # A check is named, so another tab or device can watch it instead.
+    check = isinstance(running, CheckRunRecord)
     return APIError(
         429,
         "too_many_active_runs",
         "You already have a background analysis queued or running. Open it or cancel it "
         "before starting another.",
+        details=(
+            {"run_id": str(running.id), "portfolio_id": str(running.portfolio_id)}
+            if check
+            else None
+        ),
     )
+
+
+def admit(log, dispatcher, user, id):
+    """Cheap refusals before anything is written: one active job per owner, and
+    no reservation the dispatcher could not start right now. This id does not
+    count: a repeat of the same request (another instance may have reserved it
+    after our lookup) is idempotent, not a second job."""
+    active = log.active(exclude=id)
+    if len(active) >= MAX_ACTIVE_PER_USER:
+        raise too_many_active(active[0])
+    if not dispatcher.has_capacity(user, id):
+        raise queue_full(saved=False)
 
 
 def queue_full(saved: bool):
@@ -172,18 +221,37 @@ def queue_full(saved: bool):
 class JobJournal:
     def __init__(self, store, signing_key, user_id, clock=runs.utcnow):
         self.store, self.key, self.user_id, self.clock = store, signing_key, user_id, clock
+        self.kind = None  # any
+        self.notify = None  # called with every record this journal commits
 
-    def read(self, id):
-        row = self.store.get(id)
-        if row is None:
+    def only(self, kind):
+        """The same journal, blind to other kinds of job."""
+        limited = copy(self)
+        limited.kind = kind
+        return limited
+
+    def _decode(self, row, id):
+        kind = stored_kind(row) or CandidateRunRecord
+        return runs.decode(row, self.key, self.user_id, str(id), record_type=kind)
+
+    def _commit(self, row, record):
+        if not self.store.transition(row, runs.encode(record, self.key)):
+            return False
+        if self.notify:
+            self.notify(record)
+        return True
+
+    def read(self, id, row=None):
+        row = row or self.store.get(id)
+        if row is None or (self.kind and stored_kind(row) is not self.kind):
             raise APIError(404, "run_not_found", "Analysis not found.")
-        record = runs.decode(row, self.key, self.user_id, id, record_type=CandidateRunRecord)
+        record = self._decode(row, id)
         if record.expires_at <= self.clock():
             raise APIError(410, "run_expired", "This analysis is past its retention period.")
         return row, record
 
     def change(self, row, record, **changes):
-        updated = CandidateRunRecord.model_validate(
+        updated = type(record).model_validate(
             {
                 **record.model_dump(),
                 **changes,
@@ -191,12 +259,13 @@ class JobJournal:
                 "updated_at": self.clock(),
             }
         )
-        if self.store.transition(row, runs.encode(updated, self.key)):
+        if self._commit(row, updated):
             return updated
         return self.read(str(record.id))[1]
 
-    def get(self, id):
-        row, record = self.read(id)
+    def get(self, id, row=None):
+        """``row``: what the caller has just read, to save a second read."""
+        row, record = self.read(id, row)
         if record.state == "running" and record.lease_until <= self.clock():
             # A proposal only: the database interrupts a running job solely when
             # ITS clock agrees the lease expired (migration 0020). If it refuses,
@@ -204,55 +273,54 @@ class JobJournal:
             return self.change(row, record, state="interrupted", error_code="execution_expired")
         return record
 
-    def active_count(self, exclude=None):
-        """Verified active jobs for this owner: queued, or running with a live
-        lease. Untrusted or legacy rows are not counted (they cannot run)."""
-        now, count = self.clock(), 0
-        for row in self.store.active():
-            if exclude is not None and str(row.get("id")) == str(exclude):
+    def _stored(self, rows, kind=None):
+        """The rows that are verified background jobs, of one kind if given.
+        Others are skipped, never trusted."""
+        for row in rows:
+            found = stored_kind(row)
+            if found is None or (kind and found is not kind):
                 continue
             try:
-                document = json.loads(row["record"])
-                if not isinstance(document, dict) or document.get("version") != 2:
-                    continue
-                record = runs.decode(
-                    row, self.key, self.user_id, row["id"], record_type=CandidateRunRecord
-                )
-            except (APIError, ValueError, KeyError, TypeError):
+                yield self._decode(row, row["id"])
+            except (APIError, KeyError):
                 continue
-            if record.expires_at <= now:
-                continue
-            if record.state == "queued" or (
-                record.state == "running" and record.lease_until and record.lease_until > now
-            ):
-                count += 1
-        return count
+
+    def active(self, exclude=None):
+        """Active jobs of any kind for this owner: queued, or running with a
+        live lease. Untrusted or legacy rows do not count (they cannot run)."""
+        now = self.clock()
+        return [
+            record
+            for record in self._stored(self.store.active())
+            if str(record.id) != str(exclude)
+            and record.expires_at > now
+            and (
+                record.state == "queued"
+                or (record.state == "running" and record.lease_until and record.lease_until > now)
+            )
+        ]
+
+    def active_count(self, exclude=None):
+        return len(self.active(exclude))
 
     def newer_task_version(self, portfolio_id, task_id, version):
         """True when a verified stored run for the same decision task carries a
         higher confirmed version. Bounded: the owner's recent rows only (same
         scan as recent()). Unverifiable rows are ignored, never trusted."""
-        for row in self.store.recent(str(portfolio_id)):
-            try:
-                document = json.loads(row["record"])
-                if not isinstance(document, dict) or document.get("version") != 2:
-                    continue
-                record = runs.decode(
-                    row, self.key, self.user_id, row["id"], record_type=CandidateRunRecord
-                )
-            except (APIError, ValueError, KeyError, TypeError):
-                continue
-            if (
-                record.task_id is not None
-                and str(record.task_id) == str(task_id)
-                and (record.task_version or 0) > version
-            ):
-                return True
-        return False
+        return any(
+            record.task_id is not None
+            and str(record.task_id) == str(task_id)
+            and (record.task_version or 0) > version
+            for record in self._stored(self.store.recent(str(portfolio_id)), CandidateRunRecord)
+        )
 
     def superseded(self, record):
-        return record.task_id is not None and self.newer_task_version(
-            record.portfolio_id, record.task_id, record.task_version or 0
+        return (
+            isinstance(record, CandidateRunRecord)
+            and record.task_id is not None
+            and self.newer_task_version(
+                record.portfolio_id, record.task_id, record.task_version or 0
+            )
         )
 
     def reserve(self, id, task, snapshot, revision, task_ref=None):
@@ -272,49 +340,64 @@ class JobJournal:
             task_id=task_ref[0] if task_ref else None,
             task_version=task_ref[1] if task_ref else None,
         )
-        inserted = self.store.reserve(runs.encode(record, self.key))
-        actual = record if inserted else self.get(id)
-        if actual.task != task:
+        actual = self._reserve(record)
+        if getattr(actual, "task", None) != task:
             raise APIError(409, "run_conflict", "This run ID belongs to different constraints.")
         return actual
+
+    def reserve_check(self, id, snapshot):
+        now = self.clock()
+        actual = self._reserve(
+            CheckRunRecord(
+                id=UUID(id),
+                user_id=UUID(self.user_id),
+                portfolio_id=snapshot.portfolio_id,
+                snapshot=snapshot,
+                state="queued",
+                created_at=now,
+                updated_at=now,
+                expires_at=now + RETENTION,
+            )
+        )
+        if actual.portfolio_id != snapshot.portfolio_id:
+            raise APIError(409, "run_conflict", "This run ID belongs to a different portfolio.")
+        return actual
+
+    def _reserve(self, record):
+        inserted = self.store.reserve(runs.encode(record, self.key))
+        return record if inserted else self.get(str(record.id))
 
     def claim(self, id):
         row, record = self.read(id)
         if record.state != "queued" or record.attempts >= 2:
             return None
-        if record.implementation != execution_fingerprint():
+        if outdated(record):
             self.change(
                 row, record, state="failed", step="done", error_code="execution_version_changed"
             )
             return None
-        claimed = CandidateRunRecord.model_validate(
+        claimed = type(record).model_validate(
             {
                 **record.model_dump(),
                 "state": "running",
                 "attempts": record.attempts + 1,
                 "lease_until": self.clock() + LEASE,
                 "execution_deadline": self.clock() + MAX_EXECUTION,
-                "step": "capturing",
                 "error_code": None,
                 "revision": record.revision + 1,
                 "updated_at": self.clock(),
             }
         )
-        return claimed if self.store.transition(row, runs.encode(claimed, self.key)) else None
+        return claimed if self._commit(row, claimed) else None
 
     def recent(self, portfolio_id):
         records, untrusted = [], 0
         for row in self.store.recent(portfolio_id):
+            found = stored_kind(row)
+            if found is None or (self.kind and found is not self.kind):
+                continue
             try:
-                # Only version-two records belong to this view. Parsing grants no trust.
-                document = json.loads(row["record"])
-                if not isinstance(document, dict):
-                    raise ValueError("Invalid stored document")
-                if document.get("version") != 2:
-                    continue
-                record = runs.decode(
-                    row, self.key, self.user_id, row["id"], record_type=CandidateRunRecord
-                )
+                record = self._decode(row, row["id"])
                 if str(record.portfolio_id) != portfolio_id:
                     raise ValueError("Wrong portfolio index")
                 if record.expires_at > self.clock():
@@ -340,7 +423,7 @@ class JobJournal:
         steps = {"queued": 0, "capturing": 1, "evaluating": 2, "done": 3}
         if step is not None and steps[step] < steps[record.step]:
             return None
-        updated = CandidateRunRecord.model_validate(
+        updated = type(record).model_validate(
             {
                 **record.model_dump(),
                 "revision": record.revision + 1,
@@ -349,7 +432,7 @@ class JobJournal:
                 "step": step or record.step,
             }
         )
-        return updated if self.store.transition(row, runs.encode(updated, self.key)) else None
+        return updated if self._commit(row, updated) else None
 
     def interrupt(self, id, revision):
         row, record = self.read(id)
@@ -383,8 +466,9 @@ class JobJournal:
     def resume(self, id):
         record = self.get(id)
         if record.state == "interrupted" and record.attempts < 2 and not self.superseded(record):
-            if self.active_count(exclude=id) >= MAX_ACTIVE_PER_USER:
-                raise too_many_active()
+            active = self.active(exclude=id)
+            if len(active) >= MAX_ACTIVE_PER_USER:
+                raise too_many_active(active[0])
             row, record = self.read(id)
             return self.change(
                 row,
@@ -408,7 +492,11 @@ def journal(user):
 
 
 def compute(record, user, progress=None):
-    if record.implementation != execution_fingerprint():
+    if isinstance(record, CheckRunRecord):
+        from . import copilot_check_job
+
+        return copilot_check_job.compute(record, user, progress)
+    if outdated(record):
         raise APIError(
             409,
             "execution_version_changed",
@@ -546,7 +634,8 @@ class ExecutionLease:
 
 
 class Dispatcher:
-    def __init__(self):
+    def __init__(self, notify=None):
+        self.notify = notify
         self.queue = Queue(maxsize=MAX_DISPATCH)
         self.pending = set()
         self.lock = Lock()
@@ -602,16 +691,18 @@ class Dispatcher:
         if self.worker:
             self.worker.join(timeout=1)
 
-    def recover(self, user, portfolio_id):
+    def recover(self, user, portfolio_id, kind=CandidateRunRecord):
         from ..core.deps_auth import _decode
 
         _decode(user.access_token, get_settings())
-        require_enabled()
-        log = journal(user)
+        checks = kind is CheckRunRecord
+        require_checks_enabled() if checks else require_enabled()
+        log = journal(user).only(kind)
         records, untrusted = log.recent(portfolio_id)
         dispatched = 0
         for record in reversed(records):
-            if record.state == "interrupted" and record.attempts < 2:
+            # An interrupted check waits for the user, who is told and asked.
+            if record.state == "interrupted" and record.attempts < 2 and not checks:
                 try:
                     record = log.resume(str(record.id))
                 except APIError as exc:
@@ -631,7 +722,7 @@ class Dispatcher:
             except Empty:
                 continue
             try:
-                self.run(user, id, self.stopping)
+                self.run(user, id, self.stopping, self.notify)
             except Exception as exc:
                 _log.warning("copilot_job.worker_failed type=%s", type(exc).__name__)
             finally:
@@ -640,14 +731,16 @@ class Dispatcher:
                 self.queue.task_done()
             if not self.stopping.is_set():
                 try:
-                    record = journal(user).get(id)
-                    self.recover(user, str(record.portfolio_id))
+                    log = journal(user)
+                    record = log.get(id)
+                    self.recover(user, str(record.portfolio_id), type(record))
+                    log.store.cleanup(str(record.portfolio_id))
                 except Exception:
                     pass  # expired auth cannot be elevated for recovery
             del user
 
     @staticmethod
-    def run(user, id, shutdown=None):
+    def run(user, id, shutdown=None, notify=None):
         from ..api.v1 import risk
         from ..core.deps_auth import _decode
 
@@ -667,6 +760,7 @@ class Dispatcher:
         try:
             _decode(user.access_token, get_settings())
             log = journal(user)
+            log.notify = notify
             record = log.claim(id)
             if record is None:
                 return
@@ -678,8 +772,7 @@ class Dispatcher:
                 except Exception as exc:
                     code = (
                         exc.code
-                        if isinstance(exc, APIError)
-                        and exc.code in {"portfolio_changed", "execution_version_changed"}
+                        if isinstance(exc, APIError) and exc.code in TOLD
                         else "analysis_failed"
                     )
                     lease.finish(error_code=code)

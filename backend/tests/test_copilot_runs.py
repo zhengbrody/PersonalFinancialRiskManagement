@@ -1,6 +1,7 @@
 """Run provenance/state contracts; hermetic stores are NOT a live RLS proof."""
 
 import copy
+import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -88,7 +89,13 @@ def test_reserved_snapshot_is_independent_and_duplicate_does_not_replace(journal
         "updated_at",
         "result",
         "error_code",
+        "step",
+        "revision",
     }
+    # A check inside the request has no steps to report, and what is signed and
+    # stored has not changed shape, so an earlier release can still read it.
+    assert restored.public().step is None and restored.public().revision is None
+    assert {"step", "revision"}.isdisjoint(json.loads(journal.store.rows[RUN]["record"]))
     assert "access_token" not in journal.store.rows[RUN]["record"]
 
 
