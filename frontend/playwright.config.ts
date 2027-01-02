@@ -31,6 +31,7 @@ const E2E_ENV: Record<string, string> = {
   NEXT_PUBLIC_TRANSACTION_HISTORY_ENABLED: "true",
   NEXT_PUBLIC_COPILOT_RUNS_ENABLED: "true",
   NEXT_PUBLIC_BACKGROUND_CHECKS_ENABLED: "true",
+  NEXT_PUBLIC_RISK_MONITOR_ENABLED: "true",
 };
 
 export default defineConfig({

@@ -27,7 +27,7 @@ import {
 import { cn } from "@/lib/utils";
 import { parseCents, toAmountText } from "@/lib/whatif";
 import { LoadProblem } from "./load-problem";
-import { FALLS, moveText } from "./scenario-check";
+import { FALLS, moveText, WATCHED_LIMIT } from "./scenario-check";
 
 /** What a check changed, against the last one that had a result. */
 const CHANGE: Record<LimitCheck["change"], string> = {
@@ -63,6 +63,7 @@ function Card({ portfolioId, portfolioName, shockPct, limitUsd }: Props) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const data = status.data;
   const limit = data?.limit ?? null;
+  if (data === null) return null; // not offered here
 
   // The button that was pressed goes away, so focus moves to the card's title.
   const back = () => {
@@ -73,7 +74,11 @@ function Card({ portfolioId, portfolioName, shockPct, limitUsd }: Props) {
   const send = (next: LimitChange) => change.mutate(next, { onSettled: back });
 
   return (
-    <section aria-labelledby={titleId} className="space-y-3 border-t border-border pt-4">
+    <section
+      id={WATCHED_LIMIT.slice(1)}
+      aria-labelledby={titleId}
+      className="scroll-mt-24 space-y-3 border-t border-border pt-4"
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 id={titleId} ref={titleRef} tabIndex={-1} className="text-lg font-semibold outline-none">
           {limit ? "Your watched limit" : "Monitor this limit"}
@@ -116,15 +121,12 @@ function Card({ portfolioId, portfolioName, shockPct, limitUsd }: Props) {
       {data && !limit && mode !== "edit" && (
         <>
           <p className="text-[0.9375rem] text-muted-foreground">
-            {data.not_watching === "off"
-              ? data.message
-              : "Have one loss limit for this portfolio checked after each market close. Results show here only."}
+            Have one loss limit for this portfolio checked after each market close. Results show here
+            only.
           </p>
-          {data.not_watching !== "off" && (
-            <Button type="button" variant="outline" className="min-h-11" onClick={() => setMode("edit")}>
-              Set it up
-            </Button>
-          )}
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => setMode("edit")}>
+            Set it up
+          </Button>
         </>
       )}
       {data && limit && mode !== "edit" && (

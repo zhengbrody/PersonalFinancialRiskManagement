@@ -1,7 +1,8 @@
 /**
  * Today's deterministic priority engine. Given the user's state, it picks the
  * ONE next action plus other urgent items: pure logic, NEVER an LLM. Problems
- * (data gaps, due reviews, high risk, a score drop) come before setup steps.
+ * (data gaps, a passed limit, due reviews, high risk, a
+ * score drop) come before setup steps.
  *
  * `null` means "not loaded". A known problem is shown even while other answers
  * are missing, but nothing is ever concluded FROM a missing answer.
@@ -12,6 +13,8 @@ type Known = boolean | null;
 export type TodayInputs = {
   /** Score data quality is low / stale, so its figures can't be trusted yet. */
   dataStale: Known;
+  /** State of the newest unread check of the watched limit, or false when none. */
+  limitNotice: "ok" | "at_limit" | "over" | "unknown" | false | null;
   /** Risk plans past their review_at (not resolved/archived). */
   dueReviewCount: number | null;
   /** What the first high-severity alert says, or false when there is none. */
@@ -31,6 +34,7 @@ export type TodayActionKind =
   | "create_portfolio"
   | "add_holdings"
   | "fix_data"
+  | "limit_notice"
   | "confirm_risk_fit"
   | "review_score"
   | "first_driver_view"
@@ -48,6 +52,12 @@ export type TodayAction = {
   href: string;
 };
 
+const LIMIT_NOTICE = {
+  over: ["Over your watched limit", "The last check after a market close passed the limit you set."],
+  at_limit: ["At your watched limit", "The last check after a market close came to exactly your limit."],
+  unknown: ["Your watched limit could not be checked", "Something is missing. See what, and how to fix it."],
+} as const;
+
 /** Known problems, most important first. */
 function urgentActions(i: TodayInputs): TodayAction[] {
   const due = i.dueReviewCount ?? 0;
@@ -59,6 +69,10 @@ function urgentActions(i: TodayInputs): TodayAction[] {
       description: "Prices are missing or their history is too short.",
       href: "/analyze?view=overview",
     });
+  }
+  if (i.limitNotice && i.limitNotice !== "ok") {
+    const [title, description] = LIMIT_NOTICE[i.limitNotice];
+    out.push({ kind: "limit_notice", title, description, href: "#watched-limit" });
   }
   if (due > 0) {
     out.push({
@@ -113,6 +127,7 @@ export function computePrimaryAction(i: TodayInputs): TodayAction | null {
   if (urgent.length > 0) return urgent[0];
   if (
     i.dataStale === null ||
+    i.limitNotice === null ||
     i.dueReviewCount === null ||
     i.highRisk === null ||
     i.scoreDropped === null

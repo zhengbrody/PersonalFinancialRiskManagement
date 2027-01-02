@@ -5,6 +5,7 @@ import {
 
 const base: TodayInputs = {
   dataStale: false,
+  limitNotice: false,
   dueReviewCount: 0,
   highRisk: false,
   scoreDropped: false,
@@ -23,6 +24,12 @@ describe("computePrimaryAction — fixed priority order", () => {
   it("stale data outranks a due review", () => {
     expect(computePrimaryAction({ ...base, dataStale: true, dueReviewCount: 3 })?.kind).toBe("fix_data");
   });
+  it("a passed limit comes after bad data and before everything else", () => {
+    const over = { ...base, limitNotice: "over", dueReviewCount: 3, highRisk: "x", scoreDropped: true } as const;
+    expect(computePrimaryAction(over)?.kind).toBe("limit_notice");
+    expect(computePrimaryAction({ ...over, dataStale: true })?.kind).toBe("fix_data");
+    expect(computePrimaryAction({ ...base, limitNotice: "ok" })?.kind).toBe("review_changes");
+  });
   it("every real problem outranks setup steps the user has not done", () => {
     const fresh = {
       ...base, hasScore: false, hasRiskFit: false, hasDriverView: false, hasStressTest: false, hasPlan: false,
@@ -34,7 +41,7 @@ describe("computePrimaryAction — fixed priority order", () => {
   });
   it("concludes nothing from an answer that has not loaded", () => {
     for (const unknown of [
-      { dataStale: null }, { dueReviewCount: null }, { highRisk: null }, { scoreDropped: null },
+      { dataStale: null }, { limitNotice: null }, { dueReviewCount: null }, { highRisk: null }, { scoreDropped: null },
       { hasScore: null }, { hasRiskFit: null }, { hasDriverView: null }, { hasStressTest: null }, { hasPlan: null },
     ]) {
       expect(computePrimaryAction({ ...base, ...unknown })).toBeNull();

@@ -16,12 +16,15 @@ import { pct } from "@/lib/account-format";
 import { limitRemaining } from "@/lib/account-queries";
 import type { AccountOverview } from "@/lib/account-schemas";
 import { useAmounts, useScenario } from "@/lib/account-session";
+import type { RiskLimitStatus } from "@/lib/risk-limit-queries";
 import { cn } from "@/lib/utils";
 import { LoadProblem } from "./load-problem";
 import { moveSubject } from "./names";
 import { shortfall, splitScenario } from "./scenario-split";
 
 export const TEST_A_CHANGE = "/analyze?view=stress#test-a-change";
+/** The card for it, further down Today. */
+export const WATCHED_LIMIT = "#watched-limit";
 export const FALLS = [-0.05, -0.1, -0.15, -0.2, -0.3, -0.4, -0.5];
 
 /** "fell 10%" */
@@ -36,6 +39,7 @@ export function ScenarioCheck({
   failed,
   busy,
   onRetry,
+  watched,
 }: {
   portfolioId: string;
   /** With the move of the chosen size in it. */
@@ -43,8 +47,13 @@ export function ScenarioCheck({
   failed: boolean;
   busy: boolean;
   onRetry: () => void;
+  /** Undefined or null: watching a limit is not offered, or not known yet. */
+  watched?: RiskLimitStatus | null;
 }) {
-  const { shockPct, limitUsd, setShock, setLimit } = useScenario(portfolioId);
+  const { shockPct, limitUsd: typed, setShock, setLimit } = useScenario(portfolioId);
+  // The limit they have watched is theirs too, for the move it was set for.
+  const kept = typed == null && watched?.limit?.shock_pct === shockPct ? watched.limit.max_loss_usd : null;
+  const limitUsd = typed ?? kept;
   const { hidden, usd, signedUsd } = useAmounts();
   const titleId = useId();
   const { scenario, valuation } = overview;
@@ -112,8 +121,16 @@ export function ScenarioCheck({
             ) : (
               <LimitStatus remaining={limitRemaining(scenario.pnl_usd, limitUsd)!} limitUsd={limitUsd} />
             ))}
-          {shockPct < 0 && !problem && (
-            <LossLimit limitUsd={limitUsd} hidden={hidden} usd={usd} onChange={setLimit} />
+          {shockPct < 0 && !problem && kept == null && (
+            <LossLimit limitUsd={typed} hidden={hidden} usd={usd} onChange={setLimit} />
+          )}
+          {shockPct < 0 && !problem && (kept != null || (typed != null && watched && !watched.limit)) && (
+            <a
+              href={WATCHED_LIMIT}
+              className="inline-flex min-h-11 items-center text-[0.9375rem] font-medium text-primary hover:underline"
+            >
+              {kept != null ? "This is the limit you have watched" : "Have it checked after each close"}
+            </a>
           )}
           {canTest && (
             <Link href={TEST_A_CHANGE} className="workspace-primary mt-3 w-full sm:w-auto">

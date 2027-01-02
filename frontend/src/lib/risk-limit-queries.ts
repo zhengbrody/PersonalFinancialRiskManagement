@@ -5,7 +5,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { forBook } from "@/lib/account-queries";
 import { useAuth } from "@/lib/auth-context";
 import { z } from "@/lib/zod";
@@ -70,18 +70,27 @@ const key = (userId: string | undefined, portfolioId: string) =>
   ["risk", "limits", userId ?? null, portfolioId] as const;
 const path = (portfolioId: string) => `/api/v1/risk/limits/${portfolioId}`;
 
+/** ``null`` when this server does not watch limits and holds none to show:
+ *  nothing to offer, and nothing that could have gone wrong. */
 export function useRiskLimit(portfolioId: string) {
   const { accessToken, user } = useAuth();
-  return useQuery<RiskLimitStatus>({
+  return useQuery<RiskLimitStatus | null>({
     queryKey: key(user?.id, portfolioId),
     enabled: Boolean(accessToken && riskMonitorEnabled()),
-    queryFn: async ({ signal }) =>
-      forBook(
-        await apiFetch<RiskLimitStatus>(path(portfolioId), {
-          authToken: accessToken!, schema: riskLimitStatusSchema, signal,
-        }), // prettier-ignore
-        portfolioId,
-      ),
+    queryFn: async ({ signal }) => {
+      try {
+        const status = forBook(
+          await apiFetch<RiskLimitStatus>(path(portfolioId), {
+            authToken: accessToken!, schema: riskLimitStatusSchema, signal,
+          }), // prettier-ignore
+          portfolioId,
+        );
+        return !status.limit && status.not_watching === "off" ? null : status;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 503) return null;
+        throw error;
+      }
+    },
     staleTime: 5 * 60 * 1000,
     retry: false,
   });

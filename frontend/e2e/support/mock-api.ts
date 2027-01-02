@@ -13,6 +13,7 @@
 import type { Page } from "@playwright/test";
 import { compareOf, historyOf, overviewOf } from "./account-book";
 import { E2E_USER } from "./auth";
+import { limitServer } from "./limit-server";
 
 // The frontend validates the wrapper on every response: `meta.request_id` is a
 // required string (see src/lib/api.ts envelopeSchema), so the stub must include it.
@@ -250,6 +251,7 @@ export async function mockBackend(page: Page): Promise<void> {
   await page.route("**/api/v1/account/compare", (route) =>
     route.fulfill(json(compareOf(route.request().postDataJSON()))),
   );
+  await limitServer(page);
   // Empty saved plans → the Action Plan stage shows its empty state, not an error.
   await page.route("**/api/v1/risk/plans**", (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: envelope({ plans: [] }) }),

@@ -36,6 +36,8 @@ let stored: RiskLimitStatus;
 let calls: { method: string; path: string; body: unknown }[];
 /** Set to answer the next change with this failure. */
 let fail: { status: number; code: string } | null;
+/** Set to answer reads with this failure. */
+let unavailable: { status: number; code: string } | null;
 /** What the server holds after a change. */
 let after: ((method: string, path: string) => RiskLimitStatus) | null;
 
@@ -46,12 +48,13 @@ beforeEach(() => {
   stored = status();
   calls = [];
   fail = null;
+  unavailable = null;
   after = null;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const method = init?.method ?? "GET";
     const path = new URL(String(input), "http://test.local").pathname;
     calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : null });
-    const failing = method === "GET" ? null : fail;
+    const failing = method === "GET" ? unavailable : fail;
     if (method !== "GET" && after) stored = after(method, path);
     return new Response(
       JSON.stringify({
@@ -125,11 +128,22 @@ describe("the card", () => {
     expect(changes()).toEqual([]);
   });
 
-  it("offers nothing to set up while checks are switched off", async () => {
-    stored = { ...NONE, not_watching: "off", message: "Watching limits is not available right now. Nothing is being checked." };
+  it.each([
+    ["the switch is off and there is no limit", { ...NONE, not_watching: "off" as const, message: "Off." }, null],
+    ["the server has no place for limits", NONE, { status: 503, code: "http_error" }],
+  ])("is not offered when %s", async (_, answer, failing) => {
+    stored = answer;
+    unavailable = failing;
+    const { container } = show();
+    await waitFor(() => expect(container).toBeEmptyDOMElement());
+    expect(calls).toHaveLength(1);
+  });
+
+  it("keeps showing a limit that is no longer checked, and says so", async () => {
+    stored = status({ watching: false, not_watching: "off", message: "Nothing is being checked." });
     show();
-    expect(await screen.findByText(/Nothing is being checked/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Set it up" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Nothing is being checked.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
   });
 
   it("calls nothing watched when the server says checks do not happen", async () => {

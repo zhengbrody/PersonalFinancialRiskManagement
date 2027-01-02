@@ -14,6 +14,7 @@ import { AccountFacts } from "@/components/account/account-facts";
 import { AccountHeadline, HeadlineSkeleton } from "@/components/account/account-headline";
 import { LoadProblem } from "@/components/account/load-problem";
 import { AlsoWorthALook, NextStep, type StepStatus } from "@/components/account/next-step";
+import { MonitorLimit } from "@/components/account/monitor-limit";
 import { PriceChoice, priceProblem } from "@/components/account/price-days";
 import { ScenarioCheck, ScenarioSkeleton } from "@/components/account/scenario-check";
 import { EmptyAccount, SetupSteps } from "@/components/account/setup-steps";
@@ -33,11 +34,12 @@ import {
   useScoreChanges,
 } from "@/lib/queries";
 import { isRiskFitConfirmed } from "@/lib/risk-fit";
+import { riskMonitorEnabled, useRiskLimit } from "@/lib/risk-limit-queries";
 import { scoreChangeInput } from "@/lib/score-change-input";
 import { computePrimaryAction, computeSecondary, type TodayInputs } from "@/lib/today-priority";
 
 const SCORE_DROP_PTS = 25;
-const URGENT = new Set(["fix_data", "review_plan", "investigate_insight", "explain_change"]);
+const URGENT = new Set(["fix_data", "limit_notice", "review_plan", "investigate_insight", "explain_change"]);
 
 function planDue(p: { review_at?: string | null; status: string }): boolean {
   if (!p.review_at || p.status === "resolved" || p.status === "archived") return false;
@@ -66,7 +68,11 @@ export function Today() {
         <EmptyAccount portfolioId={activePortfolioId} />
       ) : (
         // A new book starts from scratch: nothing typed or picked carries over.
-        <AccountToday key={activePortfolioId} portfolioId={activePortfolioId} />
+        <AccountToday
+          key={activePortfolioId}
+          portfolioId={activePortfolioId}
+          portfolioName={current?.name ?? ""}
+        />
       )}
     </>
   );
@@ -82,8 +88,8 @@ export function CoreSkeleton() {
   );
 }
 
-function AccountToday({ portfolioId }: { portfolioId: string }) {
-  const { shockPct } = useScenario(portfolioId);
+function AccountToday({ portfolioId, portfolioName }: { portfolioId: string; portfolioName: string }) {
+  const { shockPct, limitUsd } = useScenario(portfolioId);
   const [wantsClose, setWantsClose] = useState(false);
   const latest = useAccountOverview(portfolioId, shockPct);
   const atClose = useAccountOverview(wantsClose ? portfolioId : null, shockPct, "close");
@@ -95,6 +101,7 @@ function AccountToday({ portfolioId }: { portfolioId: string }) {
   const plans = useRiskPlans(portfolioId);
   const insights = useCopilotInsights();
   const riskFit = useCopilotPreferences();
+  const watched = useRiskLimit(portfolioId);
   const changeBody = useMemo(
     () => (score.data ? scoreChangeInput(score.data, "previous") : null),
     [score.data],
@@ -118,6 +125,9 @@ function AccountToday({ portfolioId }: { portfolioId: string }) {
             s.metrics?.confidence === "low" ||
             (s.data_confidence as { stale?: boolean } | undefined)?.stale === true,
         ),
+    limitNotice: riskMonitorEnabled()
+      ? answer(watched.data, (w) => w?.unread[0]?.state ?? false)
+      : false,
     dueReviewCount: answer(savedPlans, (p) => p.filter(planDue).length),
     highRisk: answer(alerts, (a) => a.find((i) => i.severity === "high")?.what_changed ?? false),
     scoreDropped: answer(
@@ -150,6 +160,7 @@ function AccountToday({ portfolioId }: { portfolioId: string }) {
     { label: "your saved plans", query: plans, known: savedPlans !== undefined, urgent: true },
     { label: "portfolio alerts", query: insights, known: alerts !== undefined, urgent: true },
     { label: "what changed", query: changes, known: changes.data !== undefined || !score.data, urgent: true },
+    { label: "your watched limit", query: watched, known: inputs.limitNotice !== null, urgent: true },
     { label: "your setup", query: journey, known: journey.data !== undefined },
     { label: "Risk Fit", query: riskFit, known: riskFit.data !== undefined },
   ].filter((n) => !n.known);
@@ -231,6 +242,7 @@ function AccountToday({ portfolioId }: { portfolioId: string }) {
             failed={overview.scenarioFailed}
             busy={overview.isFetching}
             onRetry={overview.refetch}
+            watched={watched.data}
           />
         )}
 
@@ -247,6 +259,12 @@ function AccountToday({ portfolioId }: { portfolioId: string }) {
         ) : (
           <ChartSkeleton />
         )}
+        <MonitorLimit
+          portfolioId={portfolioId}
+          portfolioName={portfolioName}
+          shockPct={shockPct}
+          limitUsd={limitUsd}
+        />
       </div>
 
       <aside aria-label="Account details" className="min-w-0 space-y-6">
