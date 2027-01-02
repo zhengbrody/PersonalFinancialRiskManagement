@@ -33,6 +33,7 @@ vi.mock("@/lib/analytics", async (importOriginal) => ({
 import { ResearchTestDrawer } from "@/components/research-test-drawer";
 import { track } from "@/lib/analytics";
 import { PortfolioProvider, usePortfolioContext } from "@/lib/portfolio-context";
+import { pinClock } from "@/test-utils";
 import { TestAChange } from "./test-a-change";
 
 type Reply = { status?: number; data?: unknown; error?: { code: string; message: string; details?: object } };
@@ -77,6 +78,8 @@ function answer(method: string, url: URL, body: CompareBody | null): Reply | Pro
 
 const invalidated = () =>
   vi.mocked(QueryClient.prototype.invalidateQueries).mock.calls.map(([filters]) => filters?.queryKey);
+
+pinClock("2026-12-21T12:00:00Z");
 
 beforeEach(() => {
   vi.spyOn(QueryClient.prototype, "invalidateQueries");

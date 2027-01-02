@@ -41,6 +41,9 @@ async function expectFits(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   await seedSession(page);
+  // The fixed dates read the same on any day this runs. Each test has its own
+  // page, so nothing else keeps this clock.
+  await page.clock.setFixedTime(new Date("2026-12-18T17:00:00Z"));
 });
 
 test("a link lands on the test, with nothing filled in and nothing heavy started", async ({ page }) => {

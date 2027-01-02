@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { historyOf, overviewOf } from "../../../e2e/support/account-book";
 import type { AccountOverview, AccountValueHistory } from "@/lib/account-schemas";
+import { pinClock } from "@/test-utils";
 
 const asked: number[] = [];
 vi.mock("@/lib/account-queries", async (original) => ({
@@ -26,6 +27,8 @@ import { coveredRanges, toPoints, toSegments } from "./value-series";
 const book1 = (shock = -0.1) => overviewOf("pf1", shock) as unknown as AccountOverview;
 const headline = (overview: AccountOverview) =>
   render(<AccountHeadline overview={overview} onRecheck={vi.fn()} rechecking={false} />);
+
+pinClock("2026-12-21T12:00:00Z");
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -198,7 +201,7 @@ describe("the value chart", () => {
   const points = (...days: [string, number, number?][]) =>
     ({
       portfolio_id: "pf1", omitted_incomplete: 0,
-      points: days.map(([d, net_equity, flow]) => ({ at: `${d}T15:00:00Z`, net_equity, net_flow_usd: flow ?? null })),
+      points: days.map(([d, net_equity, flow]) => ({ at: `${d}T12:00:00Z`, net_equity, net_flow_usd: flow ?? null })),
     }) as AccountValueHistory;
 
   it("one record is a start, not a line", () => {

@@ -22,6 +22,9 @@ const EXTRAS = /\/api\/v1\/(risk|journey|copilot)\b/;
 
 test.beforeEach(async ({ page }) => {
   await seedSession(page);
+  // The recorded dates read the same on any day this runs. Each test has its
+  // own page, so nothing else keeps this clock.
+  await page.clock.setFixedTime(new Date("2026-12-18T17:00:00Z"));
 });
 
 async function expectNoSidewaysScroll(page: Page) {

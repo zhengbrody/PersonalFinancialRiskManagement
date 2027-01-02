@@ -1,4 +1,4 @@
-import { day } from "@/lib/account-format";
+import { day, newYorkTime } from "@/lib/account-format";
 import type { AccountOverview, GapReason } from "@/lib/account-schemas";
 import { cryptoLabel, everyHolding, isCryptoPair, tickerLabel } from "@/lib/crypto-assets";
 
@@ -64,18 +64,7 @@ export function gapText(reason: GapReason, lastPriceDate?: string | null): strin
 
 /** When the prices behind the figures are from. */
 export function priceTime(v: AccountOverview["valuation"]): string | null {
-  if (v.price_basis === "intraday" && v.quote_time) {
-    const at = new Date(v.quote_time);
-    if (!Number.isNaN(at.getTime())) {
-      const text = at.toLocaleString("en-US", {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-        timeZone: "America/New_York",
-      });
-      return `Prices from ${text} ET`;
-    }
-  }
+  const quoted = v.price_basis === "intraday" && v.quote_time ? newYorkTime(v.quote_time) : null;
+  if (quoted) return `Prices from ${quoted}`;
   return v.as_of ? `Closing prices from ${day(v.as_of)}` : null;
 }

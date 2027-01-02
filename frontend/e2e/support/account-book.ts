@@ -96,7 +96,8 @@ export function partialOverview(portfolioId: string, shockPct: number) {
   };
 }
 
-/** Recorded visits: a two-week gap in October, a $2,000 deposit on Nov 12. */
+/** Recorded visits: a two-week gap in October, a $2,000 deposit on Nov 12. At
+ *  noon UTC, which is the same date for a reader in Los Angeles and in Tokyo. */
 const RECORDED: [string, number, number][] = [
   ["2026-09-14", 21_480, 0], ["2026-09-17", 21_610, 0], ["2026-09-21", 21_350, 0],
   ["2026-09-25", 21_820, 0], ["2026-09-29", 22_040, 0], ["2026-10-02", 21_930, 0],
@@ -112,7 +113,7 @@ export function historyOf(portfolioId: string) {
   return {
     portfolio_id: portfolioId,
     points: RECORDED.map(([date, net_equity, flow], i) => ({
-      at: `${date}T15:00:00Z`, net_equity, net_flow_usd: i === 0 ? null : flow,
+      at: `${date}T12:00:00Z`, net_equity, net_flow_usd: i === 0 ? null : flow,
     })),
     omitted_incomplete: 0,
   };

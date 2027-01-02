@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { renderWithQuery } from "@/test-utils";
+import { pinClock, renderWithQuery } from "@/test-utils";
 import { BOOK, compare, review, savedPlan, savedPlanRow } from "../../e2e/support/simulate-fixtures";
 
 vi.mock("@/lib/auth-context", () => ({
@@ -53,6 +53,8 @@ const reply = (data: unknown, status = 200, code = "") =>
     }),
     { status, headers: { "Content-Type": "application/json" } },
   );
+
+pinClock("2026-12-21T12:00:00Z");
 
 beforeEach(() => {
   Object.assign(server, { plans: [], plansStatus: 200, open: null, review: null });
