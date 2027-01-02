@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from ..schemas.risk import (
+    ApproximationsOut,
     LossBreakdown,
     LossFigure,
     MarginBuffer,
@@ -462,10 +463,42 @@ _BUILDERS = [
 ]
 
 
+_FROM_HISTORY = frozenset({"volatility", "drawdown", "beta", "correlation"})
+_NOT_MEASURED_AT_ALL = {
+    "counted_as_cash": _FROM_HISTORY | {"liquidity"},
+    "left_out": _FROM_HISTORY | {"liquidity", "concentration"},
+}
+
+
+def _withhold_low_readings(dims: list[RiskDimension], approximations: ApproximationsOut) -> None:
+    """A low reading speaks for every holding. Where some are only approximated it
+    becomes "cannot tell", or plain "normal" when all they lack is the time before
+    their listing. A high reading stands: the missing part can only add to it."""
+    for dim in dims:
+        hidden = [
+            h
+            for h in approximations.holdings
+            if dim.key in _NOT_MEASURED_AT_ALL.get(h.treatment, _FROM_HISTORY)
+        ]
+        if not hidden or dim.status not in ("calm", "normal"):
+            continue
+        young = all(h.reason == "before_listing" for h in hidden)
+        names = ", ".join(h.ticker for h in hidden)
+        dim.status = "normal" if young else "n/a"
+        dim.confidence = "low"
+        dim.percentile, dim.percentile_n = None, 0
+        dim.explanation = (
+            f"It reads {dim.display}, but {names} {'is' if len(hidden) == 1 else 'are'} only "
+            "approximated, so the real risk may be higher."
+        )
+
+
 def build_dimensions(report: RiskReportOut, ctx: DimensionContext) -> list[RiskDimension]:
     """Assemble all eight risk dimensions + their severity-normalised attention
     shares. Order is stable (matches ``_BUILDERS``)."""
     dims = [b(report, ctx) for b in _BUILDERS]
+    if report.approximations and report.approximations.low_readings_withheld:
+        _withhold_low_readings(dims, report.approximations)
 
     # Attention share: severity of each MEASURABLE dimension, normalised to sum 1.
     weights = [_SEVERITY.get(d.status, 0.0) if d.measurable else 0.0 for d in dims]

@@ -16,7 +16,7 @@ import pandas as pd
 from scipy.optimize import minimize
 
 from data_provider import DataProvider
-from libs.mindmarket_core.portfolio_scoring import account_history
+from libs.mindmarket_core.portfolio_scoring import _listed_late, account_history
 from logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -36,6 +36,11 @@ class RiskReport:
     # others stand in), or no usable prices (counted as cash)
     too_new: List[str] = field(default_factory=list)
     unusable: List[str] = field(default_factory=list)
+    # Returns each priced holding has of its own, and those listed after the window
+    # began: True when the others stand in for the days before the listing, False
+    # when the account's history starts with it
+    own_days: Dict[str, int] = field(default_factory=dict)
+    listed_recently: Dict[str, bool] = field(default_factory=dict)
     # No prices for the benchmark, so every beta is unknown
     benchmark_missing: bool = False
     # VaR
@@ -181,6 +186,10 @@ class RiskEngine:
             history_notes=notes,
             too_new=[t for t in own if t not in returns.columns],
             unusable=[t for t in self.dp.weights if t not in own],
+            own_days={t: int(n) for t, n in own.notna().sum().items()},
+            listed_recently={
+                t: bool(port_daily.index[0] < day) for t, day in _listed_late(counted).items()
+            },
         )
 
         # ── Dynamic risk-free rate ────────────────────────────

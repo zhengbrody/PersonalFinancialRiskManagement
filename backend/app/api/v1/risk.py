@@ -87,6 +87,7 @@ from ...schemas.risk_explain import RiskExplainInput, RiskExplainOutput
 from ...schemas.score_changes import ScoreChangeReport, ScoreChangeRequest
 from ...services import _common as _common_holdings
 from ...services.account_overview import price_timing_note
+from ...services.approximated_holdings import approximated_holdings
 from ...services.confidence import price_coverage
 from ...services.leverage import MAX_LEVERAGE as _MAX_LEVERAGE
 from ...services.leverage import leverage_factor as _leverage_factor
@@ -2243,7 +2244,20 @@ def compute_active_report(
             f"Only {report.observations} trading days of price history; "
             "annualized risk estimates are low-confidence."
         )
-    coverage = price_coverage(value, price_prov.get("by_ticker") or {}, report.too_new)
+    coverage = price_coverage(
+        value, price_prov.get("by_ticker") or {}, [*report.too_new, *report.unusable]
+    )
+    approximations = approximated_holdings(value, report, weights)
+    rolling_volatility = _rolling_volatility_block(
+        price_frame, weights, risk_scale=risk_scale, history_days=body.history_days
+    )
+    if (
+        approximations
+        and approximations.low_readings_withheld
+        and rolling_volatility
+        and rolling_volatility.state == "calm"
+    ):
+        rolling_volatility = rolling_volatility.model_copy(update={"state": "normal"})
     out = out.model_copy(
         update={
             "risk_preference": resolved_profile.value,
@@ -2259,9 +2273,8 @@ def compute_active_report(
             ),
             "component_return": _component_return_rows(price_frame, weights),
             "correlation": _correlation_block(report, weights, price_frame),
-            "rolling_volatility": _rolling_volatility_block(
-                price_frame, weights, risk_scale=risk_scale, history_days=body.history_days
-            ),
+            "rolling_volatility": rolling_volatility,
+            "approximations": approximations,
             "financing_resilience": financing,
         }
     )

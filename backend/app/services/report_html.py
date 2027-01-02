@@ -361,9 +361,23 @@ def render_portfolio_report(report: Any, diagnosis: Any) -> str:
     )
 
     notes = _bullets(list(_g(r, "data_quality_notes", []) or []), empty="No data-quality caveats.")
+    gaps = _g(_g(r, "approximations"), "holdings", []) or []
+    approximated = _table(
+        ["Holding", "Value", "Share of assets", "How it is treated"],
+        [
+            [
+                _g(h, "ticker"),
+                _money(_g(h, "market_value")),
+                _pct(_g(h, "share_of_assets")),
+                _g(h, "explanation"),
+            ]
+            for h in gaps
+        ],
+    )
 
     body = (
-        ai
+        (_section("Holdings this report only approximates", approximated) if gaps else "")
+        + ai
         + _section("Key metrics", kpis)
         + _section("Top risk drivers", drivers)
         + (_section("Concentration", conc_html) if conc_html else "")

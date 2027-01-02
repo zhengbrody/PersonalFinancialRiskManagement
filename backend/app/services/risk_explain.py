@@ -59,7 +59,7 @@ _ILLIQUID_DAYS = 5.0
 _WEAK_DIMENSION_SCORE = 3.5
 
 # Part of the cache key. Raise it whenever the rules or the wording change.
-EXPLAIN_VERSION = "risk-explain-4"
+EXPLAIN_VERSION = "risk-explain-5"
 
 _DIMENSION_NAMES = {
     "risk_match": "Risk match",
@@ -338,6 +338,8 @@ def build_skeleton(payload: RiskExplainInput) -> Skeleton:
     _, worst = _worst_dimension(payload)
     if worst is not None and worst.score < _WEAK_DIMENSION_SCORE:
         level += 1
+    if payload.low_readings_withheld:
+        level = max(level, 1)  # what was not measured is no evidence of low risk
     severity: Severity = _SEVERITY_ORDER[min(level, len(_SEVERITY_ORDER) - 1)]
 
     # ── findings + suggested checks ───────────────────────────────────
@@ -453,6 +455,16 @@ def build_skeleton(payload: RiskExplainInput) -> Skeleton:
             "A beta above 1 makes market moves larger in both directions.",
         )
 
+    if payload.low_readings_withheld:
+        add(
+            "approximated",
+            6,
+            "Some of your holdings are only approximated, so your real risk may be higher.",
+            "Part of your account could not be measured",
+            "The report names the holdings it had no prices or too few prices for.",
+            "In Analyze, open Drivers. They are listed above the figures.",
+        )
+
     illiquid = [
         x
         for x in payload.liquidity_outliers
@@ -528,6 +540,8 @@ def _primary_driver(payload, top, loss: Losses, sharpe: Optional[float]) -> str:
     if loss.cvar_1d is not None and loss.cvar_1d >= _CVAR_NOTE:
         return f"Heavy worst days (average loss {_loss_txt(loss.cvar_1d)})"
     name, _ = _worst_dimension(payload)
+    if payload.low_readings_withheld:
+        return name or "Part of your account could not be measured"
     return name or "Overall portfolio balance"
 
 

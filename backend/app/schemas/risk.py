@@ -339,6 +339,38 @@ class LossBreakdown(BaseModel):
     margin_buffer: Optional[MarginBuffer] = None
 
 
+class ApproximatedHolding(BaseModel):
+    """A holding whose own prices are not, or not fully, behind the report's figures."""
+
+    ticker: str
+    # ``no_price``: no usable prices; ``short_history``: too few days to count yet;
+    # ``before_listing``: it counts, but it did not exist for part of the window.
+    reason: Literal["no_price", "short_history", "before_listing"]
+    treatment: Literal[
+        "counted_as_cash",
+        "left_out",
+        "last_close_used",
+        "option_unpriced",
+        "others_stand_in",
+        "others_stand_in_before_listing",
+        "history_starts_at_listing",
+    ]
+    explanation: str  # the treatment in words, for display
+    market_value: Optional[float] = None  # None: unknown, never zero
+    share_of_assets: Optional[float] = None  # of everything owned, before any loan
+    trading_days: Optional[int] = None  # daily returns of its own in the window
+
+
+class ApproximationsOut(BaseModel):
+    """How much of the account the report only approximates."""
+
+    holdings: list[ApproximatedHolding]
+    share_of_assets: Optional[float] = None  # None while any of them has no value
+    # True: they are large enough, or of unknown size, to hide a risk, so no figure
+    # they touch may be read as low.
+    low_readings_withheld: bool
+
+
 class RiskReportOut(BaseModel):
     """JSON-safe projection of the engine's ``RiskReport`` dataclass.
 
@@ -419,6 +451,9 @@ class RiskReportOut(BaseModel):
     # Desk analytics (Risk Desk round) — additive, fail-soft to None.
     correlation: Optional[CorrelationOut] = None
     rolling_volatility: Optional[RollingVolatilityOut] = None
+
+    # Holdings counted as cash, left out or stood in for. None: there are none.
+    approximations: Optional[ApproximationsOut] = None
 
     # Human-readable caveats about the inputs behind the numbers (e.g.
     # stress test fell back to market beta for tickers with too little
