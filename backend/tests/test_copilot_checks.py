@@ -10,7 +10,7 @@ from uuid import uuid4
 import pandas as pd
 import pytest
 
-from backend.app.api.v1.risk import compute_active_report as REAL_REPORT
+from backend.app.api.v1 import risk
 from backend.app.core.responses import APIError
 from backend.app.services import copilot_jobs as jobs
 from backend.app.services import copilot_runs as runs
@@ -26,6 +26,8 @@ from backend.tests.run_world import (
     headers,
     wait_until,
 )
+
+REAL_REPORT = risk.compute_active_report
 
 
 @pytest.fixture
@@ -81,7 +83,6 @@ def test_the_real_report_says_when_it_reads_prices_and_when_it_calculates(
     world, api, monkeypatch, request
 ):
     """The steps come from the report itself, not from the worker around it."""
-    from backend.app.api.v1 import risk
     from backend.app.services import snapshots, user_journey
     from backend.tests import test_report_from_active as fixtures
 
@@ -203,7 +204,16 @@ def test_editing_the_portfolio_ends_the_check_and_choosing_another_does_not(api,
     world.calculation.release()
     assert settle(api, run_id, "completed", "failed")["state"] == "completed"
 
+    # Edited while it was still waiting: nothing is calculated at all.
     world.choose(MAIN)
+    world.books[ANA][0]["margin_loan"] = 1
+    waiting = str(uuid4())
+    with risk._check_capacity:
+        api("POST", json=body(waiting))
+        world.books[ANA][0]["margin_loan"] = 2
+    assert settle(api, waiting, "completed", "failed")["error_code"] == "portfolio_changed"
+    assert len(world.calculation.calls) == 1
+
     world.calculation.hold()
     edited = str(uuid4())
     api("POST", json=body(edited))
@@ -237,8 +247,6 @@ def test_a_failure_keeps_only_a_code(api, world, error, code, caplog):
 
 
 def test_cancelling_while_queued_means_it_never_starts(api, world):
-    from backend.app.api.v1 import risk
-
     assert risk._check_capacity.acquire(blocking=False)
     try:
         run_id = str(uuid4())
@@ -282,8 +290,6 @@ def interrupted(world, run_id, attempts=1):
 
 
 def test_an_interrupted_check_says_so_and_runs_again_only_when_asked(api, world):
-    from backend.app.api.v1 import risk
-
     run_id = str(uuid4())
     assert risk._check_capacity.acquire(blocking=False)  # the worker cannot get to it
     try:
@@ -306,8 +312,6 @@ def test_an_interrupted_check_says_so_and_runs_again_only_when_asked(api, world)
 
 
 def test_a_check_interrupted_twice_is_not_run_a_third_time(api, world):
-    from backend.app.api.v1 import risk
-
     run_id = str(uuid4())
     with risk._check_capacity:
         api("POST", json=body(run_id))
@@ -403,8 +407,6 @@ def test_looking_for_waiting_checks_is_one_read_however_many_there_are(api, worl
 def test_a_check_finished_by_newer_code_is_still_a_check(api, world, monkeypatch):
     """Candidates are tied to the code that reserved them; a check is not, so
     a deploy between asking and calculating does not waste it."""
-    from backend.app.api.v1 import risk
-
     run_id = str(uuid4())
     with risk._check_capacity:
         api("POST", json=body(run_id))
@@ -414,7 +416,6 @@ def test_a_check_finished_by_newer_code_is_still_a_check(api, world, monkeypatch
 
 
 def test_empty_prices_fail_with_something_to_act_on(api, world, monkeypatch):
-    from backend.app.api.v1 import risk
     from backend.app.services import market_data
 
     monkeypatch.setattr(risk, "compute_active_report", REAL_REPORT)

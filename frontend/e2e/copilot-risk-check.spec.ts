@@ -1,8 +1,9 @@
 import { test, expect } from "./support/fixtures";
 import { seedSession } from "./support/auth";
+import { BOOK, serveChecks } from "./support/check-server";
 
 const CHECK = {
-  portfolio_id: "pf1",
+  portfolio_id: BOOK,
   result_id: "fixture-check",
   methodology_version: "risk-check-v1",
   computed_at: "2026-09-05T12:00:00Z",
@@ -70,20 +71,23 @@ const CHECK = {
   ],
 };
 
+const AT = "2026-09-05T12:00:00Z";
+/** The server already has the answer when it is asked. */
+const finished = (id: string, check: object) => ({
+  data: { id, portfolio_id: BOOK, state: "completed", step: "done", revision: 4, error_code: null,
+    created_at: AT, updated_at: AT, expires_at: "2026-09-06T12:00:00Z", result: check },
+  error: null, meta: { request_id: "test" },
+});
+
 test.beforeEach(async ({ page }) => {
   await seedSession(page);
-  await page.route("**/api/v1/risk/report_from_active", async (route) => {
-    expect(route.request().postDataJSON()).toEqual({
-      expected_portfolio_id: "pf1",
-      include_copilot_check: true,
-    });
-    await route.fulfill({
-      json: {
-        data: { copilot_check: CHECK },
-        error: null,
-        meta: { request_id: "test" },
-      },
-    });
+  const checks = await serveChecks();
+  await checks.mock(page); // for its portfolio
+  await checks.close();
+  await page.route("**/api/v1/copilot/runs", async (route) => {
+    const asked = route.request().postDataJSON();
+    expect(asked).toEqual({ id: expect.any(String), expected_portfolio_id: BOOK, background: true });
+    await route.fulfill({ json: finished(asked.id, CHECK) });
   });
 });
 test("check, inspect evidence and option bounds without leaving the conversation", async ({
@@ -154,13 +158,9 @@ test("query prefill is not automatically submitted", async ({ page }) => {
 test("old-portfolio response is refused in the same window", async ({
   page,
 }) => {
-  await page.route("**/api/v1/risk/report_from_active", (route) =>
+  await page.route("**/api/v1/copilot/runs", (route) =>
     route.fulfill({
-      json: {
-        data: { copilot_check: { ...CHECK, portfolio_id: "other" } },
-        error: null,
-        meta: { request_id: "test" },
-      },
+      json: finished(route.request().postDataJSON().id, { ...CHECK, portfolio_id: "other" }),
     }),
   );
   await page.goto("/copilot");
@@ -170,6 +170,6 @@ test("old-portfolio response is refused in the same window", async ({
   await page
     .getByRole("button", { name: "Check my portfolio", exact: true })
     .click();
-  await expect(page.getByText(/belongs to another portfolio/)).toBeVisible();
+  await expect(page.getByText(/does not match this portfolio/)).toBeVisible();
   await expect(page.getByText("Review model coverage")).toHaveCount(0);
 });

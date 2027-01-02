@@ -1,6 +1,7 @@
 "use client";
 
-/** User/book timeline with optional saved-run recovery; chat stays session-local. */
+/** User/book timeline with optional saved-run recovery; chat stays session-local.
+ *  A background check stays "running" after its request was answered. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { copilotPageContext } from "@/lib/copilot-page-context";
 import { z } from "@/lib/zod";
@@ -12,7 +13,8 @@ import {
   type RiskCheck,
 } from "./risk-check";
 import { readSession, writeSession } from "./use-session-state";
-import { loadSavedRun, savedRunsEnabled, type SavedRun } from "./copilot-runs";
+import { backgroundChecksEnabled, loadSavedRun, runOutcome, savedRunsEnabled, type SavedRun } from "./copilot-runs";
+import { backgroundSchema, leftRunning, pickedUp, startingTurn, useBackgroundCheck } from "./use-background-check";
 import { openTask, type TaskStateEnvelope } from "./copilot-task-state";
 import { changeComparisonSchema, changeDraftSchema, emptyChange, hypothesisRequest, isChangeRequest, comparisonVerificationSchema, comparisonVerificationSummarySchema, savedComparisonSchema, savedComparisonSummarySchema, type ChangeDraft } from "./copilot-compare";
 
@@ -39,6 +41,7 @@ const turnSchema = z.object({
   savedNeedsCheck: z.boolean().optional(),
   runId: z.string().uuid().optional(),
   activity: z.enum(["retrieve", "cancel"]).optional(),
+  background: backgroundSchema.optional(),
   answer: copilotAnswerSchema.optional(),
   check: riskCheckSchema.optional(),
   error: z.string().optional(),
@@ -55,7 +58,9 @@ function restore(key: string): CopilotTurn[] {
   const kept = Array.isArray(stored)
     ? stored.flatMap((item) => { const r = turnSchema.safeParse(item); return r.success ? [r.data] : []; })
     : [];
-  return kept.map((turn) => ({ ...turn,
+  const left = backgroundChecksEnabled() ? leftRunning(key) : null;
+  if (left && !kept.some((turn) => turn.runId === left)) kept.push(startingTurn(left, "Check my portfolio"));
+  return kept.map((turn) => turn.status === "running" && turn.background ? pickedUp(turn) : ({ ...turn,
     status: turn.status === "running" ? "interrupted" : turn.status,
     verificationPending: false,
     savePending: false,
@@ -116,19 +121,32 @@ export function useCopilotThread(
     );
   }
 
+  const background = useBackgroundCheck({
+    threadKey: key, portfolioId, token, turns, patch,
+    read: (id) => liveKey.current === key ? turnsRef.current.find((t) => t.id === id) : undefined,
+  });
+
   function acceptRun(id: string, run: SavedRun) {
-    patch(id, {
-      status: run.state === "running" ? "interrupted" : run.state,
-      check: run.result ?? undefined,
-      activity: undefined,
-      error: run.state === "cancelled"
-        ? "Check cancelled. Any computation already running may finish, but its result will not be published."
-        : run.state === "failed"
-          ? "The server could not complete this check. Start a new check when inputs are available."
-          : run.state === "interrupted"
-            ? "This server run expired. It was not restarted. You can start a new check."
-            : undefined,
-    });
+    patch(id, { ...runOutcome(run), activity: undefined });
+  }
+
+  async function checkInBackground(question: string) {
+    const turn = startingTurn(crypto.randomUUID(), question);
+    if (background.running) {
+      commit([...turnsRef.current, { ...turn, runId: undefined, background: undefined, status: "failed",
+        error: "A check is already running above. Its result will appear there." }]);
+      return;
+    }
+    const ac = new AbortController();
+    active.current = ac;
+    commit([...turnsRef.current, turn]);
+    const timeout = setTimeout(() => ac.abort("timeout"), 30_000);
+    const accepted = await background.start(turn.id, ac.signal);
+    clearTimeout(timeout);
+    if (active.current === ac) active.current = null;
+    if (accepted || liveKey.current !== key) return;
+    commit(turnsRef.current.filter((t) => t.id !== turn.id));
+    await send(question, false);
   }
 
   async function recover(turn: CopilotTurn, operation: "retrieve" | "cancel") {
@@ -157,11 +175,12 @@ export function useCopilotThread(
     }
   }
 
-  async function send(question: string) {
+  async function send(question: string, inBackground = backgroundChecksEnabled()) {
     const text = question.trim();
     if (!text || text.length > 2000 || active.current || !ready) return;
     if (isChangeRequest(text)) { openChange(); return; }
     const kind = isRiskCheckRequest(text) ? "check" : "answer";
+    if (kind === "check" && inBackground && portfolioId) return checkInBackground(text);
     const task = currentTask()?.task ?? null;
     const id = crypto.randomUUID();
     const durable = kind === "check" && savedRunsEnabled() && !!portfolioId;
@@ -395,8 +414,10 @@ export function useCopilotThread(
   return {
     turns,
     ready,
-    pending: turns.some((t) => t.status === "running" || t.verificationPending || t.savePending),
-    send,
+    // A background check leaves the input free once the server has accepted it.
+    pending: turns.some((t) => (t.status === "running" && t.background?.starting !== false) || t.verificationPending || t.savePending),
+    send: (question: string) => send(question),
+    background,
     openChange,
     compare,
     verifyComparison,

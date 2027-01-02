@@ -29,6 +29,8 @@ const E2E_ENV: Record<string, string> = {
   // Collapsed Saved plans card in Copilot (read-only, mocked API).
   NEXT_PUBLIC_PLAN_HISTORY_ENABLED: "true",
   NEXT_PUBLIC_TRANSACTION_HISTORY_ENABLED: "true",
+  NEXT_PUBLIC_COPILOT_RUNS_ENABLED: "true",
+  NEXT_PUBLIC_BACKGROUND_CHECKS_ENABLED: "true",
 };
 
 export default defineConfig({
