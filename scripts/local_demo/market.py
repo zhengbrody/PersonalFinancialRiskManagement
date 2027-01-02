@@ -18,6 +18,8 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
+from libs.mindmarket_core.market_calendar import last_completed_session
+
 NEW_YORK = ZoneInfo("America/New_York")
 LAST_CLOSE = {"AAA": 100.0, "BBB": 60.0, "CCC": 40.0}
 # The final day's move, so "since previous close" has something to show.
@@ -44,18 +46,21 @@ CRISES = [
 
 
 def last_session() -> pd.Timestamp:
-    """The latest weekday whose close has passed in New York."""
-    now = datetime.now(NEW_YORK)
-    day = now.date() if (now.hour, now.minute) >= (16, 15) else now.date() - timedelta(days=1)
-    while day.weekday() >= 5:
-        day -= timedelta(days=1)
-    return pd.Timestamp(day)
+    """The latest trading day whose close is final."""
+    return pd.Timestamp(last_completed_session(datetime.now(NEW_YORK)))
 
 
 def moves() -> dict[str, float]:
     """MM_DEMO_MOVE="AAA=-0.05,BBB=0.02" adds one later day, for trying a review."""
     raw = os.environ.get("MM_DEMO_MOVE", "")
     return {k: float(v) for k, v in (part.split("=") for part in raw.split(",") if part)}
+
+
+def behind() -> dict[str, int]:
+    """MM_DEMO_BEHIND="BBB=2" takes a ticker's last two closes away, so its price
+    is from an earlier day than the others'."""
+    raw = os.environ.get("MM_DEMO_BEHIND", "")
+    return {k: int(v) for k, v in (part.split("=") for part in raw.split(",") if part)}
 
 
 def level(ticker: str, days: pd.DatetimeIndex) -> pd.Series:
@@ -121,6 +126,7 @@ def download(tickers, start=None, end=None, period=None, interval="1d", **_kwarg
         series = closes(str(name).upper())
         if series is None:
             continue
+        series = series.iloc[: len(series) - behind().get(str(name).upper(), 0)]
         if period:
             series = series.tail(sessions_in(period))
         series = series[start:end] if (start or end) else series

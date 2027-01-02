@@ -10,6 +10,7 @@ internet access, and the real frontend. It never contacts a hosted project.
 Useful variables:
     MM_DEMO_WEB_PORT / MM_DEMO_API_PORT   default 3210 / 8210
     MM_DEMO_MOVE="AAA=-0.05"              one more trading day, to try a review
+    MM_DEMO_BEHIND="BBB=2"                no close for a ticker's last days
     MM_DEMO_SKIP_BUILD=1                  reuse the last frontend build
 """
 
@@ -240,7 +241,7 @@ def api_env(keys: dict) -> dict:
     if not secret.exists():
         secret.write_text(os.urandom(32).hex())
         secret.chmod(0o600)
-    keep = ("PATH", "HOME", "TMPDIR", "LANG", "MM_DEMO_MOVE")
+    keep = ("PATH", "HOME", "TMPDIR", "LANG", "MM_DEMO_MOVE", "MM_DEMO_BEHIND")
     return {
         **{k: v for k, v in os.environ.items() if k in keep},  # no real keys get through
         "PYTHONPATH": str(ROOT),
@@ -291,7 +292,8 @@ def main() -> int:
         seed(keys)
     running: list[subprocess.Popen] = []
     frontend = ROOT / "frontend"
-    cache = STATE / f"cache-{os.environ.get('MM_DEMO_MOVE', 'base')}".replace("=", "_")
+    prices = "".join(os.environ.get(k, "") for k in ("MM_DEMO_MOVE", "MM_DEMO_BEHIND")) or "base"
+    cache = STATE / f"cache-{prices}".replace("=", "_")
     shutil.rmtree(cache, ignore_errors=True)  # an older run may have cached other figures
     cache.mkdir()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
