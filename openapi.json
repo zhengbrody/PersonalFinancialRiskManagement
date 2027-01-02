@@ -7817,6 +7817,39 @@
         "title": "Envelope[RiskExplainOutput]",
         "type": "object"
       },
+      "Envelope_RiskLimitStatus_": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskLimitStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[RiskLimitStatus]",
+        "type": "object"
+      },
       "Envelope_RiskPlanList_": {
         "additionalProperties": true,
         "properties": {
@@ -8774,6 +8807,43 @@
           "meta"
         ],
         "title": "Envelope[dict]",
+        "type": "object"
+      },
+      "Envelope_dict_str__str__": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/MetaOut"
+          }
+        },
+        "required": [
+          "meta"
+        ],
+        "title": "Envelope[dict[str, str]]",
         "type": "object"
       },
       "Envelope_list_SavedPutPlan__": {
@@ -13442,6 +13512,145 @@
           "events"
         ],
         "title": "LedgerYearOut",
+        "type": "object"
+      },
+      "LimitCheck": {
+        "properties": {
+          "account_saved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Saved"
+          },
+          "blocked_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked By",
+            "type": "array"
+          },
+          "change": {
+            "enum": [
+              "first_check",
+              "no_change",
+              "reached_limit",
+              "went_over",
+              "still_over",
+              "over_again",
+              "back_under",
+              "not_enough_data",
+              "limit_edited",
+              "method_changed"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_notice": {
+            "title": "Is Notice",
+            "type": "boolean"
+          },
+          "limit_usd": {
+            "title": "Limit Usd",
+            "type": "number"
+          },
+          "loss_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loss Usd"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "method_version": {
+            "title": "Method Version",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "remaining_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Usd"
+          },
+          "rule_version": {
+            "title": "Rule Version",
+            "type": "integer"
+          },
+          "session": {
+            "title": "Session",
+            "type": "string"
+          },
+          "shock_pct": {
+            "title": "Shock Pct",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "at_limit",
+              "over",
+              "unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "change",
+          "session",
+          "limit_usd",
+          "shock_pct",
+          "rule_version",
+          "method_version",
+          "is_notice",
+          "checked_at"
+        ],
+        "title": "LimitCheck",
         "type": "object"
       },
       "LiquidityRow": {
@@ -21397,6 +21606,219 @@
           "target_label"
         ],
         "title": "RiskFitOut",
+        "type": "object"
+      },
+      "RiskLimit": {
+        "properties": {
+          "consented_at": {
+            "format": "date-time",
+            "title": "Consented At",
+            "type": "string"
+          },
+          "currency": {
+            "const": "USD",
+            "default": "USD",
+            "title": "Currency",
+            "type": "string"
+          },
+          "frequency": {
+            "const": "each_close",
+            "default": "each_close",
+            "title": "Frequency",
+            "type": "string"
+          },
+          "max_loss_usd": {
+            "title": "Max Loss Usd",
+            "type": "number"
+          },
+          "scope": {
+            "const": "whole_account",
+            "default": "whole_account",
+            "title": "Scope",
+            "type": "string"
+          },
+          "shock_pct": {
+            "title": "Shock Pct",
+            "type": "number"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "shock_pct",
+          "max_loss_usd",
+          "consented_at",
+          "updated_at"
+        ],
+        "title": "RiskLimit",
+        "type": "object"
+      },
+      "RiskLimitIn": {
+        "additionalProperties": false,
+        "description": "Everything the user agrees to, stated in full. Nothing is filled in.",
+        "properties": {
+          "confirmed": {
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "currency": {
+            "const": "USD",
+            "title": "Currency",
+            "type": "string"
+          },
+          "frequency": {
+            "const": "each_close",
+            "title": "Frequency",
+            "type": "string"
+          },
+          "max_loss_usd": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Max Loss Usd",
+            "type": "number"
+          },
+          "scope": {
+            "const": "whole_account",
+            "title": "Scope",
+            "type": "string"
+          },
+          "shock_pct": {
+            "maximum": -0.01,
+            "minimum": -0.95,
+            "title": "Shock Pct",
+            "type": "number"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirmed",
+          "version",
+          "shock_pct",
+          "max_loss_usd",
+          "currency",
+          "scope",
+          "frequency"
+        ],
+        "title": "RiskLimitIn",
+        "type": "object"
+      },
+      "RiskLimitStatus": {
+        "properties": {
+          "account_saved_since": {
+            "default": false,
+            "title": "Account Saved Since",
+            "type": "boolean"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/LimitCheck"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "job_reported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Reported At"
+          },
+          "last_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LimitCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskLimit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "not_watching": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "no_limit",
+                  "paused",
+                  "job_not_reporting",
+                  "not_checked_recently"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Watching"
+          },
+          "portfolio_id": {
+            "title": "Portfolio Id",
+            "type": "string"
+          },
+          "unread": {
+            "items": {
+              "$ref": "#/components/schemas/LimitCheck"
+            },
+            "title": "Unread",
+            "type": "array"
+          },
+          "watching": {
+            "default": false,
+            "title": "Watching",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "portfolio_id"
+        ],
+        "title": "RiskLimitStatus",
         "type": "object"
       },
       "RiskMetricsOut": {
@@ -31957,6 +32379,324 @@
         "summary": "The prior-day portfolio snapshot, for the 'what changed' delta",
         "tags": [
           "risk"
+        ]
+      }
+    },
+    "/api/v1/risk/limits/run": {
+      "post": {
+        "description": "Answers at once: a pass can outlast the proxy's patience. Its counts are\nin the log, and a failed one is reported there as an error.",
+        "operationId": "run_endpoint_api_v1_risk_limits_run_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-risk-monitor-token",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Risk-Monitor-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_dict_str__str__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start one pass over the due limits",
+        "tags": [
+          "risk-limits"
+        ]
+      }
+    },
+    "/api/v1/risk/limits/{portfolio_id}": {
+      "delete": {
+        "operationId": "delete_endpoint_api_v1_risk_limits__portfolio_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskLimitStatus_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop watching and remove the limit with everything recorded for it",
+        "tags": [
+          "risk-limits"
+        ]
+      },
+      "get": {
+        "operationId": "read_endpoint_api_v1_risk_limits__portfolio_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskLimitStatus_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "The watched limit, whether it is really watched, and its checks",
+        "tags": [
+          "risk-limits"
+        ]
+      },
+      "put": {
+        "operationId": "save_endpoint_api_v1_risk_limits__portfolio_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiskLimitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskLimitStatus_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agree to have a limit watched, or change it",
+        "tags": [
+          "risk-limits"
+        ]
+      }
+    },
+    "/api/v1/risk/limits/{portfolio_id}/notices/{check_id}/read": {
+      "post": {
+        "operationId": "read_notice_endpoint_api_v1_risk_limits__portfolio_id__notices__check_id__read_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "check_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Check Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskLimitStatus_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark one notice as read",
+        "tags": [
+          "risk-limits"
+        ]
+      }
+    },
+    "/api/v1/risk/limits/{portfolio_id}/pause": {
+      "post": {
+        "operationId": "pause_endpoint_api_v1_risk_limits__portfolio_id__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskLimitStatus_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop checking without forgetting the limit",
+        "tags": [
+          "risk-limits"
+        ]
+      }
+    },
+    "/api/v1/risk/limits/{portfolio_id}/resume": {
+      "post": {
+        "operationId": "resume_endpoint_api_v1_risk_limits__portfolio_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "portfolio_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Portfolio Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_RiskLimitStatus_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check again after the next close",
+        "tags": [
+          "risk-limits"
         ]
       }
     },

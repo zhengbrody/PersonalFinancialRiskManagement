@@ -2083,6 +2083,97 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/risk/limits/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start one pass over the due limits
+         * @description Answers at once: a pass can outlast the proxy's patience. Its counts are
+         *     in the log, and a failed one is reported there as an error.
+         */
+        post: operations["run_endpoint_api_v1_risk_limits_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/risk/limits/{portfolio_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The watched limit, whether it is really watched, and its checks */
+        get: operations["read_endpoint_api_v1_risk_limits__portfolio_id__get"];
+        /** Agree to have a limit watched, or change it */
+        put: operations["save_endpoint_api_v1_risk_limits__portfolio_id__put"];
+        post?: never;
+        /** Stop watching and remove the limit with everything recorded for it */
+        delete: operations["delete_endpoint_api_v1_risk_limits__portfolio_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/risk/limits/{portfolio_id}/notices/{check_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark one notice as read */
+        post: operations["read_notice_endpoint_api_v1_risk_limits__portfolio_id__notices__check_id__read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/risk/limits/{portfolio_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop checking without forgetting the limit */
+        post: operations["pause_endpoint_api_v1_risk_limits__portfolio_id__pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/risk/limits/{portfolio_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check again after the next close */
+        post: operations["resume_endpoint_api_v1_risk_limits__portfolio_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/risk/plans": {
         parameters: {
             query?: never;
@@ -5042,6 +5133,14 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** Envelope[RiskLimitStatus] */
+        Envelope_RiskLimitStatus_: {
+            data?: components["schemas"]["RiskLimitStatus"] | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
         /** Envelope[RiskPlanList] */
         Envelope_RiskPlanList_: {
             data?: components["schemas"]["RiskPlanList"] | null;
@@ -5271,6 +5370,17 @@ export interface components {
             /** Data */
             data?: {
                 [key: string]: unknown;
+            } | null;
+            error?: components["schemas"]["ErrorOut"] | null;
+            meta: components["schemas"]["MetaOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** Envelope[dict[str, str]] */
+        Envelope_dict_str__str__: {
+            /** Data */
+            data?: {
+                [key: string]: string;
             } | null;
             error?: components["schemas"]["ErrorOut"] | null;
             meta: components["schemas"]["MetaOut"];
@@ -6883,6 +6993,50 @@ export interface components {
             withdrawals: number;
             /** Year */
             year: number;
+        };
+        /** LimitCheck */
+        LimitCheck: {
+            /** Account Saved */
+            account_saved?: boolean | null;
+            /** Blocked By */
+            blocked_by?: string[];
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "first_check" | "no_change" | "reached_limit" | "went_over" | "still_over" | "over_again" | "back_under" | "not_enough_data" | "limit_edited" | "method_changed";
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Id */
+            id: string;
+            /** Is Notice */
+            is_notice: boolean;
+            /** Limit Usd */
+            limit_usd: number;
+            /** Loss Usd */
+            loss_usd?: number | null;
+            /** Message */
+            message?: string | null;
+            /** Method Version */
+            method_version: string;
+            /** Reason */
+            reason?: string | null;
+            /** Remaining Usd */
+            remaining_usd?: number | null;
+            /** Rule Version */
+            rule_version: number;
+            /** Session */
+            session: string;
+            /** Shock Pct */
+            shock_pct: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "at_limit" | "over" | "unknown";
         };
         /** LiquidityRow */
         LiquidityRow: {
@@ -9682,6 +9836,104 @@ export interface components {
             status: "above" | "aligned" | "below" | "unavailable";
             /** Target Label */
             target_label: string;
+        };
+        /** RiskLimit */
+        RiskLimit: {
+            /**
+             * Consented At
+             * Format: date-time
+             */
+            consented_at: string;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency?: "USD";
+            /**
+             * Frequency
+             * @default each_close
+             * @constant
+             */
+            frequency?: "each_close";
+            /** Max Loss Usd */
+            max_loss_usd: number;
+            /**
+             * Scope
+             * @default whole_account
+             * @constant
+             */
+            scope?: "whole_account";
+            /** Shock Pct */
+            shock_pct: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "paused";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * RiskLimitIn
+         * @description Everything the user agrees to, stated in full. Nothing is filled in.
+         */
+        RiskLimitIn: {
+            /** Confirmed */
+            confirmed: boolean;
+            /**
+             * Currency
+             * @constant
+             */
+            currency: "USD";
+            /**
+             * Frequency
+             * @constant
+             */
+            frequency: "each_close";
+            /** Max Loss Usd */
+            max_loss_usd: number;
+            /**
+             * Scope
+             * @constant
+             */
+            scope: "whole_account";
+            /** Shock Pct */
+            shock_pct: number;
+            /** Version */
+            version: number;
+        };
+        /** RiskLimitStatus */
+        RiskLimitStatus: {
+            /**
+             * Account Saved Since
+             * @default false
+             */
+            account_saved_since?: boolean;
+            /** History */
+            history?: components["schemas"]["LimitCheck"][];
+            /** Job Reported At */
+            job_reported_at?: string | null;
+            last_check?: components["schemas"]["LimitCheck"] | null;
+            limit?: components["schemas"]["RiskLimit"] | null;
+            /** Message */
+            message?: string | null;
+            /** Not Watching */
+            not_watching?: ("off" | "no_limit" | "paused" | "job_not_reporting" | "not_checked_recently") | null;
+            /** Portfolio Id */
+            portfolio_id: string;
+            /** Unread */
+            unread?: components["schemas"]["LimitCheck"][];
+            /**
+             * Watching
+             * @default false
+             */
+            watching?: boolean;
         };
         /** RiskMetricsOut */
         RiskMetricsOut: {
@@ -15113,6 +15365,228 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_dict_"];
+                };
+            };
+        };
+    };
+    run_endpoint_api_v1_risk_limits_run_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-risk-monitor-token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_dict_str__str__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_endpoint_api_v1_risk_limits__portfolio_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLimitStatus_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_endpoint_api_v1_risk_limits__portfolio_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskLimitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLimitStatus_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_endpoint_api_v1_risk_limits__portfolio_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLimitStatus_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_notice_endpoint_api_v1_risk_limits__portfolio_id__notices__check_id__read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLimitStatus_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_endpoint_api_v1_risk_limits__portfolio_id__pause_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLimitStatus_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_endpoint_api_v1_risk_limits__portfolio_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                portfolio_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_RiskLimitStatus_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
