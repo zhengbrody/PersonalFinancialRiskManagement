@@ -288,6 +288,12 @@ describe("Today: what to look at next", () => {
     expect(next()).toHaveTextContent("No material change detected");
   });
 
+  it("one point is one point", () => {
+    q.changes = loaded({ available: true, comparable: true, score_delta: -1, summary: "", top_positive_contributor: null });
+    render(<Today />);
+    expect(screen.getByText(/Down 1 point since your last visit/)).toBeInTheDocument();
+  });
+
   it("points a new user at their score, then at Risk Fit", () => {
     q.journey = loaded({});
     q.riskFit = loaded({ confirmed: true, risk_tolerance: null }); // an empty answer is no answer

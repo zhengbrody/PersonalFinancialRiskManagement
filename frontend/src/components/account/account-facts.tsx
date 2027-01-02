@@ -107,7 +107,7 @@ function ScoreMove({ report }: { report: ScoreChangeReport | undefined }) {
   const cause = points > 0 ? report.top_positive_contributor : report.top_negative_contributor;
   return (
     <p className="pb-3 text-[0.8125rem] text-muted-foreground">
-      {points > 0 ? "Up" : "Down"} {Math.abs(points)} points since your last visit
+      {points > 0 ? "Up" : "Down"} {Math.abs(points)} {Math.abs(points) === 1 ? "point" : "points"} since your last visit
       {cause ? `, most from ${cause.label}` : ""}.{" "}
       <Link href="/analyze?view=history" className="font-medium text-primary hover:underline">
         See what changed

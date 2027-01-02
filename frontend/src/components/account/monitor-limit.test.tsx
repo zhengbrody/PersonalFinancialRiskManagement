@@ -212,6 +212,18 @@ describe("keeping it", () => {
     await waitFor(() => expect(screen.queryByText("Went over your limit")).not.toBeInTheDocument());
   });
 
+  it("says in the notice how a first check ended, and lists checks once there are two", async () => {
+    const first = check({ id: "n1", state: "over", change: "first_check", loss_usd: 2200, remaining_usd: -200, is_notice: true });
+    stored = status({ unread: [first], last_check: first, history: [first] });
+    const view = show();
+    expect(await screen.findByText("First check: over your limit")).toBeInTheDocument();
+    expect(screen.queryByText("All checks")).not.toBeInTheDocument();
+    view.unmount();
+    stored = status({ history: [check({ id: "c2" }), first] });
+    show();
+    expect(await screen.findByText("All checks")).toBeInTheDocument();
+  });
+
   it("pauses, resumes, and changes the version that is on screen", async () => {
     after = () => status({
       limit: { ...RULE, status: "paused" }, watching: false, not_watching: "paused",

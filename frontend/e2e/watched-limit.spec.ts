@@ -47,6 +47,7 @@ test("from a limit for this visit to a result found on a later one", async ({ pa
   await expect(page.getByTestId("limit-status")).toHaveText("$200 over your limit of $1,800");
   await next.getByRole("link").click();
   await expect(watched).toBeInViewport();
+  await expect(watched).toContainText("First check: over your limit at the Dec 17 close");
   await expect(watched).toContainText(
     "Last check, Dec 17 close: $200 over your limit. The loss would be $2,000, your limit was $1,800.",
   );

@@ -42,6 +42,16 @@ const CHANGE: Record<LimitCheck["change"], string> = {
   limit_edited: "First check of your changed limit",
   method_changed: "First check since we changed how this is worked out",
 };
+const RESULT: Record<LimitCheck["state"], string> = {
+  ok: "under your limit",
+  at_limit: "at your limit",
+  over: "over your limit",
+  unknown: "no result",
+};
+
+/** A notice says how the check ended, also where nothing came before it. */
+const noticeText = ({ change, state }: LimitCheck) =>
+  CHANGE[change].startsWith("First check") ? `${CHANGE[change]}: ${RESULT[state]}` : CHANGE[change];
 
 type Props = {
   portfolioId: string;
@@ -186,14 +196,14 @@ function Watched({
           {status.unread.map((check) => (
             <li key={check.id} className="flex items-center justify-between gap-3 py-1">
               <span>
-                <span className="font-medium">{CHANGE[check.change]}</span>{" "}
+                <span className="font-medium">{noticeText(check)}</span>{" "}
                 <span className="text-muted-foreground">at the {day(check.session)} close</span>
               </span>
               <Button
                 type="button"
                 variant="ghost"
                 className="-mr-3 min-h-11 shrink-0 px-3 text-primary"
-                aria-label={`Mark as read: ${CHANGE[check.change]}, ${day(check.session)}`}
+                aria-label={`Mark as read: ${noticeText(check)}, ${day(check.session)}`}
                 disabled={busy}
                 onClick={() => onRead(check.id)}
               >
@@ -222,8 +232,8 @@ function Watched({
         </p>
       )}
 
-      {status.history.length > 0 && (
-        <DetailSection title="Earlier checks" fact={`${status.history.length}, newest first`}>
+      {status.history.length > 1 && (
+        <DetailSection title="All checks" fact={`${status.history.length}, newest first`}>
           <ul className="divide-y divide-border text-sm">
             {status.history.map((check) => (
               <li key={check.id} className="py-2">
