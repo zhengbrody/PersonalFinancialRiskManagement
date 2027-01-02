@@ -2121,6 +2121,7 @@ def compute_active_report(
     *,
     active_context=None,
     resolved_profile=None,
+    progress=None,
 ) -> RiskReportOut:
     """Build the full ``RiskReport`` (VaR/CVaR, factor betas, stress
     test, component VaR, liquidity) using real adjusted-close prices
@@ -2128,7 +2129,10 @@ def compute_active_report(
 
     Heavier than /score_from_active (Monte Carlo + factor regressions
     against SPY/QQQ/GLD/TLT/IWM/VTV — fetches their history too). The
-    file-cached market_data layer absorbs the cold-cache latency."""
+    file-cached market_data layer absorbs the cold-cache latency.
+
+    ``progress`` is told "capturing" when prices are about to be read and
+    "evaluating" when the calculation is about to start."""
     from ...services import risk_profile
 
     if resolved_profile is None:
@@ -2154,6 +2158,8 @@ def compute_active_report(
 
     from ...services import market_data
 
+    if progress:
+        progress("capturing")
     price_prov: dict = {}
     try:
         price_frame = market_data.get_price_history(
@@ -2223,6 +2229,8 @@ def compute_active_report(
     except Exception as exc:  # pragma: no cover - import guard
         raise server_error("Risk engine modules unavailable.", reason=str(exc)) from exc
 
+    if progress:
+        progress("evaluating")
     try:
         dp = DataProvider(weights=weights, holdings=holdings_for_engine)
         engine = RiskEngine(
